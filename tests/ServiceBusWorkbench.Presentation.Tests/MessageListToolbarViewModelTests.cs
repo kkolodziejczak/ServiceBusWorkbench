@@ -249,6 +249,23 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Browsing_another_entity_during_an_automatic_refresh_keeps_the_known_entities()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var known = fixture.Workspace.Browse.DiscoverySnapshot;
+        fixture.BeforeDiscovery = () => fixture.Gate().Task;
+        Task refreshing = toolbar.TickAsync(libraryVisible: false);
+
+        await fixture.Workspace.Browse.SelectAsync(fixture.Subscription, deadLetter: false);
+        toolbar.StopAutomaticRefresh();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Same(known, fixture.Workspace.Browse.DiscoverySnapshot);
+        Assert.Same(fixture.Subscription, fixture.Workspace.Browse.SelectedEntity);
+    }
+
+    [Fact]
     public async Task Stopping_automatic_refresh_leaves_reads_the_user_started_alone()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

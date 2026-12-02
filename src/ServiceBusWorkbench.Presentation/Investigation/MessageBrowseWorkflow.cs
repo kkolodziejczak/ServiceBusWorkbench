@@ -310,7 +310,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     public async Task RefreshAsync(CancellationToken stop)
     {
         if (session is null || busy) return;
-        var previousSnapshot = DiscoverySnapshot;
+        snapshotBeforeRefresh = DiscoverySnapshot;
         DiscoverySnapshot = null;
         OnPropertyChanged(nameof(DiscoverySnapshot));
         var operationVersion = ++version;
@@ -345,19 +345,28 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested && operationVersion == version)
         {
-            if (DiscoverySnapshot is not null) return;
-            DiscoverySnapshot = previousSnapshot;
-            OnPropertyChanged(nameof(DiscoverySnapshot));
+            RestoreSnapshot();
         }
         finally
         {
             if (operationVersion == version)
             {
+                snapshotBeforeRefresh = null;
                 IsBusy = false;
                 readCancellation = null;
                 NotifyScope();
             }
         }
+    }
+
+    private EntityDiscoverySnapshot? snapshotBeforeRefresh;
+
+    // A refresh that was ended before it discovered the entities again leaves the known ones valid.
+    private void RestoreSnapshot()
+    {
+        if (DiscoverySnapshot is not null || snapshotBeforeRefresh is null) return;
+        DiscoverySnapshot = snapshotBeforeRefresh;
+        OnPropertyChanged(nameof(DiscoverySnapshot));
     }
 
     // Reads up to target deliveries, giving each page the whole timeout.
@@ -439,6 +448,8 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         ++version;
         readCancellation?.Cancel();
         readCancellation = null;
+        RestoreSnapshot();
+        snapshotBeforeRefresh = null;
         IsBusy = false;
         NotifyScope();
     }
