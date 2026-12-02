@@ -101,27 +101,8 @@ public sealed class MessageColumnSelectorTests
     }
 
     [Fact]
-    public void Hovering_the_select_all_header_leaves_its_checkbox_in_the_header() => RunSta(() =>
+    public void Hovering_the_select_all_header_leaves_its_checkbox_in_the_header() => WithMessageList(window =>
     {
-        var profile = new InvestigationProfile("select-all-proof", new ConnectionProfile("Select all proof", "runtime", "admin"));
-        var store = new TablePreferencesStore(new WorkspacePreferences { Profiles = [profile], SelectedProfileId = profile.Id });
-        var workspace = new InvestigationWorkspace(store,
-            new BrokerConnectionWorkflow(() => null!, _ => null!, _ => null!), timeProvider: BaselineClock.Instance);
-        var window = new InvestigationWindow(workspace)
-        {
-            Width = 1500, Height = 1000, ShowInTaskbar = false, ShowActivated = false,
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize
-        };
-        try
-        {
-            workspace.InitializeAsync().GetAwaiter().GetResult();
-            window.Show();
-            Drain(window.Dispatcher);
-            MessageRow row = CreateRow("select-all", 1, new Dictionary<string, object?>());
-            workspace.Browse.Messages.Add(row);
-            workspace.Browse.FocusedMessage = row;
-            Drain(window.Dispatcher);
-            window.UpdateLayout();
             var selectAll = (CheckBox)window.FindName("SelectAllBox")!;
             DataGridColumnHeader header = FindAncestor<DataGridColumnHeader>(selectAll)
                 ?? throw new Xunit.Sdk.XunitException("The select-all checkbox is not in a column header.");
@@ -141,6 +122,44 @@ public sealed class MessageColumnSelectorTests
 
             Assert.Same(header, FindAncestor<DataGridColumnHeader>(selectAll));
             Assert.True(selectAll.IsVisible, "The select-all checkbox is no longer shown in the grid header.");
+    });
+
+    [Fact]
+    public void Column_headers_show_no_tooltip_and_cells_show_one_only_for_a_value() => WithMessageList(window =>
+    {
+        var headers = Descendants<DataGridColumnHeader>((DataGrid)window.FindName("MessageGrid")!).ToArray();
+        Assert.NotEmpty(headers);
+        Assert.All(headers, header => Assert.Null(header.ToolTip));
+
+        object? TipFor(string text) =>
+            new TextBlock { Style = (Style)window.FindResource("CompactDataGridText"), Text = text }.ToolTip;
+        Assert.Null(TipFor(""));
+        Assert.Null(TipFor("—"));
+        Assert.Equal("tenant-A", TipFor("tenant-A"));
+    });
+
+    private static void WithMessageList(Action<InvestigationWindow> assertion) => RunSta(() =>
+    {
+        var profile = new InvestigationProfile("list-proof", new ConnectionProfile("List proof", "runtime", "admin"));
+        var store = new TablePreferencesStore(new WorkspacePreferences { Profiles = [profile], SelectedProfileId = profile.Id });
+        var workspace = new InvestigationWorkspace(store,
+            new BrokerConnectionWorkflow(() => null!, _ => null!, _ => null!), timeProvider: BaselineClock.Instance);
+        var window = new InvestigationWindow(workspace)
+        {
+            Width = 1500, Height = 1000, ShowInTaskbar = false, ShowActivated = false,
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize
+        };
+        try
+        {
+            workspace.InitializeAsync().GetAwaiter().GetResult();
+            window.Show();
+            Drain(window.Dispatcher);
+            MessageRow row = CreateRow("list-row", 1, new Dictionary<string, object?>());
+            workspace.Browse.Messages.Add(row);
+            workspace.Browse.FocusedMessage = row;
+            Drain(window.Dispatcher);
+            window.UpdateLayout();
+            assertion(window);
         }
         finally { window.Close(); }
     });
