@@ -125,6 +125,47 @@ public sealed class InvestigationSearchTests
         Assert.False(result.IsComplete);
     }
 
+    [Fact]
+    public async Task Search_reads_up_to_four_sources_at_a_time_and_keeps_their_round_robin_order()
+    {
+        EntityAddress[] queues = Enumerable.Range(1, 6).Select(index => new EntityAddress(EntityKind.Queue, "q" + index)).ToArray();
+        var service = new ConcurrentMessageService(queues.Select((queue, index) => (queue, Message("m" + index, index + 1))));
+        var search = new DeliverySearch(service, TimeProvider.System);
+        search.Reset(5, queues, Parse("*"), defaultMessageId: true);
+
+        DeliverySearchResult result = await search.ScanNextAsync(100, TimeSpan.FromMinutes(1));
+
+        Assert.True(result.IsComplete);
+        Assert.Equal(["m0", "m1", "m2", "m3", "m4", "m5"], result.Matches.Select(match => match.Message.MessageId));
+        Assert.Equal(4, service.MaxInFlight);
+    }
+
+    private sealed class ConcurrentMessageService(IEnumerable<(EntityAddress Queue, ExplorerMessage Message)> messages) : IServiceBusMessageService
+    {
+        private readonly Dictionary<EntityAddress, ExplorerMessage> deadLetters = messages.ToDictionary(item => item.Queue, item => item.Message);
+        private int inFlight;
+        private int maxInFlight;
+
+        public int MaxInFlight => Volatile.Read(ref maxInFlight);
+
+        public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
+            long? fromSequenceNumber, CancellationToken cancellationToken)
+        {
+            int now = Interlocked.Increment(ref inFlight);
+            int seen;
+            while (now > (seen = Volatile.Read(ref maxInFlight)) && Interlocked.CompareExchange(ref maxInFlight, now, seen) != seen) { }
+            try
+            {
+                await Task.Delay(30, cancellationToken);
+                return bucket == MessageBucket.DeadLetter && deadLetters.TryGetValue(address, out var message)
+                    && (fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber) ? [message] : [];
+            }
+            finally { Interlocked.Decrement(ref inFlight); }
+        }
+
+        public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     private static MessageSearchQuery Parse(string text)
     {
         Assert.True(MessageSearchQuery.TryParse(text, out MessageSearchQuery? query, out string error), error);

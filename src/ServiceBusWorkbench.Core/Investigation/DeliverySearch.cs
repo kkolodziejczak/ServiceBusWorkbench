@@ -123,6 +123,12 @@ public sealed class DeliverySearch
                     break;
                 }
 
+                if (await PrefillBuffersAsync(operation, maxDeliveries - scanned, failures, startedAt, budget).ConfigureAwait(false))
+                {
+                    timeBudgetElapsed = true;
+                    break;
+                }
+
                 bool madeProgress = false;
                 int roundStartIndex = operation.NextSourceIndex;
                 for (int offset = 0; offset < operation.Sources.Count && scanned < maxDeliveries; offset++)
@@ -245,6 +251,59 @@ public sealed class DeliverySearch
 
             operation.Dispose();
         }
+    }
+
+    private const int ParallelPeeks = 4;
+
+    // Fills the empty buffers the next round reads, up to four peeks at a time, so a round does not wait for each
+    // source in turn. The round then reads them in its usual order. Returns true when the time budget ran out.
+    private async Task<bool> PrefillBuffersAsync(
+        ScanOperation operation,
+        int wanted,
+        List<DeliverySearchSourceFailure> failures,
+        long startedAt,
+        TimeSpan budget)
+    {
+        List<SourceState> empty = Enumerable.Range(0, operation.Sources.Count)
+            .Select(offset => operation.Sources[(operation.NextSourceIndex + offset) % operation.Sources.Count])
+            .Where(source => source.Buffer.Count == 0 && !source.Exhausted && !source.FailedThisScan)
+            .Take(wanted)
+            .ToList();
+        if (empty.Count < 2)
+        {
+            return false;
+        }
+
+        using var lanes = new SemaphoreSlim(ParallelPeeks);
+        (DeliverySearchSourceFailure? Failure, bool OutOfTime)[] outcomes = await Task.WhenAll(empty.Select(async source =>
+        {
+            await lanes.WaitAsync(operation.CancellationToken).ConfigureAwait(false);
+            try
+            {
+                await FillBufferAsync(source, operation.CancellationToken, startedAt, budget).ConfigureAwait(false);
+                return ((DeliverySearchSourceFailure?)null, false);
+            }
+            catch (TimeBudgetExceededException)
+            {
+                return (null, true);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                source.FailedThisScan = true;
+                return (CreateFailure(source, exception), false);
+            }
+            finally
+            {
+                lanes.Release();
+            }
+        })).ConfigureAwait(false);
+
+        failures.AddRange(outcomes.Where(outcome => outcome.Failure is not null).Select(outcome => outcome.Failure!));
+        return outcomes.Any(outcome => outcome.OutOfTime);
     }
 
     private async Task FillBufferAsync(

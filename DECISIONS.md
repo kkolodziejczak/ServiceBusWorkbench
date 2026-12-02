@@ -83,6 +83,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-064 | accepted | DLQ | A confirmed delete reads the list and counts again from the broker |
 | DEC-065 | accepted | Replay | A running replay batch can be stopped from the Replay button |
 | DEC-066 | accepted | Replay | Replay batches save and send a chunk of 20 at a time through one sender |
+| DEC-067 | accepted | Search | Search reads up to four sources at a time |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -546,3 +547,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: `InvestigationWorkspace.SendReplaysAsync` reserves up to 20 reviewed replays with one save before sending any of them, sends them through one `ReplayCopySender` (one connection, one sender per destination) for the whole batch, and records their outcomes with one save. Replay history saves announce `CurrentReplayHistory`, not `Preferences`, so the window redraws only the replay actions.
 - Because: each replay opened its own connection, rewrote the whole encrypted preferences file twice and refreshed the whole window twice; measured app overhead alone was about 100 ms per message with 2,000 rows loaded.
 - Consequences: a crash can leave up to 20 replays Uncertain; stopping mid-chunk records the reserved rest of that chunk as Not sent in history. A failed send drops the sender so the next send starts a fresh one. Reservations are still saved before their send, as [the replay contract](specs/replay-history.md) requires.
+
+## DEC-067 - Search reads up to four sources at a time
+
+- Status: accepted, 2026-12-02; the user found searches over thousands of dead-letter queues and about 60,000 messages slow and chose parallel reads.
+- Decision: `DeliverySearch` fills the empty buffers of the next round-robin pass with up to four peeks at once, then reads them in the usual order.
+- Because: peeks ran one at a time, so a search waited for every source's round trip in turn; four lanes cut that wait by up to four times when enough sources have work.
+- Consequences: results, fairness, budgets and per-source failures stay as before; a single busy source still reads one page at a time.
