@@ -5,8 +5,9 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 
 /// <summary>
 /// What Replay history reads from the investigation workspace and the one history change it makes. Changes to
-/// <see cref="Preferences"/>, <see cref="IsConnected"/> and <see cref="SelectedProfile"/> are announced, possibly
-/// from a background thread.
+/// <see cref="Preferences"/>, <see cref="IsConnected"/>, <see cref="SelectedProfile"/> and
+/// <see cref="CurrentReplayHistory"/> are announced, possibly from a background thread. Replay history saves announce
+/// only <see cref="CurrentReplayHistory"/>.
 /// </summary>
 public interface IReplayHistorySource : INotifyPropertyChanged
 {

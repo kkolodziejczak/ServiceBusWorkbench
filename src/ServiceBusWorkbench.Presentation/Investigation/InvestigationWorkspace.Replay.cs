@@ -1,3 +1,4 @@
+using ServiceBusWorkbench.Core.Connection;
 using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Core.ServiceBus;
 
@@ -57,82 +58,173 @@ public sealed partial class InvestigationWorkspace
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(prepared);
-        if (ReplayAttempt.MessageIdProblem(reviewedMessageId) is { } problem) throw new ArgumentException(problem);
+        ReplaySendReport? report = null;
+        bool persisted = await SendReplaysAsync([prepared], [reviewedMessageId], () => false, sent => report = sent, cancellationToken);
+        if (report?.Failure is { } failure) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        return report!.Outcome! with { HistoryPersistenceFailed = !persisted };
+    }
+
+    /// <summary>How many reviewed replays are reserved, and later recorded, with one save.</summary>
+    public const int ReplayChunkSize = 20;
+
+    /// <summary>
+    /// Sends reviewed replays in order through one sender. Each chunk's reservations are saved together before any of
+    /// them is sent, and their outcomes together afterwards, so a crash leaves at most one chunk uncertain.
+    /// <paramref name="shouldStop"/> is asked before each send; the reserved rest of the chunk is then recorded as not
+    /// sent. <paramref name="report"/> hears each attempted replay right after its send, before its outcome is saved.
+    /// Returns <c>false</c> when an outcome could not be saved.
+    /// </summary>
+    public async Task<bool> SendReplaysAsync(IReadOnlyList<PreparedReplay> candidates, IReadOnlyList<string> reviewedIds,
+        Func<bool> shouldStop, Action<ReplaySendReport> report, CancellationToken cancellationToken = default)
+    {
+        if (candidates.Count != reviewedIds.Count) throw new ArgumentException("Every replay needs its reviewed message ID.");
         cancellationToken.ThrowIfCancellationRequested();
         await StopReplayCleanupAsync();
-        try { await mutationGate.WaitAsync(cancellationToken); }
-        catch { StartReplayCleanup(); throw; }
+        var run = new ReplayRun(shouldStop, report);
+        try
+        {
+            for (int start = 0; start < candidates.Count && !shouldStop(); start += ReplayChunkSize)
+            {
+                await mutationGate.WaitAsync(cancellationToken);
+                try
+                {
+                    var reserved = await ReserveReplaysAsync(candidates, reviewedIds, start, run, cancellationToken);
+                    if (reserved.Count == 0) continue;
+                    OnPropertyChanged(nameof(CurrentReplayHistory));
+                    var outcomes = new List<ReplayAttempt>(reserved.Count);
+                    foreach (var replay in reserved) outcomes.Add(await SendReservedReplayAsync(replay, run, cancellationToken));
+                    run.Persisted &= await SaveReplayOutcomesAsync(outcomes);
+                }
+                finally { mutationGate.Release(); }
+            }
+            return run.Persisted;
+        }
+        finally
+        {
+            if (run.Sender is not null)
+            {
+                try { await run.Sender.DisposeAsync(); }
+                catch (Exception) { }
+            }
+            StartReplayCleanup();
+        }
+    }
+
+    private sealed class ReplayRun(Func<bool> shouldStop, Action<ReplaySendReport> report)
+    {
+        public Func<bool> ShouldStop { get; } = shouldStop;
+        public Action<ReplaySendReport> Report { get; } = report;
+        public IReplayCopySender? Sender { get; set; }
+        public bool Persisted { get; set; } = true;
+    }
+
+    private sealed record ReservedReplay(int Index, MessageDelivery Delivery, ReplayReservation Reservation,
+        ReplayAttempt Attempt, Azure.Messaging.ServiceBus.ServiceBusMessage Message, ConnectionProfile Profile, long Generation);
+
+    // Checks each replay of the chunk is still current and saves all their reservations in one save. A replay that is
+    // not current, or a failed save, is reported as a failure and not sent.
+    private async Task<List<ReservedReplay>> ReserveReplaysAsync(IReadOnlyList<PreparedReplay> candidates,
+        IReadOnlyList<string> reviewedIds, int start, ReplayRun run, CancellationToken cancellationToken)
+    {
+        var reserved = new List<ReservedReplay>();
+        var profile = SelectedProfile;
+        long replayGeneration = generation;
+        await saveGate.WaitAsync(cancellationToken);
+        try
+        {
+            var families = (preferences.ReplayFamilies.TryGetValue(profile.Id, out var saved) ? saved : []).ToList();
+            for (int index = start; index < Math.Min(start + ReplayChunkSize, candidates.Count); index++)
+            {
+                try { reserved.Add(Reserve(candidates[index], reviewedIds[index], index, profile, replayGeneration, families)); }
+                catch (Exception exception) { run.Report(new(index, null, exception)); }
+            }
+            if (reserved.Count == 0) return reserved;
+            var updatedFamilies = preferences.ReplayFamilies.ToDictionary(pair => pair.Key, pair => pair.Value);
+            updatedFamilies[profile.Id] = families.ToArray();
+            var updated = preferences with { ReplayFamilies = updatedFamilies,
+                ReplayAttempts = preferences.ReplayAttempts.Concat(reserved.Select(replay => replay.Attempt)).ToArray() };
+            try { await store.SaveAsync(updated, cancellationToken); }
+            catch (Exception exception)
+            {
+                foreach (var replay in reserved) run.Report(new(replay.Index, null, exception));
+                return [];
+            }
+            preferences = updated;
+            return reserved;
+        }
+        finally { saveGate.Release(); }
+    }
+
+    private ReservedReplay Reserve(PreparedReplay prepared, string reviewedMessageId, int index, InvestigationProfile profile,
+        long replayGeneration, List<ReplayFamilyState> families)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        if (ReplayAttempt.MessageIdProblem(reviewedMessageId) is { } problem) throw new ArgumentException(problem);
+        var delivery = prepared.Delivery;
+        RequireCurrentReplay(delivery);
+        if (session is null || generation != replayGeneration) throw new OperationCanceledException();
+        var reservation = prepared.Reservation with { MessageId = reviewedMessageId };
+        if (profile.Id != prepared.ProfileId || ReplayNamespace.Fingerprint(profile.Connection) != prepared.NamespaceFingerprint
+            || ReplayLineage.Fingerprint(delivery) != prepared.OriginalFingerprint
+            || preferences.ReplayAttempts.Any(item => item.AttemptId == prepared.AttemptId)
+            || ReplayLineage.Reserve(delivery, families).Family != reservation.Family)
+            throw new InvalidOperationException("This replay review is no longer current. Review the message again.");
+        var message = ReplayLineage.CreateMessage(delivery, reservation, prepared.EditedBody);
+        families.RemoveAll(family => family.FamilyId == reservation.Family.FamilyId);
+        families.Add(reservation.Family);
+        var attempt = new ReplayAttempt(prepared.AttemptId, profile.Id, prepared.NamespaceFingerprint, reservation,
+            delivery.Identity.Source, delivery.Identity.SequenceNumber, prepared.OriginalFingerprint,
+            delivery.Message.MessageId, clock.GetUtcNow(), ReplaySendStatus.Uncertain);
+        return new(index, delivery, reservation, attempt, message, profile.Connection, replayGeneration);
+    }
+
+    // Sends one reserved replay unless the run stops first, and returns its outcome to save.
+    private async Task<ReplayAttempt> SendReservedReplayAsync(ReservedReplay replay, ReplayRun run, CancellationToken cancellationToken)
+    {
+        var status = ReplaySendStatus.NotSent;
+        var sendFailure = ReplaySendFailure.Cancelled;
+        if (run.ShouldStop()) return Outcome();
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         operation.CancelAfter(TimeSpan.FromSeconds(30));
         mutationCancellation = operation;
+        bool sendStarted = false;
         try
         {
-            var delivery = prepared.Delivery;
-            RequireCurrentReplay(delivery);
-            var profile = SelectedProfile;
-            long replayGeneration = generation;
-            var reservation = prepared.Reservation with { MessageId = reviewedMessageId };
-            Azure.Messaging.ServiceBus.ServiceBusMessage message;
-            ReplayAttempt attempt;
-            await saveGate.WaitAsync(operation.Token);
-            try
+            if (!operation.IsCancellationRequested && session is not null && generation == replay.Generation)
             {
-                if (session is null || generation != replayGeneration) throw new OperationCanceledException();
-                var families = preferences.ReplayFamilies.TryGetValue(profile.Id, out var saved) ? saved : [];
-                if (profile.Id != prepared.ProfileId || ReplayNamespace.Fingerprint(profile.Connection) != prepared.NamespaceFingerprint
-                    || ReplayLineage.Fingerprint(delivery) != prepared.OriginalFingerprint
-                    || preferences.ReplayAttempts.Any(item => item.AttemptId == prepared.AttemptId)
-                    || ReplayLineage.Reserve(delivery, families).Family != reservation.Family)
-                    throw new InvalidOperationException("This replay review is no longer current. Review the message again.");
-                message = ReplayLineage.CreateMessage(delivery, reservation, prepared.EditedBody);
-                var updatedFamilies = preferences.ReplayFamilies.ToDictionary(pair => pair.Key, pair => pair.Value);
-                updatedFamilies[profile.Id] = families.Where(family => family.FamilyId != reservation.Family.FamilyId)
-                    .Append(reservation.Family).ToArray();
-                attempt = new(prepared.AttemptId, profile.Id, prepared.NamespaceFingerprint, reservation,
-                    delivery.Identity.Source, delivery.Identity.SequenceNumber, prepared.OriginalFingerprint,
-                    delivery.Message.MessageId, clock.GetUtcNow(), ReplaySendStatus.Uncertain);
-                var updated = preferences with { ReplayFamilies = updatedFamilies,
-                    ReplayAttempts = preferences.ReplayAttempts.Append(attempt).ToArray() };
-                await store.SaveAsync(updated, operation.Token);
-                preferences = updated;
-            }
-            finally { saveGate.Release(); }
-            OnPropertyChanged(nameof(Preferences));
-            IReplayCopySender? sender = null;
-            bool sendStarted = false;
-            var status = ReplaySendStatus.NotSent;
-            var sendFailure = ReplaySendFailure.Cancelled;
-            try
-            {
-                if (!operation.IsCancellationRequested && session is not null && generation == replayGeneration)
+                run.Sender ??= createReplaySender(replay.Profile);
+                if (!operation.IsCancellationRequested && session is not null && generation == replay.Generation)
                 {
-                    sender = createReplaySender(profile.Connection);
-                    if (!operation.IsCancellationRequested && session is not null && generation == replayGeneration)
-                    {
-                        sendStarted = true;
-                        await sender.SendAsync(ReplayLineage.Destination(delivery.Identity.Source), message, operation.Token);
-                        status = ReplaySendStatus.Confirmed;
-                        sendFailure = ReplaySendFailure.None;
-                    }
+                    sendStarted = true;
+                    await run.Sender.SendAsync(ReplayLineage.Destination(replay.Delivery.Identity.Source), replay.Message, operation.Token);
+                    status = ReplaySendStatus.Confirmed;
+                    sendFailure = ReplaySendFailure.None;
                 }
             }
-            catch (Exception exception)
-            {
-                status = sendStarted ? ReplaySendStatus.Uncertain : ReplaySendStatus.NotSent;
-                sendFailure = ReplaySendDiagnostics.Classify(exception);
-            }
-            finally
-            {
-                if (sender is not null)
-                {
-                    try { await sender.DisposeAsync(); }
-                    catch (Exception) { }
-                }
-            }
-            bool persisted = await SaveReplayOutcomeAsync(attempt with { SendStatus = status, SendFailure = sendFailure,
-                SentAtUtc = status == ReplaySendStatus.Confirmed ? clock.GetUtcNow() : null });
-            return new(reservation, status, !persisted);
         }
-        finally { mutationCancellation = null; mutationGate.Release(); StartReplayCleanup(); }
+        catch (Exception exception)
+        {
+            status = sendStarted ? ReplaySendStatus.Uncertain : ReplaySendStatus.NotSent;
+            sendFailure = ReplaySendDiagnostics.Classify(exception);
+            await DropSenderAsync(run);
+        }
+        finally { mutationCancellation = null; }
+        run.Report(new(replay.Index, new(replay.Reservation, status), null));
+        return Outcome();
+
+        ReplayAttempt Outcome() => replay.Attempt with { SendStatus = status, SendFailure = sendFailure,
+            SentAtUtc = status == ReplaySendStatus.Confirmed ? clock.GetUtcNow() : null };
+    }
+
+    // A failed send may leave the connection broken, so the next send starts a fresh sender.
+    private static async Task DropSenderAsync(ReplayRun run)
+    {
+        if (run.Sender is not { } sender) return;
+        run.Sender = null;
+        try { await sender.DisposeAsync(); }
+        catch (Exception) { }
     }
 }
+
+/// <summary>One replay of a run: its outcome after the send, or why it was not sent before it could start.</summary>
+public sealed record ReplaySendReport(int Index, ReplayCopyOutcome? Outcome, Exception? Failure);

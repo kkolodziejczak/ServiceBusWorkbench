@@ -369,6 +369,61 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task A_batch_saves_its_reservations_before_sending_and_saves_twice_per_chunk_through_one_sender()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        int saves = 0, senders = 0;
+        fixture.Store.BeforeSave = () => { saves++; return Task.CompletedTask; };
+        var createSender = fixture.CreateSender;
+        fixture.CreateSender = () => { senders++; return createSender(); };
+        var reservedAtFirstSend = new List<ReplaySendStatus>();
+        fixture.Sender.OnSend = _ =>
+        {
+            if (fixture.Sender.Sends.Count == 1) reservedAtFirstSend.AddRange(fixture.Store.Saved.ReplayAttempts.Select(attempt => attempt.SendStatus));
+            return Task.CompletedTask;
+        };
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal(3, fixture.Sender.Sends.Count);
+        Assert.Equal([ReplaySendStatus.Uncertain, ReplaySendStatus.Uncertain, ReplaySendStatus.Uncertain], reservedAtFirstSend);
+        Assert.All(fixture.Store.Saved.ReplayAttempts, attempt => Assert.Equal(ReplaySendStatus.Confirmed, attempt.SendStatus));
+        Assert.Equal((2, 1), (saves, senders));
+    }
+
+    [Fact]
+    public async Task A_stopped_batch_records_the_reserved_rest_of_its_chunk_as_not_sent()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Sender.OnSend = _ => actions.ReplayAsync();
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal([ReplaySendStatus.Confirmed, ReplaySendStatus.NotSent, ReplaySendStatus.NotSent],
+            fixture.Store.Saved.ReplayAttempts.Select(attempt => attempt.SendStatus));
+        Assert.Contains("Replay batch: 1 sent, 0 uncertain, 0 not sent, 2 canceled.", fixture.Log);
+    }
+
+    [Fact]
+    public async Task Replaying_announces_the_replay_history_and_not_every_preference()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var announced = new List<string?>();
+        fixture.Workspace.PropertyChanged += (_, e) => announced.Add(e.PropertyName);
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1);
+
+        await actions.ReplayAsync();
+
+        Assert.Contains(nameof(InvestigationWorkspace.CurrentReplayHistory), announced);
+        Assert.DoesNotContain(nameof(InvestigationWorkspace.Preferences), announced);
+    }
+
+    [Fact]
     public async Task A_confirmed_edited_replay_discards_the_draft_it_sent()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

@@ -70,7 +70,7 @@ public sealed partial class InvestigationWorkspace
             try { await store.SaveAsync(preferences, CancellationToken.None); cleanupMarkersUnsaved = false; return false; }
             catch (Exception) { return true; }
         }
-        finally { saveGate.Release(); OnPropertyChanged(nameof(Preferences)); }
+        finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
     }
 
     private static bool IsFamilyMember(MessageDelivery delivery, ReplayFamilyState family)

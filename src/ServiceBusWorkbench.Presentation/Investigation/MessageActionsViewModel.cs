@@ -149,38 +149,33 @@ public sealed class MessageActionsViewModel : ObservableObject
             var reviewedIds = host.ReviewReplays(candidates);
             if (reviewedIds is null) return;
             if (candidates.Count > 1) StartBatch(candidates.Count);
-            for (int index = 0; index < candidates.Count; index++)
-            {
-                if (batchStop?.IsCancellationRequested == true
-                    || host.IsClosing || host.IsClosePending || !currentSession() || !workspace.IsConnected) break;
-                var delivery = candidates[index].Delivery;
-                ReplayCopyOutcome outcome;
-                attempted++;
-                try
+            await workspace.SendReplaysAsync(candidates, reviewedIds,
+                () => batchStop?.IsCancellationRequested == true
+                    || host.IsClosing || host.IsClosePending || !currentSession() || !workspace.IsConnected,
+                report =>
                 {
-                    outcome = await workspace.SendReplayAsync(candidates[index], reviewedIds[index]);
-                }
-                catch (Exception)
-                {
-                    if (!currentSession()) break;
-                    notSent++;
-                    LogReplay($"Replay of {delivery.Message.MessageId} was not sent: its reservation could not be saved or the delivery is no longer current.", true);
-                    continue;
-                }
-                if (!currentSession()) break;
-                if (outcome.Status == ReplaySendStatus.Confirmed) confirmed++;
-                else if (outcome.Status == ReplaySendStatus.Uncertain) uncertain++;
-                else notSent++;
-                string result = outcome.Status switch
-                {
-                    ReplaySendStatus.Confirmed => "sent; original DLQ message retained",
-                    ReplaySendStatus.Uncertain => "send outcome uncertain; inspect before manually retrying",
-                    _ => "not sent; reserved attempt retained"
-                };
-                LogReplay($"Replay {outcome.Reservation.MessageId}: {result}.", outcome.Status != ReplaySendStatus.Confirmed);
-                if (outcome.Status == ReplaySendStatus.Confirmed && selection.EditedBody is not null)
-                    workspace.Inspector.DiscardReplayedDraft(delivery.Identity, selection.EditedBody);
-            }
+                    attempted++;
+                    if (!currentSession()) return;
+                    var delivery = candidates[report.Index].Delivery;
+                    if (report.Outcome is not { } outcome)
+                    {
+                        notSent++;
+                        LogReplay($"Replay of {delivery.Message.MessageId} was not sent: its reservation could not be saved or the delivery is no longer current.", true);
+                        return;
+                    }
+                    if (outcome.Status == ReplaySendStatus.Confirmed) confirmed++;
+                    else if (outcome.Status == ReplaySendStatus.Uncertain) uncertain++;
+                    else notSent++;
+                    string result = outcome.Status switch
+                    {
+                        ReplaySendStatus.Confirmed => "sent; original DLQ message retained",
+                        ReplaySendStatus.Uncertain => "send outcome uncertain; inspect before manually retrying",
+                        _ => "not sent; reserved attempt retained"
+                    };
+                    LogReplay($"Replay {outcome.Reservation.MessageId}: {result}.", outcome.Status != ReplaySendStatus.Confirmed);
+                    if (outcome.Status == ReplaySendStatus.Confirmed && selection.EditedBody is not null)
+                        workspace.Inspector.DiscardReplayedDraft(delivery.Identity, selection.EditedBody);
+                });
         }
         catch (Exception)
         {

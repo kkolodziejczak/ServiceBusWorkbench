@@ -13,7 +13,7 @@ public sealed partial class InvestigationWorkspace
 
     private void ReplayRowPreferencesChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Preferences) or nameof(SelectedProfile))
+        if (e.PropertyName is nameof(Preferences) or nameof(SelectedProfile) or nameof(CurrentReplayHistory))
             UpdateReplayLabels(Browse.Messages.Concat(Search.Messages));
     }
 

@@ -86,6 +86,6 @@ public sealed partial class InvestigationWorkspace
             }
             preferences = updated;
         }
-        finally { saveGate.Release(); OnPropertyChanged(nameof(Preferences)); }
+        finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
     }
 }

@@ -62,7 +62,7 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
                 preferences = updated;
                 return true;
             }
-            finally { saveGate.Release(); OnPropertyChanged(nameof(Preferences)); }
+            finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
         }
         finally { mutationGate.Release(); StartReplayCleanup(); }
     }
@@ -82,13 +82,15 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
             && current.Observation is { IsComplete: true, IsAbsent: true };
     }
 
-    private async Task<bool> SaveReplayOutcomeAsync(ReplayAttempt attempt)
+    // Records the outcomes of one chunk of replays with one save.
+    private async Task<bool> SaveReplayOutcomesAsync(IReadOnlyList<ReplayAttempt> outcomes)
     {
+        var byId = outcomes.ToDictionary(attempt => attempt.AttemptId);
         await saveGate.WaitAsync();
         try
         {
             var updated = preferences with { ReplayAttempts = preferences.ReplayAttempts
-                .Select(existing => existing.AttemptId == attempt.AttemptId
+                .Select(existing => byId.TryGetValue(existing.AttemptId, out var attempt)
                     ? attempt with { HiddenFromHistory = existing.HiddenFromHistory } : existing).ToArray() };
             try
             {
@@ -104,7 +106,7 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
                 return false;
             }
         }
-        finally { saveGate.Release(); OnPropertyChanged(nameof(Preferences)); }
+        finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
     }
 
     private ReplayAttempt[] OriginalDeletionOutcomes(string profileId, string broker,

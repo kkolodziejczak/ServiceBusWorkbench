@@ -118,6 +118,12 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
             LastOperation.Text = connectionBar.LastOperation;
             return;
         }
+        // Replay history changes after every replayed chunk; rows relabel themselves, only the replay actions follow.
+        if (e.PropertyName == nameof(InvestigationWorkspace.CurrentReplayHistory))
+        {
+            UpdateReplaySurface();
+            return;
+        }
         UpdateWorkspace();
     }
 

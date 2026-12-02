@@ -82,6 +82,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-063 | accepted | Product | The product is called Service Bus Workbench |
 | DEC-064 | accepted | DLQ | A confirmed delete reads the list and counts again from the broker |
 | DEC-065 | accepted | Replay | A running replay batch can be stopped from the Replay button |
+| DEC-066 | accepted | Replay | Replay batches save and send a chunk of 20 at a time through one sender |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -538,3 +539,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: while a batch of more than one message sends, the Replay button reads "Stop replay (n of N)" with a stop square and stays enabled; the status line reads "Replay n of N sent; stop to keep the rest unsent." Stop lets the message being sent finish and sends no more. A single replay keeps "Replaying…".
 - Because: a send that has started cannot be taken back, so stopping between messages keeps every outcome certain while ending a batch that is going wrong.
 - Consequences: `MessageActionsViewModel.ReplayAsync` stops the batch when called while one sends; the batch summary counts the unsent rest as canceled, as closing or disconnecting already did.
+
+## DEC-066 - Replay batches save and send a chunk of 20 at a time through one sender
+
+- Status: accepted, 2026-12-02; the user found a 250-message replay very slow and chose the option that also saves history in chunks, accepting that a crash mid-chunk can leave several replays Uncertain instead of one.
+- Decision: `InvestigationWorkspace.SendReplaysAsync` reserves up to 20 reviewed replays with one save before sending any of them, sends them through one `ReplayCopySender` (one connection, one sender per destination) for the whole batch, and records their outcomes with one save. Replay history saves announce `CurrentReplayHistory`, not `Preferences`, so the window redraws only the replay actions.
+- Because: each replay opened its own connection, rewrote the whole encrypted preferences file twice and refreshed the whole window twice; measured app overhead alone was about 100 ms per message with 2,000 rows loaded.
+- Consequences: a crash can leave up to 20 replays Uncertain; stopping mid-chunk records the reserved rest of that chunk as Not sent in history. A failed send drops the sender so the next send starts a fresh one. Reservations are still saved before their send, as [the replay contract](specs/replay-history.md) requires.

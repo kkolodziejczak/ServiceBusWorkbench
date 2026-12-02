@@ -156,9 +156,9 @@ public sealed class ReplayHistoryCleanupTests
         var store = new Store(hidden);
         await using var workspace = await OpenAsync(store, new Messages(), new Receiver());
         var staleOutcome = hidden with { HiddenFromHistory = false, SendStatus = ReplaySendStatus.Uncertain, SentAtUtc = null };
-        var saveOutcome = typeof(InvestigationWorkspace).GetMethod("SaveReplayOutcomeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var saveOutcomes = typeof(InvestigationWorkspace).GetMethod("SaveReplayOutcomesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        Assert.True(await (Task<bool>)saveOutcome.Invoke(workspace, [staleOutcome])!);
+        Assert.True(await (Task<bool>)saveOutcomes.Invoke(workspace, [new[] { staleOutcome }])!);
 
         Assert.True(store.Saved.ReplayAttempts.Single().HiddenFromHistory);
         Assert.DoesNotContain(workspace.CurrentReplayHistory, item => item.AttemptId == hidden.AttemptId);

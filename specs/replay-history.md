@@ -14,7 +14,10 @@ Implemented contract: DEC-031 through the applicable later replay decisions in
   namespace, original fingerprint and attempt reservation under the existing mutation/save
   gates. Send the reviewed reservation once; cancel consumes nothing and preserves the draft.
 - Persist the counter and conservative attempt metadata atomically before send, then record
-  confirmed/not-sent outcomes. Failed outcome persistence retains uncertainty. History stores
+  confirmed/not-sent outcomes. A batch does this a chunk of up to 20 replays at a time
+  (DEC-066): one save reserves the chunk, its replays go out through one sender, and one
+  save records their outcomes; the reserved rest of a stopped chunk is recorded as not sent.
+  Failed outcome persistence retains uncertainty. History stores
   identities and allowlisted diagnostics, not message bodies, secrets or raw exception text.
   Settings and history operations share the protected store's atomic writer.
 
