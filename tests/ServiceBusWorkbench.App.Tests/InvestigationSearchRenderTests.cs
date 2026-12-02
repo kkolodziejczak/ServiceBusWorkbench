@@ -104,7 +104,7 @@ public sealed class InvestigationSearchRenderTests
         var messages = new FakeMessages();
         InvestigationWorkspace workspace = CreateWorkspace(messages, searchDeliveryBudget: 10_000,
             snapshot: CreateWorkbenchSnapshot());
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         workspace.ConfirmDiscard = () => Task.FromResult(true);
 
         try
@@ -204,7 +204,7 @@ public sealed class InvestigationSearchRenderTests
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
         var messages = new FakeMessages();
         InvestigationWorkspace workspace = CreateWorkspace(messages, searchDeliveryBudget: 10_000);
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         workspace.ConfirmDiscard = () => Task.FromResult(true);
 
         try
@@ -300,7 +300,7 @@ public sealed class InvestigationSearchRenderTests
                 IsComplete = false,
                 Issues = ["Subscription discovery failed for events."]
             });
-        var incompleteWindow = new InvestigationWindow(incompleteWorkspace);
+        var incompleteWindow = new InvestigationWindow(incompleteWorkspace).MayExceedTheScreen();
         incompleteWorkspace.ConfirmDiscard = () => Task.FromResult(true);
         try
         {
@@ -329,7 +329,7 @@ public sealed class InvestigationSearchRenderTests
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
         var messages = new FakeMessages();
         InvestigationWorkspace workspace = CreateWorkspace(messages);
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         workspace.ConfirmDiscard = () => Task.FromResult(true);
 
         try
@@ -769,7 +769,6 @@ public sealed class InvestigationSearchRenderTests
             id,
             sequence,
             $"{{\"messageId\":\"{id}\"}}",
-            id,
             id.Length,
             BaselineClock.Instance.GetUtcNow(),
             null,

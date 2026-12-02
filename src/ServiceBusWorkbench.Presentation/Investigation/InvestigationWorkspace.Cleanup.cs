@@ -77,7 +77,7 @@ public sealed partial class InvestigationWorkspace
                 await saveGate.WaitAsync(operation.Token);
                 try
                 {
-                    await store.SaveAsync(preferences, operation.Token);
+                    await StoreAsync(preferences, operation.Token);
                     cleanupMarkersUnsaved = false;
                 }
                 finally { saveGate.Release(); }
@@ -129,7 +129,7 @@ public sealed partial class InvestigationWorkspace
                 int removed = latest.Count - retained.Length;
                 if (removed == 0) return 0;
                 if (retained.Length == 0) map.Remove(profileId); else map[profileId] = retained;
-                await store.SaveAsync(preferences with { ReplayFamilies = map }, operation.Token);
+                await StoreAsync(preferences with { ReplayFamilies = map }, operation.Token);
                 cleanupMarkersUnsaved = false;
                 preferences = preferences with { ReplayFamilies = map };
                 foreach (var family in absent) cleanupBudgets.Remove(family.FamilyId);

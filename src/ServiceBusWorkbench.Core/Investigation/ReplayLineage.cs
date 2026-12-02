@@ -58,7 +58,7 @@ public static class ReplayLineage
         return new(family, prefix + suffix);
     }
 
-    private static ReplayFamilyState? ReadLineage(IReadOnlyDictionary<string, object?> properties)
+    internal static ReplayFamilyState? ReadLineage(IReadOnlyDictionary<string, object?> properties)
     {
         properties = WithCurrentNames(properties);
         if (!LineageProperties.Any(properties.ContainsKey)) return null;

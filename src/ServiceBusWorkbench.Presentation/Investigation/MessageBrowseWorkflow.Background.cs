@@ -72,12 +72,13 @@ public sealed partial class MessageBrowseWorkflow
 
     private async Task RefreshBackgroundCoreAsync(BrokerSession capturedSession, long capturedGeneration, bool refreshSelected)
     {
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         backgroundCancellation = cancellation;
         try
         {
             var discovery = await capturedSession.Browser.DiscoverAsync(cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
+            cancellation.CancelAfter(Timeout.InfiniteTimeSpan); // From here each entity's read has its own timeout.
             if (session != capturedSession || generation != capturedGeneration) return;
             ApplySnapshot(discovery);
             Recount();
@@ -101,15 +102,11 @@ public sealed partial class MessageBrowseWorkflow
                 int depth = Math.Max(pageSize, visible ? Messages.Count : previous?.Deliveries.Count ?? 0);
                 var refreshed = new DeliveryPager(capturedSession.Messages);
                 refreshed.Reset(capturedGeneration, sources, key.Bucket);
-                var deliveries = new List<MessageDelivery>();
+                using var read = new CancellationTokenSource(ReadTimeout, clock);
+                using var stopping = cancellation.Token.Register(read.Cancel);
                 try
                 {
-                    while (deliveries.Count < depth && refreshed.HasMore)
-                    {
-                        var page = await refreshed.LoadNextAsync(Math.Min(200, depth - deliveries.Count), cancellation.Token);
-                        deliveries.AddRange(page);
-                        if (page.Count == 0) break;
-                    }
+                    var deliveries = await ReadAsync(refreshed, depth, read);
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (session != capturedSession || generation != capturedGeneration) return;
                     if (backgroundPages.GetValueOrDefault(key) != previous) continue;
@@ -125,14 +122,13 @@ public sealed partial class MessageBrowseWorkflow
                         NotifyScope();
                     }
                 }
-                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
-                catch (Exception)
+                catch (Exception) when (!cancellation.IsCancellationRequested)
                 {
                     BackgroundRefreshWarning?.Invoke($"Background refresh failed for {key.Address.Name} ({key.Bucket}). The last loaded messages are retained; refresh will retry.");
                 }
             }
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception) when (cancellation.IsCancellationRequested) { }
         catch (Exception)
         {
             BackgroundRefreshWarning?.Invoke("Background refresh could not discover the namespace. The last loaded messages are retained; refresh will retry.");

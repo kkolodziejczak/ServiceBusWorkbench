@@ -47,6 +47,8 @@ public static class ProfileTheme
         void Tint(string key, string blueDefault, double amount) => Set(key, baseline ? Parse(blueDefault) : Mix(Colors.White, primary, amount));
         void Set(string key, Color color)
         {
+            // Replacing a resource makes WPF look it up again in the whole window, even when its colour stays the same.
+            if (resources[key] is SolidColorBrush { Opacity: 1 } current && current.Color == color) return;
             var brush = new SolidColorBrush(color);
             brush.Freeze();
             resources[key] = brush;

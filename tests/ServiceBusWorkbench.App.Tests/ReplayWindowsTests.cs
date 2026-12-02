@@ -286,8 +286,7 @@ public sealed partial class ReplayWindowsTests
     {
         public static readonly EntityAddress Queue = new(EntityKind.Queue, "orders");
         public static readonly ExplorerMessage Message = new("original-order-10482", 11,
-            "{\"eventType\":\"OrderPlaced\",\"data\":{\"orderId\":\"ORD-10482\"}}",
-            "OrderPlaced · ORD-10482", 60, BaselineClock.Instance.GetUtcNow(), null, 0,
+            "{\"eventType\":\"OrderPlaced\",\"data\":{\"orderId\":\"ORD-10482\"}}", 60, BaselineClock.Instance.GetUtcNow(), null, 0,
             "application/json", "ORD-10482", null, "OrderPlaced", new Dictionary<string, object?>(), new Dictionary<string, object?>())
         { RawBody = BinaryData.FromString("{\"eventType\":\"OrderPlaced\",\"data\":{\"orderId\":\"ORD-10482\"}}") };
 
@@ -308,7 +307,7 @@ public sealed partial class ReplayWindowsTests
         }
 
         public void AddReplay(string id, BinaryData body) => deliveries.Add((Queue, MessageBucket.Active,
-            new ExplorerMessage(id, nextSequence++, body.ToString(), id, body.ToMemory().Length, BaselineClock.Instance.GetUtcNow(),
+            new ExplorerMessage(id, nextSequence++, body.ToString(), body.ToMemory().Length, BaselineClock.Instance.GetUtcNow(),
                 null, 0, "application/json", null, null, "OrderPlaced", new Dictionary<string, object?>(),
                 new Dictionary<string, object?>()) { RawBody = body, BrokerState = ServiceBusMessageState.Active }));
 

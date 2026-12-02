@@ -227,6 +227,38 @@ public sealed class InvestigationReplayLineageTests
     }
 
     [Fact]
+    public void Indexed_family_members_match_the_lineage_rules_for_every_delivery_and_family()
+    {
+        MessageDelivery original = Delivery();
+        ReplayFamilyState family = ReplayLineage.Reserve(original, []).Family;
+        MessageDelivery Copy(Action<Dictionary<string, object?>>? change = null)
+        {
+            var properties = ReplayLineage.CreateMessage(original, ReplayLineage.Reserve(original, [])).ApplicationProperties
+                .ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
+            change?.Invoke(properties);
+            return Delivery(sequence: 91, properties: properties);
+        }
+        MessageDelivery[] deliveries = [original, Delivery(sequence: 5), Copy(),
+            Copy(properties => properties[ReplayLineage.OriginalIdProperty] = "other"),
+            Copy(properties => properties[ReplayLineage.FamilyProperty] = Guid.NewGuid().ToString("N")),
+            Copy(properties => properties.Remove(ReplayLineage.RootProperty))];
+        ReplayFamilyState[] families = [family, family with { RootFingerprint = family.RootFingerprint.ToLowerInvariant() },
+            family with { LastAttempt = 9 }, family with { FamilyId = Guid.NewGuid() }, family with { OriginalMessageId = "other" },
+            family with { RootFingerprint = new string('A', 64) }, family with { LastAttempt = 0 }];
+
+        foreach (var delivery in deliveries)
+            Assert.All(families, candidate => Assert.Equal(Belongs(delivery, candidate), new ReplayFamilyMembers([delivery]).Include(candidate)));
+        Assert.True(new ReplayFamilyMembers(deliveries).Include(family));
+        Assert.False(new ReplayFamilyMembers([]).Include(family));
+
+        static bool Belongs(MessageDelivery delivery, ReplayFamilyState candidate)
+        {
+            try { return ReplayLineage.BelongsTo(delivery, candidate); }
+            catch (ArgumentException) { return false; }
+        }
+    }
+
+    [Fact]
     public void Conflicting_saved_and_received_family_identity_is_rejected()
     {
         MessageDelivery original = Delivery();
@@ -326,7 +358,7 @@ public sealed class InvestigationReplayLineageTests
         long generation = 1, DateTimeOffset? enqueued = null, BinaryData? raw = null, string messageId = "original",
         IReadOnlyDictionary<string, object?>? properties = null, MessageBucket bucket = MessageBucket.DeadLetter)
     {
-        var message = new ExplorerMessage(messageId, sequence, body, body, body.Length,
+        var message = new ExplorerMessage(messageId, sequence, body, body.Length,
             enqueued ?? DateTimeOffset.Parse("2026-09-12T12:00:00Z"), null, 10,
             "application/octet-stream", "correlation", "session", "subject",
             properties ?? new Dictionary<string, object?> { ["business-number"] = 42 },

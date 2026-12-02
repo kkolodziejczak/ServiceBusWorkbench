@@ -87,7 +87,6 @@ public sealed class InvestigationSuggestionTests
                 messageId,
                 sequence,
                 "body",
-                "body",
                 4,
                 null,
                 null,

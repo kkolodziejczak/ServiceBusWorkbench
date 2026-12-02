@@ -494,7 +494,7 @@ public sealed class InvestigationReplayWorkflowTests
 
     private static MessageDelivery Delivery(EntityAddress? source = null) => new(
         new DeliveryIdentity(1, source ?? new(EntityKind.Queue, "orders"), MessageBucket.DeadLetter, 7),
-        new ExplorerMessage("original", 7, "display body", "display body", 2, null, null, 0,
+        new ExplorerMessage("original", 7, "display body", 2, null, null, 0,
             "application/octet-stream", null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>())
         { RawBody = new BinaryData(new byte[] { 0, 255, 42 }) });

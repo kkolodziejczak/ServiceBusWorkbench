@@ -223,7 +223,7 @@ public sealed class InvestigationGlobalSearchTests
         new(path, "Active", null, null, null, null, null, null, null);
 
     private static ExplorerMessage Message(string id, long sequence) => new(
-        id, sequence, id, id, id.Length, null, null, 0, null, null, null, null,
+        id, sequence, id, id.Length, null, null, 0, null, null, null, null,
         new Dictionary<string, object?>(), new Dictionary<string, object?>());
 
     private sealed class FakeBrowser(EntityDiscoverySnapshot snapshot) : IInvestigationEntityBrowser

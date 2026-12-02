@@ -29,6 +29,20 @@ public sealed class InvestigationProfileThemeTests
     }
 
     [Fact]
+    public void Applying_the_same_colour_again_replaces_no_resource() => RunOnSta(() =>
+    {
+        var resources = CreateResources();
+        ProfileTheme.Apply(resources, "#7540BF");
+        var before = resources.Keys.Cast<object>().ToDictionary(key => key, key => resources[key]);
+
+        ProfileTheme.Apply(resources, "#7540BF");
+        Assert.All(before, entry => Assert.Same(entry.Value, resources[entry.Key]));
+
+        ProfileTheme.Apply(resources, "#0069FA");
+        Assert.Equal(Color.FromRgb(0x00, 0x5B, 0xD8), ColorOf(resources, "PrimaryHoverBrush"));
+    });
+
+    [Fact]
     public void Applying_profile_theme_keeps_toolbar_bottom_divider_neutral()
     {
         RunOnSta(() =>

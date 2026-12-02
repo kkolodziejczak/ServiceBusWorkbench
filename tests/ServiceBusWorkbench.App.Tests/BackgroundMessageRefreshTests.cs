@@ -298,7 +298,7 @@ public sealed class BackgroundMessageRefreshTests
         => new(kind, name, topic, new(0, 0, 0, 0), new(name, "Active", null, null, null, null, null, null, null));
 
     private static ExplorerMessage Message(long sequence)
-        => new($"message-{sequence}", sequence, $"body-{sequence}", $"body-{sequence}", 7,
+        => new($"message-{sequence}", sequence, $"body-{sequence}", 7,
             null, null, 0, null, null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>());
 

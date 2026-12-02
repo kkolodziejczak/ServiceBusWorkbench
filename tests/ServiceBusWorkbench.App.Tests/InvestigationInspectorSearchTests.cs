@@ -37,9 +37,7 @@ public sealed class InvestigationInspectorSearchTests
             ResizeMode = ResizeMode.NoResize,
             ShowActivated = false,
             ShowInTaskbar = false
-        };
-        NativeWindowSizeOverride? sizeOverride = null;
-        window.SourceInitialized += (_, _) => sizeOverride = NativeWindowSizeOverride.Install(window, 1500, 1000);
+        }.MayExceedTheScreen();
         try
         {
             window.Show();
@@ -52,8 +50,13 @@ public sealed class InvestigationInspectorSearchTests
             window.UpdateLayout();
 
             var editor = (JsonEditor)window.FindName("BodyEditor")!;
+            // Selections follow the user's Windows highlight colour; the baselines were recorded with this one.
+            Color highlight = Color.FromRgb(0x00, 0x78, 0xD4);
+            editor.TextArea.SelectionBrush = new SolidColorBrush(highlight) { Opacity = editor.TextArea.SelectionBrush.Opacity };
+            editor.TextArea.SelectionBorder = new Pen(new SolidColorBrush(highlight), editor.TextArea.SelectionBorder.Thickness);
             var findPanel = (FrameworkElement)window.FindName("FindPanel")!;
             var findBox = (TextBox)window.FindName("FindBox")!;
+            findBox.SelectionBrush = new SolidColorBrush(highlight);
             var matchCount = (TextBlock)window.FindName("FindMatchCount")!;
             var findPrevious = (Button)window.FindName("FindPrevious")!;
             var findNext = (Button)window.FindName("FindNext")!;
@@ -255,7 +258,6 @@ public sealed class InvestigationInspectorSearchTests
             workspace.ConfirmDiscard = () => Task.FromResult(true);
             if (window.IsVisible)
             {
-                sizeOverride?.Dispose();
                 window.Close();
                 PumpUntil(dispatcher, () => !window.IsVisible, "window to close");
             }
@@ -422,7 +424,6 @@ public sealed class InvestigationInspectorSearchTests
         id,
         sequence,
         body,
-        id,
         body.Length,
         BaselineClock.Instance.GetUtcNow(),
         null,

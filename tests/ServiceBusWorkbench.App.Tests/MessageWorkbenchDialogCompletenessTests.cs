@@ -49,7 +49,7 @@ public sealed class MessageWorkbenchDialogCompletenessTests
         => OnSta(() =>
         {
             var enqueued = new DateTimeOffset(2026, 9, 22, 10, 0, 0, TimeSpan.Zero);
-            var message = new ExplorerMessage("observed-1", 17, "original body", "original body", 13,
+            var message = new ExplorerMessage("observed-1", 17, "original body", 13,
                 enqueued, enqueued.AddMinutes(90), 2, "application/json", "correlation-17", "session-4", "Observed",
                 new Dictionary<string, object?> { ["attempt"] = 2, ["source"] = "billing" },
                 new Dictionary<string, object?> { ["LockedUntilUtc"] = enqueued.AddMinutes(1) });

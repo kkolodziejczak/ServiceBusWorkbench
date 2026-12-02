@@ -38,6 +38,6 @@ public sealed class ReplayDeliverySummaryTests
 
     private static MessageRow Row(string id, EntityAddress source, MessageBucket bucket = MessageBucket.Active) =>
         new(new MessageDelivery(new DeliveryIdentity(1, source, bucket, 1),
-            new ExplorerMessage(id, 1, "{}", id, 2, null, null, 0, "application/json", null, null, "OrderPlaced",
+            new ExplorerMessage(id, 1, "{}", 2, null, null, 0, "application/json", null, null, "OrderPlaced",
                 new Dictionary<string, object?>(), new Dictionary<string, object?>())), TimestampDisplay.Utc);
 }

@@ -2,7 +2,6 @@ using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using ServiceBusWorkbench.Core.Connection;
 using ServiceBusWorkbench.Core.Investigation;
-using ServiceBusWorkbench.Core.Messaging;
 using ServiceBusWorkbench.Core.ServiceBus;
 using ServiceBusWorkbench.Integration.Tests.Infrastructure;
 using Xunit.Abstractions;

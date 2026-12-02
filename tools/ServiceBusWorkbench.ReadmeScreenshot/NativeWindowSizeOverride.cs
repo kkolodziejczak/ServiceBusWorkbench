@@ -8,6 +8,7 @@ internal sealed class NativeWindowSizeOverride : IDisposable
 {
     private const int WindowProcedureIndex = -4;
     private const int GetMinimumMaximumInfoMessage = 0x0024;
+    private const int DestroyMessage = 0x0002;
     private const uint DefaultDpi = 96;
     private static readonly List<NativeWindowSizeOverride> FailedRestores = [];
 
@@ -89,6 +90,8 @@ internal sealed class NativeWindowSizeOverride : IDisposable
             Marshal.StructureToPtr(limits, longParameter, false);
         }
 
+        // Afterwards the window no longer exists, so its procedure could not be restored.
+        if (message == DestroyMessage) Dispose();
         return CallWindowProc(originalWindowProcedure, window, message, wordParameter, longParameter);
     }
 

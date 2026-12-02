@@ -103,7 +103,7 @@ public sealed class InvestigationWorkspaceTests
         await workspace.InitializeAsync();
         await workspace.ConnectAsync();
         var entity = workspace.Browse.AllEntities().Single();
-        ExplorerMessage message = new("draft-id", 12, "{}", "{}", 2, null, null, 0,
+        ExplorerMessage message = new("draft-id", 12, "{}", 2, null, null, 0,
             "application/json", null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>());
         var delivery = new MessageDelivery(new DeliveryIdentity(1,

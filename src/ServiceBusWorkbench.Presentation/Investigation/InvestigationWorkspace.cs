@@ -35,7 +35,8 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
     public MessageWatchWorkflow Watch { get; } = new();
     public InvestigationSurface Surface { get; }
     public DeliveryInspector Inspector { get; } = new();
-    public ObservableCollection<ActivityEntry> Activity { get; } = [];
+    private readonly ReplaceableCollection<ActivityEntry> activity = [];
+    public ObservableCollection<ActivityEntry> Activity => activity;
     public Func<InvestigationProfile, Task<bool>> ConfirmWarning { get; set; } = _ => Task.FromResult(false);
     public Func<Task<bool>> ConfirmDiscard { get; set; } = () => Task.FromResult(false);
     public WorkspacePreferences Preferences => preferences;
@@ -353,12 +354,14 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         try
         {
             await operation();
-            preferences = preferences with
+            var read = preferences with
             {
                 SelectedEntityPath = Browse.SelectedEntity?.Path ?? "",
                 DeadLetter = Browse.IsDeadLetter
             };
-            await SaveCurrentAsync();
+            // An equal copy would make everything cached per saved preferences be built again.
+            if (read != preferences) preferences = read;
+            if (preferences != saved) await SaveCurrentAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { ReportFailure(exception); }
@@ -375,7 +378,17 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
     public void Log(string message, bool warning = false, bool watch = false, string? statusSummary = null)
     {
         Activity.Add(new(clock.GetUtcNow(), message, warning, watch, statusSummary));
-        while (Activity.Count > 100) Activity.RemoveAt(0);
+        while (Activity.Count > LogLimit) Activity.RemoveAt(0);
+        OnPropertyChanged(nameof(Status));
+    }
+
+    private const int LogLimit = 100;
+
+    /// <summary>Logs many outcomes with one announcement; the lines the log would drop are never shown.</summary>
+    public void LogAll(IEnumerable<(string Message, bool Warning)> lines)
+    {
+        var now = clock.GetUtcNow();
+        activity.ReplaceAll(Activity.Concat(lines.Select(line => new ActivityEntry(now, line.Message, line.Warning))).TakeLast(LogLimit).ToArray());
         OnPropertyChanged(nameof(Status));
     }
 
@@ -386,7 +399,7 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
     /// </summary>
     private async Task SaveChangeAsync(Func<WorkspacePreferences, WorkspacePreferences> change, CancellationToken cancellationToken)
     {
-        await store.SaveAsync(change(preferences), cancellationToken);
+        await StoreAsync(change(preferences), cancellationToken);
         preferences = change(preferences);
     }
 
@@ -395,9 +408,19 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         // Shutdown can precede the initial load; never replace saved profiles with startup defaults.
         if (!initialized) return;
         await saveGate.WaitAsync();
-        try { await store.SaveAsync(preferences, CancellationToken.None); }
+        try { await StoreAsync(preferences, CancellationToken.None); }
         catch (Exception) { Log("Preferences could not be saved. Session changes remain available.", true); }
         finally { saveGate.Release(); }
+    }
+
+    private WorkspacePreferences? saved;
+
+    // Every save goes through here, so a read that changed nothing can tell that its preferences are already saved.
+    private async Task StoreAsync(WorkspacePreferences value, CancellationToken cancellationToken)
+    {
+        saved = null;
+        await store.SaveAsync(value, cancellationToken);
+        saved = value;
     }
 
     private void NotifyConnection()

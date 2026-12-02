@@ -6,7 +6,7 @@ public sealed partial class InvestigationWorkspace
 {
     public bool CanReviewReplayOriginalCleanup(ReplayAttempt requested)
     {
-        var attempt = CurrentReplayHistory.SingleOrDefault(item => item.AttemptId == requested.AttemptId);
+        var attempt = ReplayHistory().ById[requested.AttemptId].SingleOrDefault(item => !item.HiddenFromHistory);
         return attempt is not null && attempt.SendStatus == ReplaySendStatus.Confirmed
             && attempt.OriginalStatus != ReplayOriginalStatus.Deleted
             && RelatedReplayAttempts(attempt).All(item => item.SendStatus == ReplaySendStatus.NotSent
@@ -47,9 +47,8 @@ public sealed partial class InvestigationWorkspace
         return new(RequireReplayAttempt(attempt), original);
     }
 
-    private ReplayAttempt[] RelatedReplayAttempts(ReplayAttempt attempt) => CurrentReplayAttempts
-        .Where(item => item.OriginalFingerprint == attempt.OriginalFingerprint
-            && item.OriginalSource == attempt.OriginalSource && item.OriginalSequenceNumber == attempt.OriginalSequenceNumber).ToArray();
+    private ReplayAttempt[] RelatedReplayAttempts(ReplayAttempt attempt) =>
+        ReplayHistory().ByOriginal[ReplayHistorySnapshot.Original(attempt)].ToArray();
 
     public async Task DeleteReplayOriginalAsync(PreparedReplayCleanup prepared, CancellationToken cancellationToken = default)
     {

@@ -474,7 +474,7 @@ public sealed class ReplayBadgeTests
         public void AddDeadLetterReplay() => deadLetters.Add(Message(ReplayId, 12));
         public void AddReplay(string id) => values.Add(Message(id, values.Max(message => message.SequenceNumber) + 1));
 
-        private static ExplorerMessage Message(string id, long sequence) => new(id, sequence, "{}", id, 2,
+        private static ExplorerMessage Message(string id, long sequence) => new(id, sequence, "{}", 2,
             new DateTimeOffset(2026, 10, 1, 0, 30, 0, TimeSpan.Zero), null, 0, "application/json", "correlation-" + id,
             null, "OrderPlaced", new Dictionary<string, object?>(), new Dictionary<string, object?>());
 

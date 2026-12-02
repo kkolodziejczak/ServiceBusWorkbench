@@ -23,7 +23,7 @@ public sealed class InvestigationWatchNotificationLifecycleTests
             _ => throw new InvalidOperationException("Offline settings must not discover."),
             _ => throw new InvalidOperationException("Offline settings must not read messages.")));
         await workspace.InitializeAsync();
-        var message = new ExplorerMessage("pending", 1, "{}", "{}", 2, null, null, 0,
+        var message = new ExplorerMessage("pending", 1, "{}", 2, null, null, 0,
             null, null, null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>());
         var pending = new MessageDelivery(new DeliveryIdentity(1,
             new EntityAddress(EntityKind.Queue, "orders"), MessageBucket.Active, 1), message);
@@ -210,7 +210,7 @@ public sealed class InvestigationWatchNotificationLifecycleTests
             int take, long? fromSequenceNumber, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<ExplorerMessage>>(Sequences
                 .Where(sequence => sequence >= (fromSequenceNumber ?? 0)).Take(take)
-                .Select(sequence => new ExplorerMessage($"message-{sequence}", sequence, "{}", "{}", 2,
+                .Select(sequence => new ExplorerMessage($"message-{sequence}", sequence, "{}", 2,
                     null, null, 0, null, null, null, null, new Dictionary<string, object?>(),
                     new Dictionary<string, object?>())).ToArray());
         public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) =>

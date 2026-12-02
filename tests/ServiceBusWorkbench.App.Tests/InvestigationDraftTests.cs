@@ -163,7 +163,6 @@ public sealed class InvestigationDraftTests
             "same-message-id",
             12,
             body,
-            body,
             rawBody?.Length ?? Encoding.UTF8.GetByteCount(body),
             null,
             null,

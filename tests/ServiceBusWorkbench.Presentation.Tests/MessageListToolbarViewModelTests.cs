@@ -47,6 +47,43 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Many_outcomes_are_logged_with_one_announcement_and_keep_the_latest_hundred()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        int changes = 0;
+        fixture.Workspace.Activity.CollectionChanged += (_, _) => changes++;
+
+        fixture.Workspace.LogAll(Enumerable.Range(1, 250).Select(line => ("Line " + line, line % 2 == 0)));
+
+        Assert.Equal(1, changes);
+        Assert.Equal(Enumerable.Range(151, 100).Select(line => "Line " + line), fixture.Log);
+        Assert.Equal((true, "Line 250"), (fixture.Workspace.Activity[^1].Warning, fixture.Workspace.Status));
+        fixture.Workspace.LogAll([("Last", false)]);
+        Assert.Equal(("Line 152", "Last", 100), (fixture.Log[0], fixture.Log[^1], fixture.Log.Count));
+    }
+
+    [Fact]
+    public async Task A_read_saves_only_changed_preferences_and_retries_a_failed_save()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var workspace = fixture.Workspace;
+        await workspace.RunReadAsync(workspace.Browse.RefreshAsync);
+        int saves = 0;
+        fixture.Store.BeforeSave = () => { saves++; return Task.CompletedTask; };
+
+        await workspace.RunReadAsync(workspace.Browse.RefreshAsync);
+        Assert.Equal(0, saves);
+        await workspace.RunReadAsync(() => workspace.Browse.SelectAsync(fixture.Topic, deadLetter: false));
+        Assert.Equal((1, fixture.Topic.Path), (saves, fixture.Store.Saved.SelectedEntityPath));
+
+        fixture.Store.BeforeSave = () => throw new InvalidOperationException();
+        await workspace.RunReadAsync(() => workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true));
+        fixture.Store.BeforeSave = () => { saves++; return Task.CompletedTask; };
+        await workspace.RunReadAsync(workspace.Browse.RefreshAsync);
+        Assert.Equal((2, fixture.Queue.Path), (saves, fixture.Store.Saved.SelectedEntityPath));
+    }
+
+    [Fact]
     public async Task The_bucket_tabs_browse_the_selected_entity_but_not_while_searching()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
@@ -166,6 +203,132 @@ public sealed class MessageListToolbarViewModelTests
 
         await fixture.Workspace.DisconnectAsync();
         Assert.Null(toolbar.RefreshInterval(true));
+    }
+
+    [Fact]
+    public async Task Stopping_automatic_refresh_ends_the_running_one_and_keeps_the_list_and_the_discovered_entities()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var browse = fixture.Workspace.Browse;
+        var rows = fixture.Rows.ToArray();
+        fixture.Peeks.BeforePeek = () => fixture.Gate().Task;
+        Task refreshing = toolbar.TickAsync(libraryVisible: false);
+        Assert.True(browse.IsBusy);
+
+        toolbar.StopAutomaticRefresh();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(browse.IsBusy);
+        Assert.Equal(rows, fixture.Rows);
+        Assert.NotNull(browse.DiscoverySnapshot);
+        Assert.DoesNotContain(fixture.Workspace.Activity, entry => entry.Warning);
+
+        fixture.Peeks.BeforePeek = () => Task.CompletedTask;
+        fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        await toolbar.TickAsync(libraryVisible: false);
+        Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
+    }
+
+    [Fact]
+    public async Task Stopping_automatic_refresh_while_it_discovers_entities_keeps_the_known_ones()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var known = fixture.Workspace.Browse.DiscoverySnapshot;
+        fixture.BeforeDiscovery = () => fixture.Gate().Task;
+        Task refreshing = toolbar.TickAsync(libraryVisible: false);
+        Assert.Null(fixture.Workspace.Browse.DiscoverySnapshot);
+
+        toolbar.StopAutomaticRefresh();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.NotNull(known);
+        Assert.Same(known, fixture.Workspace.Browse.DiscoverySnapshot);
+        Assert.False(fixture.Workspace.Browse.IsBusy);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Stopping_automatic_refresh_keeps_the_list_however_far_its_last_page_got(int steps)
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var held = fixture.Gate();
+        fixture.Peeks.DeadLetters = [];
+        fixture.Peeks.BeforePeek = () => held.Task;
+        var waiting = new WaitingWork();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(waiting);
+        bool applied;
+        try
+        {
+            Task refreshing = toolbar.TickAsync(libraryVisible: false);
+            held.SetResult();
+            for (int step = 0; step < steps && waiting.RunNext(); step++) { }
+            Thread.Sleep(100); // Lets the page finish reading, so only its continuation waits.
+            applied = fixture.Rows.Count(row => row.ObservationDetail.Length == 0) < 3;
+            toolbar.StopAutomaticRefresh();
+            while (waiting.RunNext()) { }
+            Assert.True(refreshing.IsCompleted);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+
+        if (!applied) Assert.Equal(3, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
+    }
+
+    /// <summary>Holds continuations until told to run the next one, as the UI thread's queue does.</summary>
+    private sealed class WaitingWork : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<Action> work = [];
+
+        public override void Post(SendOrPostCallback callback, object? state) => work.Add(() => callback(state));
+
+        public bool RunNext()
+        {
+            if (!work.TryTake(out var next, TimeSpan.FromMilliseconds(300))) return false;
+            next();
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task Browsing_another_entity_during_an_automatic_refresh_keeps_the_known_entities()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var known = fixture.Workspace.Browse.DiscoverySnapshot;
+        fixture.BeforeDiscovery = () => fixture.Gate().Task;
+        Task refreshing = toolbar.TickAsync(libraryVisible: false);
+
+        await fixture.Workspace.Browse.SelectAsync(fixture.Subscription, deadLetter: false);
+        toolbar.StopAutomaticRefresh();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Same(known, fixture.Workspace.Browse.DiscoverySnapshot);
+        Assert.Same(fixture.Subscription, fixture.Workspace.Browse.SelectedEntity);
+    }
+
+    [Fact]
+    public async Task Stopping_automatic_refresh_leaves_reads_the_user_started_alone()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        await toolbar.TickAsync(libraryVisible: false);
+        var held = fixture.Gate();
+        fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.Peeks.BeforePeek = () => held.Task;
+        Task refreshing = toolbar.RefreshAsync();
+
+        toolbar.StopAutomaticRefresh();
+        Assert.True(fixture.Workspace.Browse.IsBusy);
+        held.SetResult();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
     }
 
     [Fact]

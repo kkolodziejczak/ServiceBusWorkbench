@@ -117,11 +117,23 @@ public partial class InvestigationWindow
         foreach (var column in MessageGrid.Columns) column.SortDirection = null;
         e.Column.SortDirection = direction;
         if (CollectionViewSource.GetDefaultView(MessageGrid.ItemsSource) is ListCollectionView view)
-        {
             view.CustomSort = new MessagePropertyComparer(e.Column.SortMemberPath, direction);
-            view.LiveSortingProperties.Clear();
-            view.LiveSortingProperties.Add(nameof(MessageRow.Delivery));
-            view.IsLiveSorting = true;
+    }
+
+    // A read can change the sorted value of browsed rows. WPF's live sorting would follow each row on its own, which
+    // freezes the window for minutes at 60,000 rows, so the list is sorted once after the read, and only if needed.
+    private void RestoreSortOrder()
+    {
+        if (CollectionViewSource.GetDefaultView(workspace.Browse.Messages) is not ListCollectionView { CustomSort: { } order } view) return;
+        object? previous = null;
+        foreach (object row in view)
+        {
+            if (previous is not null && order.Compare(previous, row) > 0)
+            {
+                view.Refresh();
+                return;
+            }
+            previous = row;
         }
     }
 

@@ -242,7 +242,6 @@ public sealed class InvestigationPagingTests
                 $"{source.Name}-{sequence}",
                 sequence,
                 $"{source.Name}-{sequence}",
-                $"{source.Name}-{sequence}",
                 source.Name.Length + sequence.ToString().Length,
                 null,
                 null,

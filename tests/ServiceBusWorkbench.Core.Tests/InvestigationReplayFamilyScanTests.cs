@@ -319,7 +319,7 @@ public sealed class InvestigationReplayFamilyScanTests
     private static MessageDelivery Delivery(EntityAddress? source = null, long sequence = 1,
         string messageId = "original", IReadOnlyDictionary<string, object?>? properties = null)
     {
-        var message = new ExplorerMessage(messageId, sequence, "body", "body", 4,
+        var message = new ExplorerMessage(messageId, sequence, "body", 4,
             DateTimeOffset.Parse("2026-09-12T12:00:00Z"), null, 10, null, null, null, null,
             properties ?? new Dictionary<string, object?>(), new Dictionary<string, object?>());
         return new(new(1, source ?? Queue, MessageBucket.DeadLetter, sequence), message);

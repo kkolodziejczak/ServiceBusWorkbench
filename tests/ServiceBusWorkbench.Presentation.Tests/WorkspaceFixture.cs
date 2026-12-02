@@ -42,6 +42,9 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
     /// <summary>Whether namespace discovery reaches every source; an incomplete one connects with a warning.</summary>
     public bool DiscoveryComplete { get; set; } = true;
 
+    /// <summary>Runs before each namespace discovery; a discovery waits for it.</summary>
+    public Func<Task> BeforeDiscovery { get; set; } = () => Task.CompletedTask;
+
     public IReadOnlyList<MessageRow> Rows => Workspace.Browse.Messages;
 
     public static async Task<WorkspaceFixture> OpenAsync()
@@ -163,15 +166,18 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
 
     private sealed class Browser(WorkspaceFixture fixture) : IInvestigationEntityBrowser
     {
-        public Task<EntityDiscoverySnapshot> DiscoverAsync(CancellationToken cancellationToken) => Task.FromResult(
-            new EntityDiscoverySnapshot([
+        public async Task<EntityDiscoverySnapshot> DiscoverAsync(CancellationToken cancellationToken)
+        {
+            await fixture.BeforeDiscovery().WaitAsync(cancellationToken);
+            return new EntityDiscoverySnapshot([
                 Observe(new ServiceBusEntityNode(EntityKind.Queue, "orders", null, new(0, 3, 0, 3),
                     new("orders", "Active", null, null, null, null, null, null, null)), deadLetter: 3),
                 Observe(new ServiceBusEntityNode(EntityKind.Topic, "order-events", null, new(0, 0, 0, 0),
                     new("order-events", "Active", null, null, null, null, null, null, null)), deadLetter: 0),
                 Observe(new ServiceBusEntityNode(EntityKind.Subscription, "billing", "order-events", new(0, 0, 0, 0),
                     new("order-events/subscriptions/billing", "Active", null, null, null, null, null, null, null)), deadLetter: 0)],
-                DateTimeOffset.UtcNow, fixture.DiscoveryComplete, []));
+                DateTimeOffset.UtcNow, fixture.DiscoveryComplete, []);
+        }
 
         private static EntityObservation Observe(ServiceBusEntityNode node, long deadLetter) => new(node,
             new(new(0, CountAvailability.Known), new(deadLetter, CountAvailability.Known), new(0, CountAvailability.Known)));

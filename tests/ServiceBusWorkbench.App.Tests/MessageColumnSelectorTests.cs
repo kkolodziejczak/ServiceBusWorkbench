@@ -169,7 +169,7 @@ public sealed class MessageColumnSelectorTests
         {
             Width = 1500, Height = 1000, ShowInTaskbar = false, ShowActivated = false,
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize
-        };
+        }.MayExceedTheScreen();
         try
         {
             workspace.InitializeAsync().GetAwaiter().GetResult();
@@ -225,7 +225,7 @@ public sealed class MessageColumnSelectorTests
             ShowActivated = false,
             WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize
-        };
+        }.MayExceedTheScreen();
 
         try
         {
@@ -354,6 +354,10 @@ public sealed class MessageColumnSelectorTests
                 }
             };
             first.UpdateDelivery(new MessageDelivery(first.Delivery.Identity, refreshedMessage));
+            Drain(window.Dispatcher);
+            // The row changed outside a read, which is what restores the order, so sort descending again.
+            RaiseSorting(grid, deliveryColumn);
+            RaiseSorting(grid, deliveryColumn);
             Drain(window.Dispatcher);
             Assert.Same(first, grid.Items[0]);
             Assert.Equal("19", ColumnText(grid, Row(grid, first), deliveryCount.Id));
@@ -645,7 +649,7 @@ public sealed class MessageColumnSelectorTests
     private static MessageRow CreateRow(string id, int deliveryCount, IReadOnlyDictionary<string, object?> applicationProperties)
     {
         var message = new ExplorerMessage(
-            id, deliveryCount, "{}", "{}", 2, DateTimeOffset.UnixEpoch.AddSeconds(deliveryCount), null, deliveryCount,
+            id, deliveryCount, "{}", 2, DateTimeOffset.UnixEpoch.AddSeconds(deliveryCount), null, deliveryCount,
             "application/json", "correlation-" + id, null, "Subject", applicationProperties,
             new Dictionary<string, object?> { ["DeliveryCount"] = "system-shadow" });
         var source = new EntityAddress(EntityKind.Queue, "orders");

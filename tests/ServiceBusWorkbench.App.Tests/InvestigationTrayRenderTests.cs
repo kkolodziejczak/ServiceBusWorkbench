@@ -281,7 +281,7 @@ public sealed class InvestigationTrayRenderTests
     private static void AddDraft(InvestigationWorkspace workspace)
     {
         const string body = "{\"edited\":false}";
-        var message = new ExplorerMessage("tray-draft", 1, body, body, body.Length,
+        var message = new ExplorerMessage("tray-draft", 1, body, body.Length,
             DateTimeOffset.UtcNow, null, 0, "application/json", "tray-proof", null, "Draft",
             new Dictionary<string, object?>(), new Dictionary<string, object?>())
         { RawBody = BinaryData.FromString(body) };

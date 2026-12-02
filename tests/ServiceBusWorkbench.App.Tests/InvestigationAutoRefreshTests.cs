@@ -408,7 +408,7 @@ public sealed class InvestigationAutoRefreshTests
             return Task.FromResult(result);
         }
         private static ExplorerMessage Message(long sequence) => new($"message-{sequence}", sequence,
-            $"body-{sequence}", $"body-{sequence}", 7, null, null, 0, null, null, null, null,
+            $"body-{sequence}", 7, null, null, 0, null, null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>());
         public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }

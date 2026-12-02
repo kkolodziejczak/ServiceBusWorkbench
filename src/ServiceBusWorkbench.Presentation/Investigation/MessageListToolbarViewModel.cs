@@ -74,8 +74,17 @@ public sealed class MessageListToolbarViewModel
         return TimeSpan.FromSeconds(workspace.Preferences.AutoRefreshSeconds);
     }
 
-    /// <summary>Stops a background refresh that is running; used when automatic refresh stops.</summary>
-    public void CancelBackgroundRefresh() => workspace.Browse.CancelBackgroundRefresh();
+    private CancellationTokenSource? automaticRefresh;
+
+    /// <summary>
+    /// Ends the automatic refresh that is running, of watched or of browsed messages; used when automatic refresh
+    /// stops. Reads the user started continue.
+    /// </summary>
+    public void StopAutomaticRefresh()
+    {
+        automaticRefresh?.Cancel();
+        workspace.Browse.CancelBackgroundRefresh();
+    }
 
     /// <summary>
     /// One automatic refresh: watched entities in the background (and the browsed one when it is on screen), otherwise
@@ -90,7 +99,10 @@ public sealed class MessageListToolbarViewModel
             return;
         }
         if (workspace.Browse.IsBusy) return;
-        if (libraryVisible || !workspace.Search.IsActive)
-            await workspace.RunReadAsync(workspace.Browse.RefreshAsync);
+        if (!libraryVisible && workspace.Search.IsActive) return;
+        using var stop = new CancellationTokenSource();
+        automaticRefresh = stop;
+        try { await workspace.RunReadAsync(() => workspace.Browse.RefreshAsync(stop.Token)); }
+        finally { if (ReferenceEquals(automaticRefresh, stop)) automaticRefresh = null; }
     }
 }

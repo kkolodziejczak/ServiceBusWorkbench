@@ -54,12 +54,12 @@ public sealed partial class InvestigationWorkspace
     private async Task<bool> MarkReplayCleanupAsync(string profileId, string broker, IReadOnlyList<MessageDelivery> targets, DlqDeleteResult result)
     {
         var confirmedIds = result.Outcomes.Where(outcome => outcome.Status == DlqDeleteStatus.Confirmed).Select(outcome => outcome.Identity).ToHashSet();
-        var confirmed = targets.Where(target => confirmedIds.Contains(target.Identity)).ToArray();
+        var confirmed = new ReplayFamilyMembers(targets.Where(target => confirmedIds.Contains(target.Identity)));
         await saveGate.WaitAsync();
         try
         {
             var families = preferences.ReplayFamilies.GetValueOrDefault(profileId) ?? [];
-            var updated = families.Select(family => confirmed.Any(delivery => IsFamilyMember(delivery, family))
+            var updated = families.Select(family => confirmed.Include(family)
                 ? family with { CleanupNamespace = broker } : family).ToArray();
             var attempts = OriginalDeletionOutcomes(profileId, broker, targets, result);
             if (updated.SequenceEqual(families) && attempts.SequenceEqual(preferences.ReplayAttempts)) return false;
@@ -68,15 +68,9 @@ public sealed partial class InvestigationWorkspace
             // A confirmed broker mutation remains a session fact even if persisting its cleanup marker fails.
             preferences = preferences with { ReplayFamilies = map, ReplayAttempts = attempts };
             cleanupMarkersUnsaved = true;
-            try { await store.SaveAsync(preferences, CancellationToken.None); cleanupMarkersUnsaved = false; return false; }
+            try { await StoreAsync(preferences, CancellationToken.None); cleanupMarkersUnsaved = false; return false; }
             catch (Exception) { return true; }
         }
         finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
-    }
-
-    private static bool IsFamilyMember(MessageDelivery delivery, ReplayFamilyState family)
-    {
-        try { return ReplayLineage.BelongsTo(delivery, family); }
-        catch (ArgumentException) { return false; }
     }
 }

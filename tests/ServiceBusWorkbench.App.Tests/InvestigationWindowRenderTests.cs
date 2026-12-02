@@ -53,7 +53,7 @@ public sealed class InvestigationWindowRenderTests
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
         InvestigationWorkspace workspace = CreateWorkspace();
-        InvestigationWindow window = new(workspace);
+        InvestigationWindow window = new InvestigationWindow(workspace).MayExceedTheScreen();
         try
         {
             window.Show();
@@ -199,6 +199,18 @@ public sealed class InvestigationWindowRenderTests
         var watch = paragraphs[2].Inlines.OfType<System.Windows.Documents.Run>().ToArray();
         Assert.Equal("WATCH   ", watch[1].Text);
         Assert.Equal("#00FFFF", BrushHex(watch[1].Foreground));
+        for (int entry = 0; entry < 100; entry++) workspace.Log("Line " + entry);
+        Assert.Equal(100, log.Document.Blocks.Count);
+        Assert.Equal("Line 0", LineText(log.Document.Blocks.FirstBlock));
+        Assert.Equal("Line 99", LineText(log.Document.Blocks.LastBlock));
+        var kept = log.Document.Blocks.LastBlock;
+        workspace.Log("One more");
+        Assert.Same(kept, log.Document.Blocks.LastBlock.PreviousBlock);
+        static string LineText(System.Windows.Documents.Block block) =>
+            ((System.Windows.Documents.Run)((System.Windows.Documents.Paragraph)block).Inlines.LastInline).Text;
+        workspace.Activity.Clear();
+        Assert.Empty(log.Document.Blocks);
+        workspace.Activity.Add(new(instant, "Connected to verification fixture.", false));
         Assert.Equal("09:00:00 UTC", ((TextBlock)window.FindName("LastOperationTime")!).Text);
         Task local = workspace.UpdateDisplayPreferencesAsync(timestampDisplay: TimestampDisplay.Local);
         PumpUntil(dispatcher, () => local.IsCompleted, TimeSpan.FromSeconds(5));
@@ -595,7 +607,6 @@ public sealed class InvestigationWindowRenderTests
             return new ExplorerMessage(
                 $"message-{subscription}-{sequence}",
                 sequence,
-                body,
                 body,
                 System.Text.Encoding.UTF8.GetByteCount(body),
                 BaselineClock.Instance.GetUtcNow(),

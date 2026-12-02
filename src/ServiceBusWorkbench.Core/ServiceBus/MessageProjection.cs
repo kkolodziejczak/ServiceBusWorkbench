@@ -15,7 +15,6 @@ public static class MessageProjection
             message.MessageId,
             message.SequenceNumber,
             body,
-            Messaging.MessageBodyPreview.Create(body, 160),
             rawBody?.ToMemory().Length ?? 0,
             ToUtc(message.EnqueuedTime),
             ToUtc(message.ExpiresAt),
