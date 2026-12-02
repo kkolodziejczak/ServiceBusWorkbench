@@ -125,6 +125,86 @@ public sealed class InvestigationReplayRenderTests
         }
     });
 
+    [Theory]
+    [InlineData(1400, 800)]
+    [InlineData(980, 640)]
+    [Trait("TestCategory", "UiRender")]
+    public void A_running_batch_shows_an_outline_stop_button_even_without_a_message(int width, int height) => OnSta(() =>
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+        var gate = new TaskCompletionSource();
+        var sender = new Sender { Send = () => gate.Task };
+        var workspace = new InvestigationWorkspace(new Store(),
+            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(true), _ => new Messages()), _ => sender,
+            timeProvider: BaselineClock.Instance, replayIdSource: BaselineClock.ReplayIds());
+        var window = new InvestigationWindow(workspace);
+        try
+        {
+            window.Show();
+            Complete(dispatcher, workspace.ConnectAsync());
+            (window.Width, window.Height) = (width, height);
+            Wait(dispatcher, () => window.ActualWidth == width && window.ActualHeight == height);
+            Complete(dispatcher, workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(node => node.Kind == "Subscription"), true));
+            workspace.Browse.SetAllChecked(true);
+            var replay = (Button)window.FindName("ReplayButton");
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += (_, _) =>
+            {
+                if (window.OwnedWindows.OfType<ReplayReviewWindow>().FirstOrDefault(candidate => candidate.IsVisible) is not { } dialog) return;
+                timer.Stop();
+                Invoke((Button)dialog.FindName("ReplayConfirmButton"));
+            };
+            timer.Start();
+            Invoke(replay);
+            Wait(dispatcher, () => sender.Sends.Count == 1);
+
+            Assert.Equal("Stop replay (0 of 2)", AutomationProperties.GetName(replay));
+            Assert.Same(window.FindResource(typeof(Button)), replay.Style);
+            Save("with-message");
+            double top = replay.TransformToAncestor(window).Transform(new Point()).Y;
+
+            workspace.Browse.FocusedMessage = null;
+            workspace.Inspector.Select(null);
+            Wait(dispatcher, () => ((FrameworkElement)window.FindName("EmptyInspector")).IsVisible);
+            window.UpdateLayout();
+            Assert.True(replay.IsVisible, "Stop must stay visible while the batch sends.");
+            Assert.True(replay.IsEnabled);
+            Assert.False(((FrameworkElement)window.FindName("InspectorTabChoices")).IsVisible);
+            Assert.False(((FrameworkElement)window.FindName("SaveInspectedTemplateButton")).IsVisible);
+            var bounds = replay.TransformToAncestor(window).TransformBounds(new Rect(replay.RenderSize));
+            Assert.True(bounds.Left >= 0 && bounds.Top >= 0 && bounds.Right <= window.ActualWidth && bounds.Bottom <= window.ActualHeight,
+                $"Stop replay is clipped: {bounds}");
+            Save("without-message");
+            Assert.InRange(bounds.Top, 60, top + 1);
+
+            Invoke(replay);
+            gate.SetResult();
+            Wait(dispatcher, () => !replay.IsVisible);
+            Assert.Single(sender.Sends);
+            Assert.False(((FrameworkElement)window.FindName("InspectorTabs")).IsVisible);
+        }
+        finally
+        {
+            gate.TrySetResult();
+            foreach (Window owned in window.OwnedWindows.Cast<Window>().ToArray()) owned.Close();
+            window.Close();
+            Wait(dispatcher, () => !window.IsVisible);
+            Complete(dispatcher, workspace.DisposeAsync().AsTask());
+        }
+
+        void Save(string name)
+        {
+            if (Environment.GetEnvironmentVariable("SBW_STOP_REPLAY_PROOF") is not { Length: > 0 } folder) return;
+            var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render((Visual)window.Content);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using FileStream output = File.Create(System.IO.Path.Combine(folder, $"stop-{name}-{width}.png"));
+            encoder.Save(output);
+        }
+    });
+
     private static void Exercise(int width, int height)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;

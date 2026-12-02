@@ -539,7 +539,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Status: accepted, 2026-12-02; the user started a 250-message replay, saw the copies dead-lettering again and had no way to stop it; approved [Replay 73 v1](specs/message-library/design/proposed/replay-73-v1-stop-batch.png).
 - Decision: while a batch of more than one message sends, the Replay button reads "Stop replay (n of N)" with a stop square and stays enabled; the status line reads "Replay n of N sent; stop to keep the rest unsent." Stop lets the message being sent finish and sends no more. A single replay keeps "Replaying…".
 - Because: a send that has started cannot be taken back, so stopping between messages keeps every outcome certain while ending a batch that is going wrong.
-- Consequences: `MessageActionsViewModel.ReplayAsync` stops the batch when called while one sends; the batch summary counts the unsent rest as canceled, as closing or disconnecting already did.
+- Consequences: `MessageActionsViewModel.ReplayAsync` stops the batch when called while one sends; the batch summary counts the unsent rest as canceled, as closing or disconnecting already did. The button stays while a batch sends even when no message is selected ([Replay 74 v1](specs/message-library/design/proposed/replay-74-v1-stop-without-message.png), approved 2026-12-02).
 
 ## DEC-066 - Replay batches save and send a chunk of 20 at a time through one sender
 

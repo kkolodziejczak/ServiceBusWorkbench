@@ -138,6 +138,27 @@ public sealed class MessageColumnSelectorTests
         Assert.Equal("tenant-A", TipFor("tenant-A"));
     });
 
+    [Fact]
+    public void A_row_and_its_empty_values_show_no_empty_tooltip_but_a_retained_row_explains_itself() => WithMessageList(window =>
+    {
+        var grid = (DataGrid)window.FindName("MessageGrid")!;
+        var message = ((MessageRow)grid.Items[0]).Delivery;
+        var empty = new MessageRow(new MessageDelivery(message.Identity,
+            message.Message with { CorrelationId = "", MessageId = "" }), TimestampDisplay.Utc);
+        ((System.Collections.ObjectModel.ObservableCollection<MessageRow>)grid.ItemsSource).Add(empty);
+        Drain(window.Dispatcher);
+        window.UpdateLayout();
+        var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromItem(empty)!;
+
+        Assert.Null(row.ToolTip);
+        Assert.DoesNotContain(Descendants<FrameworkElement>(row).Where(element => element.IsVisible),
+            element => element.ToolTip is string { Length: 0 });
+
+        empty.MarkRetainedAsUnobserved();
+        Drain(window.Dispatcher);
+        Assert.StartsWith("Retained from the previous refresh", Assert.IsType<string>(row.ToolTip));
+    });
+
     private static void WithMessageList(Action<InvestigationWindow> assertion) => RunSta(() =>
     {
         var profile = new InvestigationProfile("list-proof", new ConnectionProfile("List proof", "runtime", "admin"));
