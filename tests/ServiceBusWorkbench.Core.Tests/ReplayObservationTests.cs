@@ -34,14 +34,16 @@ public sealed class ReplayObservationTests
         Assert.True(observation.SourceCount > 0);
     }
 
-    [Fact]
-    public async Task Finds_copy_dead_lettered_before_its_active_page_is_read()
+    [Theory]
+    [InlineData(500)] // The move is first observed in the DLQ.
+    [InlineData(100)] // Both phases observe the same delivery.
+    public async Task Reports_the_dead_letter_location_for_a_copy_moved_during_the_scan(long sequenceNumber)
     {
         const string replayId = "order-42-replay-3";
         EntityAddress queue = new(EntityKind.Queue, "orders");
         var browser = new Browser(EntitySnapshot(true, Queue("orders")));
         var service = new InMemoryMessageService();
-        ExplorerMessage copy = Message(replayId, 500);
+        ExplorerMessage copy = Message(replayId, sequenceNumber);
         ExplorerMessage[] active = Enumerable.Range(1, 600).Select(sequence =>
             sequence == copy.SequenceNumber ? copy : Message($"other-{sequence}", sequence)).ToArray();
         ExplorerMessage[] deadLetters = [Message("already-dead-lettered", 1000)];
@@ -63,6 +65,26 @@ public sealed class ReplayObservationTests
         ReplayLocation location = Assert.Single(observation.Locations);
         Assert.Equal(queue, location.Source);
         Assert.Equal(MessageBucket.DeadLetter, location.Bucket);
+    }
+
+
+    [Fact]
+    public async Task Keeps_active_and_dead_letter_sightings_for_distinct_deliveries_with_the_same_id()
+    {
+        const string replayId = "order-42-replay-3";
+        EntityAddress queue = new(EntityKind.Queue, "orders");
+        var browser = new Browser(EntitySnapshot(true, Queue("orders")));
+        var service = new InMemoryMessageService();
+        service.Add(queue, MessageBucket.Active, Message(replayId, 5));
+        service.Add(queue, MessageBucket.DeadLetter, Message(replayId, 9));
+        var observer = new ReplayObserver(browser, service);
+
+        ReplayObservation observation = (await observer.ObserveAsync(
+            [replayId], 8, 100, TimeSpan.FromMinutes(1), CancellationToken.None)).Observations[replayId];
+
+        Assert.True(observation.IsComplete);
+        Assert.Contains(observation.Locations, location => location.Source == queue && location.Bucket == MessageBucket.Active);
+        Assert.Contains(observation.Locations, location => location.Source == queue && location.Bucket == MessageBucket.DeadLetter);
     }
 
 

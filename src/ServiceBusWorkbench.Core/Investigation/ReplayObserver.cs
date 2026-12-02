@@ -33,7 +33,7 @@ public sealed class ReplayObserver(IInvestigationEntityBrowser browser, IService
         catch (Exception) { limitation = "The namespace or a receiving source was unavailable."; }
 
         var checkedAt = (timeProvider ?? TimeProvider.System).GetUtcNow();
-        var locations = scan.Matches.ToLookup(
+        var locations = LatestLocations(scan.Matches).ToLookup(
             delivery => delivery.Message.MessageId, ToReplayLocation, StringComparer.Ordinal);
         return new(exactIds.ToDictionary(id => id, id => new ReplayObservation(checkedAt, limitation is null,
             sourceCount, scan.ScannedDeliveries, locations[id].Distinct().ToArray(), limitation), StringComparer.Ordinal));
@@ -68,6 +68,18 @@ public sealed class ReplayObserver(IInvestigationEntityBrowser browser, IService
         if (token.IsCancellationRequested) return "The scan was canceled or reached its time limit.";
         return scan.IncompleteReason is { } reason ? $"Scan incomplete: {reason}." : null;
     }
+
+    private static IEnumerable<MessageDelivery> LatestLocations(IReadOnlyList<MessageDelivery> deliveries)
+    {
+        var deadLetters = deliveries
+            .Where(delivery => delivery.Identity.Bucket == MessageBucket.DeadLetter)
+            .Select(ObservedDeliveryKey).ToHashSet();
+        return deliveries.Where(delivery =>
+            delivery.Identity.Bucket == MessageBucket.DeadLetter || !deadLetters.Contains(ObservedDeliveryKey(delivery)));
+    }
+
+    private static (string Id, EntityAddress Source, long SequenceNumber) ObservedDeliveryKey(MessageDelivery delivery) =>
+        (delivery.Message.MessageId, delivery.Identity.Source, delivery.Identity.SequenceNumber);
 
     private static ReplayLocation ToReplayLocation(MessageDelivery delivery) =>
         new(delivery.Identity.Source, delivery.Identity.Bucket,

@@ -35,9 +35,9 @@ Implemented contract: DEC-031 through the applicable later replay decisions in
   Destination is a source tooltip, not another row. Applicable failure/coverage reasons remain
   accessible. The table is the only scrolling region; long IDs wrap at compact sizes.
 - Status checks use fresh discovery and non-consuming pagination. They read Active sources to the
-  end before peeking DLQs to cover copies that move while Active is being read, with
-  bounded scans, time and coverage. Failure, cancellation, missing discovery or stale generation
-  is incomplete, never Not found. Observation is not proof of API processing. Pending topic
+  end before peeking DLQs, under the same delivery and time limits. A later DLQ sighting
+  replaces an Active sighting only when ID, source and sequence number agree. Failure, cancellation, missing discovery or
+  stale generation is incomplete, never Not found. Observation is not proof of API processing. Pending topic
   schedules and forwarding outside the namespace are outside covered absence checks.
 
 ## Cleanup safeguards
