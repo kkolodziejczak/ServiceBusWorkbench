@@ -18,17 +18,30 @@ public partial class InvestigationWindow
         var replay = actions.Replay;
         ReplayButton.Visibility = replay.IsVisible ? Visibility.Visible : Visibility.Collapsed;
         var content = new StackPanel { Orientation = Orientation.Horizontal };
-        var icon = new Path { Data = Geometry.Parse("M3,1 L15,8 L3,15 Z"), Width = 16, Height = 16,
-            Stretch = Stretch.Uniform, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
-            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-        icon.SetBinding(Shape.StrokeProperty, new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1) });
+        var foreground = new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1) };
+        Shape icon;
+        if (replay.IsStop)
+        {
+            // The same filled square as the search Stop button (Replay 73).
+            icon = new Rectangle { Width = 12, Height = 12, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            icon.SetBinding(Shape.FillProperty, foreground);
+        }
+        else
+        {
+            icon = new Path { Data = Geometry.Parse("M3,1 L15,8 L3,15 Z"), Width = 16, Height = 16,
+                Stretch = Stretch.Uniform, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            icon.SetBinding(Shape.StrokeProperty, foreground);
+        }
         content.Children.Add(icon);
         content.Children.Add(new TextBlock { Text = replay.Label, VerticalAlignment = VerticalAlignment.Center });
         ReplayButton.Content = content;
         AutomationProperties.SetName(ReplayButton, replay.Label);
         ReplayButton.IsEnabled = replay.IsEnabled;
-        ReplayButton.ToolTip = "Send a new active copy. The original DLQ message remains until separately deleted.";
+        ReplayButton.ToolTip = replay.IsStop
+            ? "Stop after the message being sent. The rest stay unsent."
+            : "Send a new active copy. The original DLQ message remains until separately deleted.";
         EditError.Text = replay.Problem ?? "";
         EditError.Visibility = replay.IsVisible && replay.Problem is not null ? Visibility.Visible : Visibility.Collapsed;
         ReplayActions.Visibility = replay.ShowsActions ? Visibility.Visible : Visibility.Collapsed;

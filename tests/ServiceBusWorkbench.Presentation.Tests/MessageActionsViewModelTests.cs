@@ -322,6 +322,53 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task A_running_batch_shows_its_progress_and_stops_after_the_message_being_sent()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        var during = new List<ReplayActionState>();
+        var statuses = new List<string>();
+        fixture.Sender.OnSend = async _ =>
+        {
+            during.Add(actions.Replay);
+            statuses.Add(fixture.Workspace.Status);
+            if (fixture.Sender.Sends.Count == 2) await actions.ReplayAsync();
+        };
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal(2, fixture.Sender.Sends.Count);
+        Assert.Equal(new ReplayActionState(true, "Stop replay (0 of 3)", true, null, false, IsStop: true), during[0]);
+        Assert.Equal(new ReplayActionState(true, "Stop replay (1 of 3)", true, null, false, IsStop: true), during[1]);
+        Assert.Equal("Replay 1 of 3 sent; stop to keep the rest unsent.", statuses[1]);
+        Assert.Contains("Replay batch: 2 sent, 0 uncertain, 0 not sent, 1 canceled.", fixture.Log);
+        Assert.Equal(new ReplayActionState(true, "Replay (3)", true, null, false), actions.Replay);
+        Assert.False(actions.IsReplayPending);
+    }
+
+    [Fact]
+    public async Task Stop_cannot_be_pressed_twice_and_keeps_its_label_until_the_send_finishes()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        ReplayActionState? afterStop = null;
+        fixture.Sender.OnSend = async _ =>
+        {
+            if (afterStop is not null) return;
+            await actions.ReplayAsync();
+            afterStop = actions.Replay;
+        };
+        fixture.Check(0, 1);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal(new ReplayActionState(true, "Stop replay (0 of 2)", false, null, false, IsStop: true), afterStop);
+        Assert.Single(fixture.Sender.Sends);
+    }
+
+    [Fact]
     public async Task A_confirmed_edited_replay_discards_the_draft_it_sent()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

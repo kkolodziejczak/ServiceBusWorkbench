@@ -81,6 +81,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-062 | accepted | Build | Workflow actions stay on their latest releases, pinned by SHA and updated by Dependabot |
 | DEC-063 | accepted | Product | The product is called Service Bus Workbench |
 | DEC-064 | accepted | DLQ | A confirmed delete reads the list and counts again from the broker |
+| DEC-065 | accepted | Replay | A running replay batch can be stopped from the Replay button |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -530,3 +531,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: when a delete confirms at least one message, from the Delete button or from Replay history's Delete original, `InvestigationWorkspace.RefreshAfterDeleteAsync` runs the browse Refresh: it rediscovers entities, recounts and reloads the browsed bucket from the start, at least one page or as many rows as remain.
 - Because: delete only removed rows from the view, and the forward-only pager cannot show messages that arrived after it reached the end, so the list, Load more and the counts disagreed with the broker.
 - Consequences: one broker read follows each delete that confirms something; a delete that confirms nothing, or one that ends after the window closed, reads nothing. Browse and background reads still running started before the delete, so they are cancelled and replaced. A search is not run again, because that would reset its scope; it already drops the deleted rows. The read starts after the Delete button is back to Delete.
+
+## DEC-065 - A running replay batch can be stopped from the Replay button
+
+- Status: accepted, 2026-12-02; the user started a 250-message replay, saw the copies dead-lettering again and had no way to stop it; approved [Replay 73 v1](specs/message-library/design/proposed/replay-73-v1-stop-batch.png).
+- Decision: while a batch of more than one message sends, the Replay button reads "Stop replay (n of N)" with a stop square and stays enabled; the status line reads "Replay n of N sent; stop to keep the rest unsent." Stop lets the message being sent finish and sends no more. A single replay keeps "Replaying…".
+- Because: a send that has started cannot be taken back, so stopping between messages keeps every outcome certain while ending a batch that is going wrong.
+- Consequences: `MessageActionsViewModel.ReplayAsync` stops the batch when called while one sends; the batch summary counts the unsent rest as canceled, as closing or disconnecting already did.

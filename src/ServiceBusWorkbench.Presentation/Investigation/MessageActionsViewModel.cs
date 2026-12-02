@@ -29,6 +29,8 @@ public sealed class MessageActionsViewModel : ObservableObject
     private readonly IMessageActionsHost host;
     private CancellationTokenSource? deleteCancellation;
     private bool isReplayPending;
+    private CancellationTokenSource? batchStop;
+    private int batchSent, batchTotal;
 
     public MessageActionsViewModel(InvestigationWorkspace workspace, IMessageActionsHost host)
     {
@@ -61,11 +63,16 @@ public sealed class MessageActionsViewModel : ObservableObject
         }
     }
 
-    /// <summary>The Replay button and the replay notice for the focused or checked dead-letter messages.</summary>
+    /// <summary>
+    /// The Replay button and the replay notice for the focused or checked dead-letter messages; while a batch sends it
+    /// stops the batch.
+    /// </summary>
     public ReplayActionState Replay
     {
         get
         {
+            if (batchStop is { } stop)
+                return new(true, $"Stop replay ({batchSent} of {batchTotal})", !stop.IsCancellationRequested, null, false, IsStop: true);
             var selection = CurrentReplaySelection();
             bool visible = workspace.Surface.FocusedMessage?.IsDeadLetter == true
                 || selection.Targets.Any(delivery => delivery.Identity.Bucket == MessageBucket.DeadLetter);
@@ -116,9 +123,18 @@ public sealed class MessageActionsViewModel : ObservableObject
         if (deletedAny && !host.IsClosing) await workspace.RefreshAfterDeleteAsync();
     }
 
-    /// <summary>Replays the focused or checked dead-letter messages after review, one at a time while the session lasts.</summary>
+    /// <summary>
+    /// Replays the focused or checked dead-letter messages after review, one at a time while the session lasts. While a
+    /// batch sends, it stops the batch instead: the message being sent finishes and no more are sent.
+    /// </summary>
     public async Task ReplayAsync()
     {
+        if (batchStop is { } stop)
+        {
+            stop.Cancel();
+            OnPropertyChanged(nameof(Replay));
+            return;
+        }
         if (IsReplayPending || IsDeletePending) return;
         var selection = CurrentReplaySelection();
         if (!selection.CanReplay) return;
@@ -132,9 +148,11 @@ public sealed class MessageActionsViewModel : ObservableObject
             var candidates = workspace.PrepareReplays(selection.Targets, selection.EditedBody);
             var reviewedIds = host.ReviewReplays(candidates);
             if (reviewedIds is null) return;
+            if (candidates.Count > 1) StartBatch(candidates.Count);
             for (int index = 0; index < candidates.Count; index++)
             {
-                if (host.IsClosing || host.IsClosePending || !currentSession() || !workspace.IsConnected) break;
+                if (batchStop?.IsCancellationRequested == true
+                    || host.IsClosing || host.IsClosePending || !currentSession() || !workspace.IsConnected) break;
                 var delivery = candidates[index].Delivery;
                 ReplayCopyOutcome outcome;
                 attempted++;
@@ -146,7 +164,7 @@ public sealed class MessageActionsViewModel : ObservableObject
                 {
                     if (!currentSession()) break;
                     notSent++;
-                    workspace.Log($"Replay of {delivery.Message.MessageId} was not sent: its reservation could not be saved or the delivery is no longer current.", true);
+                    LogReplay($"Replay of {delivery.Message.MessageId} was not sent: its reservation could not be saved or the delivery is no longer current.", true);
                     continue;
                 }
                 if (!currentSession()) break;
@@ -159,7 +177,7 @@ public sealed class MessageActionsViewModel : ObservableObject
                     ReplaySendStatus.Uncertain => "send outcome uncertain; inspect before manually retrying",
                     _ => "not sent; reserved attempt retained"
                 };
-                workspace.Log($"Replay {outcome.Reservation.MessageId}: {result}.", outcome.Status != ReplaySendStatus.Confirmed);
+                LogReplay($"Replay {outcome.Reservation.MessageId}: {result}.", outcome.Status != ReplaySendStatus.Confirmed);
                 if (outcome.Status == ReplaySendStatus.Confirmed && selection.EditedBody is not null)
                     workspace.Inspector.DiscardReplayedDraft(delivery.Identity, selection.EditedBody);
             }
@@ -170,12 +188,41 @@ public sealed class MessageActionsViewModel : ObservableObject
         }
         finally
         {
+            EndBatch();
             if (currentSession() && !host.IsClosing && selection.Targets.Count > 1)
                 workspace.Log($"Replay batch: {confirmed} sent, {uncertain} uncertain, {notSent} not sent, {selection.Targets.Count - attempted} canceled.",
                     uncertain > 0 || notSent > 0);
             IsReplayPending = false;
             if (attempted > 0 && currentSession() && !host.IsClosing) host.ShowReplayHistory();
         }
+    }
+
+    private void StartBatch(int total)
+    {
+        batchStop = new CancellationTokenSource();
+        (batchSent, batchTotal) = (0, total);
+        OnPropertyChanged(nameof(Replay));
+    }
+
+    // Logs one replay result; in a batch it also counts it and puts the progress in the status line.
+    private void LogReplay(string message, bool warning)
+    {
+        if (batchStop is null)
+        {
+            workspace.Log(message, warning);
+            return;
+        }
+        batchSent++;
+        workspace.Log(message, warning, statusSummary: $"Replay {batchSent} of {batchTotal} sent; stop to keep the rest unsent.");
+        OnPropertyChanged(nameof(Replay));
+    }
+
+    private void EndBatch()
+    {
+        if (batchStop is null) return;
+        batchStop.Dispose();
+        batchStop = null;
+        OnPropertyChanged(nameof(Replay));
     }
 
     private DeleteSelectionState CurrentDeleteSelection() =>
@@ -220,4 +267,4 @@ public sealed record MessageActionState(string Label, bool IsEnabled, string Too
 /// The Replay button and its notice: shown for dead-letter messages, with the reason replay is blocked and whether the
 /// replay actions row (edit notice and Discard) shows.
 /// </summary>
-public sealed record ReplayActionState(bool IsVisible, string Label, bool IsEnabled, string? Problem, bool ShowsActions);
+public sealed record ReplayActionState(bool IsVisible, string Label, bool IsEnabled, string? Problem, bool ShowsActions, bool IsStop = false);
