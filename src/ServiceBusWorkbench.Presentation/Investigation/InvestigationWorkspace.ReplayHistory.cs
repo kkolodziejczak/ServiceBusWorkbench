@@ -83,6 +83,8 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
             && current.Observation is { IsComplete: true, IsAbsent: true };
     }
 
+    internal const string OutcomeNotSaved = "The replay outcome could not be saved. History remains uncertain; check the broker before retrying.";
+
     // Records the outcomes of one chunk of replays with one save.
     private async Task<bool> SaveReplayOutcomesAsync(IReadOnlyList<ReplayAttempt> outcomes)
     {
@@ -102,7 +104,7 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
             catch (Exception)
             {
                 // Keep the durable conservative state in memory too; a later unrelated save must not hide uncertainty.
-                Log("The replay outcome could not be saved. History remains uncertain; check the broker before retrying.", true);
+                Log(OutcomeNotSaved, true);
                 return false;
             }
         }

@@ -329,13 +329,13 @@ public sealed class DeliverySearch
             Task completed = await Task.WhenAny(request, timeout).ConfigureAwait(false);
             if (completed == timeout)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                requestCancellation.Cancel();
                 _ = request.ContinueWith(
                     static task => _ = task.Exception,
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
+                cancellationToken.ThrowIfCancellationRequested();
+                requestCancellation.Cancel();
                 throw new TimeBudgetExceededException();
             }
 

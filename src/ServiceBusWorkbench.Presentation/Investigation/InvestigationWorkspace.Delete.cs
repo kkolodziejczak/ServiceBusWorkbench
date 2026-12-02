@@ -24,6 +24,7 @@ public sealed partial class InvestigationWorkspace
             mutationCancellation = null;
             mutationGate.Release();
             StartReplayCleanup();
+            OnPropertyChanged(nameof(CurrentReplayHistory));
         }
     }
 

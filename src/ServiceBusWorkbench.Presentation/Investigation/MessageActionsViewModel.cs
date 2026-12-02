@@ -141,6 +141,7 @@ public sealed class MessageActionsViewModel : ObservableObject
         string profileId = workspace.SelectedProfile.Id;
         long generation = workspace.ConnectionGeneration;
         int confirmed = 0, uncertain = 0, notSent = 0, attempted = 0;
+        bool outcomesSaved = true;
         bool currentSession() => workspace.SelectedProfile.Id == profileId && workspace.ConnectionGeneration == generation;
         IsReplayPending = true;
         try
@@ -149,7 +150,7 @@ public sealed class MessageActionsViewModel : ObservableObject
             var reviewedIds = host.ReviewReplays(candidates);
             if (reviewedIds is null) return;
             if (candidates.Count > 1) StartBatch(candidates.Count);
-            await workspace.SendReplaysAsync(candidates, reviewedIds,
+            outcomesSaved = await workspace.SendReplaysAsync(candidates, reviewedIds,
                 () => batchStop?.IsCancellationRequested == true
                     || host.IsClosing || host.IsClosePending || !currentSession() || !workspace.IsConnected,
                 report =>
@@ -186,7 +187,8 @@ public sealed class MessageActionsViewModel : ObservableObject
             EndBatch();
             if (currentSession() && !host.IsClosing && selection.Targets.Count > 1)
                 workspace.Log($"Replay batch: {confirmed} sent, {uncertain} uncertain, {notSent} not sent, {selection.Targets.Count - attempted} canceled.",
-                    uncertain > 0 || notSent > 0);
+                    uncertain > 0 || notSent > 0 || !outcomesSaved,
+                    statusSummary: outcomesSaved ? null : InvestigationWorkspace.OutcomeNotSaved);
             IsReplayPending = false;
             if (attempted > 0 && currentSession() && !host.IsClosing) host.ShowReplayHistory();
         }

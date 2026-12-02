@@ -409,8 +409,19 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         OnPropertyChanged(nameof(HealthDetail));
     }
 
-    /// <summary>Cancels the replay or delete running now; it sends or deletes nothing more.</summary>
-    public void CancelRunningMutation() => mutationCancellation?.Cancel();
+    /// <summary>Stops the replay or delete running now, and lets no replay start sending from here on.</summary>
+    public void BeginShutDown()
+    {
+        Volatile.Write(ref shutDownStarted, 1);
+        mutationCancellation?.Cancel();
+    }
+
+    private int shutDownStarted;
+
+    private bool IsShuttingDown => Volatile.Read(ref shutDownStarted) != 0 || Volatile.Read(ref disposeStarted) != 0;
+
+    /// <summary>A replay, delete or history action holds the mutation gate, so others must wait.</summary>
+    public bool IsMutating => mutationGate.CurrentCount == 0;
 
     public ValueTask DisposeAsync()
     {

@@ -95,7 +95,7 @@ public sealed partial class InvestigationWorkspace
                 mutationCancellation = chunk;
                 try
                 {
-                    if (shouldStop() || Volatile.Read(ref disposeStarted) != 0) break;
+                    if (shouldStop() || IsShuttingDown) break;
                     var reserved = await ReserveReplaysAsync(candidates, reviewedIds, start, run, chunk.Token);
                     if (reserved.Count == 0) continue;
                     OnPropertyChanged(nameof(CurrentReplayHistory));
@@ -103,6 +103,8 @@ public sealed partial class InvestigationWorkspace
                     foreach (var replay in reserved) outcomes.Add(await SendReservedReplayAsync(replay, run, chunk.Token));
                     run.Persisted &= await SaveReplayOutcomesAsync(outcomes);
                 }
+                // Disconnecting or closing while the chunk waited to reserve: nothing was sent, so nothing failed.
+                catch (OperationCanceledException) when (chunk.IsCancellationRequested && !cancellationToken.IsCancellationRequested) { break; }
                 finally { mutationCancellation = null; mutationGate.Release(); }
             }
             return run.Persisted;
@@ -116,6 +118,8 @@ public sealed partial class InvestigationWorkspace
             }
             Interlocked.Decrement(ref replayBatches);
             StartReplayCleanup();
+            // Announced again without the mutation gate, so history actions that were unavailable return.
+            OnPropertyChanged(nameof(CurrentReplayHistory));
         }
     }
 
@@ -169,6 +173,7 @@ public sealed partial class InvestigationWorkspace
                     return current with { ReplayFamilies = updatedFamilies, ReplayAttempts = current.ReplayAttempts.Concat(attempts).ToArray() };
                 }, cancellationToken);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception exception)
             {
                 foreach (var replay in reserved) run.Report(new(replay.Index, null, exception));
@@ -211,7 +216,7 @@ public sealed partial class InvestigationWorkspace
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         operation.CancelAfter(TimeSpan.FromSeconds(30));
         bool sendStarted = false;
-        bool Current() => !operation.IsCancellationRequested && Volatile.Read(ref disposeStarted) == 0
+        bool Current() => !operation.IsCancellationRequested && !IsShuttingDown
             && session is not null && generation == replay.Generation;
         try
         {

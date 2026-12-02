@@ -28,7 +28,7 @@ public sealed class WindowCloseViewModel
     public async Task ShutDownAsync(double width, double height)
     {
         // Saving the size waits for a running replay or delete save, so stop that operation first.
-        workspace.CancelRunningMutation();
+        workspace.BeginShutDown();
         await workspace.UpdateWindowBoundsAsync(width, height);
         await workspace.DisposeAsync();
     }

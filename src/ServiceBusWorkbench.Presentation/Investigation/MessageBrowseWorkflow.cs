@@ -341,8 +341,12 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         }
     }
 
+    /// <summary>Counts refreshes of the listed rows, which can change them in place without changing the list.</summary>
+    public int RowsRevision { get; private set; }
+
     private void ApplyRefreshedDeliveries(IReadOnlyList<MessageDelivery> deliveries)
     {
+        RowsRevision++;
         MessageRow? oldFocused = FocusedMessage;
         DeliveryIdentity? oldFocusedKey = oldFocused?.Key;
         var oldRows = Messages.ToDictionary(row => row.Key);

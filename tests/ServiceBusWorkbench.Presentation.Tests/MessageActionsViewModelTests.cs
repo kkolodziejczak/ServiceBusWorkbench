@@ -504,6 +504,60 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task Closing_while_a_chunk_waits_for_another_save_is_not_reported_as_a_failed_replay()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var hold = fixture.Gate();
+        fixture.Store.BeforeSave = () => hold.Task;
+        Task columns = fixture.Workspace.UpdateMessageColumnsAsync(["default:event"]);
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1);
+        Task replaying = actions.ReplayAsync();
+
+        fixture.Workspace.BeginShutDown();
+        await replaying.WaitAsync(TimeSpan.FromSeconds(10));
+        hold.SetResult();
+        await columns;
+
+        Assert.Empty(fixture.Sender.Sends);
+        Assert.Contains("Replay batch: 0 sent, 0 uncertain, 0 not sent, 2 canceled.", fixture.Log);
+        Assert.DoesNotContain(fixture.Workspace.Activity, entry => entry.Warning && entry.Message.StartsWith("Replay", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_failed_outcome_save_stays_in_the_status_line_after_the_batch_summary()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        int saves = 0;
+        fixture.Store.BeforeSave = () => ++saves == 2 ? throw new IOException("disk full") : Task.CompletedTask;
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1);
+
+        await actions.ReplayAsync();
+
+        AssertWarning(fixture, "Replay batch: 2 sent, 0 uncertain, 0 not sent, 0 canceled.");
+        Assert.StartsWith("The replay outcome could not be saved.", fixture.Workspace.Status);
+    }
+
+    [Fact]
+    public async Task A_finished_replay_announces_its_history_when_history_actions_are_available_again()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        bool lastAnnouncedIdle = false;
+        fixture.Workspace.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(InvestigationWorkspace.CurrentReplayHistory)) return;
+            var attempt = fixture.Workspace.CurrentReplayHistory.Single();
+            bool absent = attempt.Observation is { IsComplete: true, IsAbsent: true };
+            lastAnnouncedIdle = !absent && !fixture.Workspace.IsMutating;
+        };
+
+        await fixture.Workspace.ReplayAsync(fixture.Rows[0].Delivery);
+
+        Assert.True(lastAnnouncedIdle, "The last history announcement came while the replay still held the history actions.");
+    }
+
+    [Fact]
     public async Task The_batch_status_counts_only_replays_that_were_sent()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
