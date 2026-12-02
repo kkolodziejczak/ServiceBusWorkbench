@@ -289,6 +289,51 @@ public sealed class InvestigationBrowseTests
         Assert.False(workflow.IsBusy);
     }
 
+    [Fact]
+    public async Task A_background_refresh_skips_only_the_watched_entity_whose_page_takes_too_long()
+    {
+        var clock = new AdvancingClock();
+        EntityDiscoverySnapshot snapshot = Snapshot(Queue("slow"), Queue("orders"));
+        var messages = new FakeMessages();
+        messages.Set(Orders, Sequence(1, 3));
+        var workflow = new MessageBrowseWorkflow(clock);
+        workflow.SetSession(Session(new FakeBrowser(snapshot), messages, snapshot), 1);
+        workflow.SetWatchRules([new(WatchScopeResolver.QueueScopeKey("slow"), true, false),
+            new(WatchScopeResolver.QueueScopeKey("orders"), true, false)]);
+        var warnings = new List<string>();
+        workflow.BackgroundRefreshWarning += warnings.Add;
+        int peeks = 0;
+        messages.BeforePeek = () => { if (++peeks == 1) clock.Advance(TimeSpan.FromSeconds(31)); };
+
+        await workflow.RefreshBackgroundAsync(refreshSelected: false);
+
+        Assert.Contains("failed for slow", Assert.Single(warnings), StringComparison.Ordinal);
+        int afterRefresh = peeks;
+        await workflow.SelectAsync(workflow.AllEntities().Single(node => node.Name == "orders"), deadLetter: false);
+        Assert.Equal(3, workflow.Messages.Count);
+        Assert.Equal(afterRefresh, peeks);
+    }
+
+    [Fact]
+    public async Task Stopping_a_background_refresh_reads_no_further_entity_and_warns_about_none()
+    {
+        EntityDiscoverySnapshot snapshot = Snapshot(Queue("first"), Queue("orders"));
+        var messages = new FakeMessages();
+        var workflow = new MessageBrowseWorkflow();
+        workflow.SetSession(Session(new FakeBrowser(snapshot), messages, snapshot), 1);
+        workflow.SetWatchRules([new(WatchScopeResolver.QueueScopeKey("first"), true, false),
+            new(WatchScopeResolver.QueueScopeKey("orders"), true, false)]);
+        var warnings = new List<string>();
+        workflow.BackgroundRefreshWarning += warnings.Add;
+        int peeks = 0;
+        messages.BeforePeek = () => { peeks++; workflow.CancelBackgroundRefresh(); };
+
+        await workflow.RefreshBackgroundAsync(refreshSelected: false);
+
+        Assert.Equal(1, peeks);
+        Assert.Empty(warnings);
+    }
+
     private static readonly EntityAddress Orders = new(EntityKind.Queue, "orders");
 
     private static ExplorerMessage[] Sequence(int first, int last) =>

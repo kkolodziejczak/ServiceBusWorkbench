@@ -541,7 +541,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         if (listToolbar.RefreshInterval(MessageLibraryPrototype?.Visibility == Visibility.Visible) is not { } interval)
         {
             refreshTimer.Stop();
-            listToolbar.CancelBackgroundRefresh();
+            listToolbar.StopAutomaticRefresh();
             return;
         }
         refreshTimer.Start(interval);

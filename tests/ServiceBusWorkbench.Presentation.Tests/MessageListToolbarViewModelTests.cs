@@ -206,6 +206,68 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Stopping_automatic_refresh_ends_the_running_one_and_keeps_the_list_and_the_discovered_entities()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var browse = fixture.Workspace.Browse;
+        var rows = fixture.Rows.ToArray();
+        fixture.Peeks.BeforePeek = () => fixture.Gate().Task;
+        Task refreshing = toolbar.TickAsync(libraryVisible: false);
+        Assert.True(browse.IsBusy);
+
+        toolbar.StopAutomaticRefresh();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(browse.IsBusy);
+        Assert.Equal(rows, fixture.Rows);
+        Assert.NotNull(browse.DiscoverySnapshot);
+        Assert.DoesNotContain(fixture.Workspace.Activity, entry => entry.Warning);
+
+        fixture.Peeks.BeforePeek = () => Task.CompletedTask;
+        fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        await toolbar.TickAsync(libraryVisible: false);
+        Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
+    }
+
+    [Fact]
+    public async Task Stopping_automatic_refresh_while_it_discovers_entities_keeps_the_known_ones()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var known = fixture.Workspace.Browse.DiscoverySnapshot;
+        fixture.BeforeDiscovery = () => fixture.Gate().Task;
+        Task refreshing = toolbar.TickAsync(libraryVisible: false);
+        Assert.Null(fixture.Workspace.Browse.DiscoverySnapshot);
+
+        toolbar.StopAutomaticRefresh();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.NotNull(known);
+        Assert.Same(known, fixture.Workspace.Browse.DiscoverySnapshot);
+        Assert.False(fixture.Workspace.Browse.IsBusy);
+    }
+
+    [Fact]
+    public async Task Stopping_automatic_refresh_leaves_reads_the_user_started_alone()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        await toolbar.TickAsync(libraryVisible: false);
+        var held = fixture.Gate();
+        fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.Peeks.BeforePeek = () => held.Task;
+        Task refreshing = toolbar.RefreshAsync();
+
+        toolbar.StopAutomaticRefresh();
+        Assert.True(fixture.Workspace.Browse.IsBusy);
+        held.SetResult();
+        await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
+    }
+
+    [Fact]
     public async Task A_tick_refreshes_the_browsed_messages_but_not_an_investigation_search()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

@@ -78,6 +78,7 @@ public sealed partial class MessageBrowseWorkflow
         {
             var discovery = await capturedSession.Browser.DiscoverAsync(cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
+            cancellation.CancelAfter(Timeout.InfiniteTimeSpan); // From here each entity's read has its own timeout.
             if (session != capturedSession || generation != capturedGeneration) return;
             ApplySnapshot(discovery);
             Recount();
@@ -101,9 +102,11 @@ public sealed partial class MessageBrowseWorkflow
                 int depth = Math.Max(pageSize, visible ? Messages.Count : previous?.Deliveries.Count ?? 0);
                 var refreshed = new DeliveryPager(capturedSession.Messages);
                 refreshed.Reset(capturedGeneration, sources, key.Bucket);
+                using var read = new CancellationTokenSource(ReadTimeout, clock);
+                using var stopping = cancellation.Token.Register(read.Cancel);
                 try
                 {
-                    var deliveries = await ReadAsync(refreshed, depth, cancellation);
+                    var deliveries = await ReadAsync(refreshed, depth, read);
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (session != capturedSession || generation != capturedGeneration) return;
                     if (backgroundPages.GetValueOrDefault(key) != previous) continue;

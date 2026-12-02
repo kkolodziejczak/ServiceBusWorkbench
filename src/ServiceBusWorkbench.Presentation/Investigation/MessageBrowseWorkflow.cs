@@ -304,20 +304,26 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         _ => preferences.QueuePageSize
     };
 
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => RefreshAsync(CancellationToken.None);
+
+    /// <param name="stop">Ends the refresh, keeping the listed messages and the entities discovered so far.</param>
+    public async Task RefreshAsync(CancellationToken stop)
     {
         if (session is null || busy) return;
+        var previousSnapshot = DiscoverySnapshot;
         DiscoverySnapshot = null;
         OnPropertyChanged(nameof(DiscoverySnapshot));
         var operationVersion = ++version;
         using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         readCancellation = cancellation;
+        using var stopping = stop.Register(cancellation.Cancel);
         IsBusy = true;
         NotifyScope();
         try
         {
             var snapshot = await session.Browser.DiscoverAsync(cancellation.Token);
             if (operationVersion != version) return;
+            stop.ThrowIfCancellationRequested();
             var address = selectedEntity?.Address;
             var target = Math.Max(PageSize(), Messages.Count);
             ApplySnapshot(snapshot);
@@ -336,6 +342,12 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
             pager = refreshedPager;
             ApplyRefreshedDeliveries(deliveries);
             RememberWatchedPage();
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested && operationVersion == version)
+        {
+            if (DiscoverySnapshot is not null) return;
+            DiscoverySnapshot = previousSnapshot;
+            OnPropertyChanged(nameof(DiscoverySnapshot));
         }
         finally
         {
