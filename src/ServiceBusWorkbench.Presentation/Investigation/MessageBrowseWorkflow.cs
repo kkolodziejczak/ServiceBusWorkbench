@@ -339,6 +339,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
             var refreshedPager = CreatePager();
             var deliveries = await ReadAsync(refreshedPager, target, cancellation);
             if (operationVersion != version) return;
+            stop.ThrowIfCancellationRequested();
             pager = refreshedPager;
             ApplyRefreshedDeliveries(deliveries);
             RememberWatchedPage();

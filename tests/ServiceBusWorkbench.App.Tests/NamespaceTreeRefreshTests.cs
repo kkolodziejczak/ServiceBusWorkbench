@@ -154,6 +154,13 @@ public sealed class NamespaceTreeRefreshTests
             Assert.Same(row, grid.SelectedItem);
             Assert.Same(Cell(), System.Windows.Input.Keyboard.FocusedElement);
 
+            Check().Focus();
+            Assert.Same(Check(), System.Windows.Input.Keyboard.FocusedElement);
+            messages.Set(store, [.. Enumerable.Range(1, 400).Select(sequence => (long)sequence), .. Enumerable.Range(9000, 800).Select(sequence => (long)sequence)]);
+            Complete(workspace.RunReadAsync(workspace.Browse.RefreshAsync));
+            Wait(() => false, TimeSpan.FromMilliseconds(100), throwOnTimeout: false);
+            Assert.Same(Check(), System.Windows.Input.Keyboard.FocusedElement);
+
             var search = (TextBox)window.FindName("SearchBox");
             search.Focus();
             messages.Set(store, Enumerable.Range(1, 1200).Select(sequence => (long)sequence).ToArray());
@@ -161,6 +168,7 @@ public sealed class NamespaceTreeRefreshTests
             Wait(() => false, TimeSpan.FromMilliseconds(100), throwOnTimeout: false);
             Assert.True(search.IsKeyboardFocused);
 
+            CheckBox Check() => Descendants(grid).OfType<CheckBox>().First(box => box.DataContext == row && box.IsVisible);
             DataGridCell Cell() => Descendants(grid).OfType<DataGridCell>().First(cell => cell.DataContext == row && cell.IsVisible
                 && cell.Column is DataGridTextColumn);
         }

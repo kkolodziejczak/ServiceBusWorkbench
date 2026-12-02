@@ -236,13 +236,21 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         if (e.Action == NotifyCollectionChangedAction.Reset) RestoreCellFocus();
     }
 
-    private (object Row, DataGridColumn Column)? focusedCell;
+    private (object Row, DataGridColumn Column, bool Inside)? focusedCell;
 
     private void MessageGrid_FocusChanged(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (e.NewFocus is DataGridCell { DataContext: MessageRow row } cell && MessageGrid.IsAncestorOf(cell)) focusedCell = (row, cell.Column);
+        if (CellOf(e.NewFocus) is { DataContext: MessageRow row } cell) focusedCell = (row, cell.Column, cell != e.NewFocus);
         // Replacing the list hands the focus of its discarded cell to the window; anything else is the user leaving.
         else if (e.NewFocus is not null && e.NewFocus != this) focusedCell = null;
+    }
+
+    private DataGridCell? CellOf(IInputElement? element)
+    {
+        if (element is not Visual visual || !MessageGrid.IsAncestorOf(visual)) return null;
+        for (DependencyObject current = visual; current != MessageGrid; current = VisualTreeHelper.GetParent(current))
+            if (current is DataGridCell cell) return cell;
+        return null;
     }
 
     // Replacing the whole list discards the focused cell; its row, when it stays on screen, gets a new one.
@@ -253,7 +261,8 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         {
             if (focusedCell is not { } last || (Keyboard.FocusedElement is { } focused && focused != this && focused != MessageGrid)) return;
             if (MessageGrid.ItemContainerGenerator.ContainerFromItem(last.Row) is DataGridRow container
-                && last.Column.GetCellContent(container)?.Parent is DataGridCell cell) cell.Focus();
+                && last.Column.GetCellContent(container) is { Parent: DataGridCell cell } content
+                && !(last.Inside && content.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)))) cell.Focus();
         });
     }
 

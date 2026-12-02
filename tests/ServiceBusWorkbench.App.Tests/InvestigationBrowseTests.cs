@@ -314,8 +314,10 @@ public sealed class InvestigationBrowseTests
         Assert.Equal(afterRefresh, peeks);
     }
 
-    [Fact]
-    public async Task Stopping_a_background_refresh_reads_no_further_entity_and_warns_about_none()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stopping_a_background_refresh_reads_no_further_entity_and_warns_about_none(bool brokerFails)
     {
         EntityDiscoverySnapshot snapshot = Snapshot(Queue("first"), Queue("orders"));
         var messages = new FakeMessages();
@@ -326,7 +328,12 @@ public sealed class InvestigationBrowseTests
         var warnings = new List<string>();
         workflow.BackgroundRefreshWarning += warnings.Add;
         int peeks = 0;
-        messages.BeforePeek = () => { peeks++; workflow.CancelBackgroundRefresh(); };
+        messages.BeforePeek = () =>
+        {
+            peeks++;
+            workflow.CancelBackgroundRefresh();
+            if (brokerFails) throw new InvalidOperationException("The connection closed.");
+        };
 
         await workflow.RefreshBackgroundAsync(refreshSelected: false);
 

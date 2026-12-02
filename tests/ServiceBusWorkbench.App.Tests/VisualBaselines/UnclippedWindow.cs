@@ -14,6 +14,7 @@ internal static class UnclippedWindow
     {
         NativeWindowSizeOverride? sizeOverride = null;
         window.SourceInitialized += (_, _) => sizeOverride = NativeWindowSizeOverride.Install(window, 1700, 1000);
+        // Windows calls the override until the window is destroyed, so keep it alive until then.
         window.Closed += (_, _) => sizeOverride?.Dispose();
         return window;
     }

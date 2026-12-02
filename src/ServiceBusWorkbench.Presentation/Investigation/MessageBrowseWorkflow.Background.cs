@@ -122,14 +122,13 @@ public sealed partial class MessageBrowseWorkflow
                         NotifyScope();
                     }
                 }
-                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
-                catch (Exception)
+                catch (Exception) when (!cancellation.IsCancellationRequested)
                 {
                     BackgroundRefreshWarning?.Invoke($"Background refresh failed for {key.Address.Name} ({key.Bucket}). The last loaded messages are retained; refresh will retry.");
                 }
             }
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception) when (cancellation.IsCancellationRequested) { }
         catch (Exception)
         {
             BackgroundRefreshWarning?.Invoke("Background refresh could not discover the namespace. The last loaded messages are retained; refresh will retry.");

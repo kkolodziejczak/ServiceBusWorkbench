@@ -248,6 +248,53 @@ public sealed class MessageListToolbarViewModelTests
         Assert.False(fixture.Workspace.Browse.IsBusy);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Stopping_automatic_refresh_keeps_the_list_however_far_its_last_page_got(int steps)
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var held = fixture.Gate();
+        fixture.Peeks.DeadLetters = [];
+        fixture.Peeks.BeforePeek = () => held.Task;
+        var waiting = new WaitingWork();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(waiting);
+        bool applied;
+        try
+        {
+            Task refreshing = toolbar.TickAsync(libraryVisible: false);
+            held.SetResult();
+            for (int step = 0; step < steps && waiting.RunNext(); step++) { }
+            Thread.Sleep(100); // Lets the page finish reading, so only its continuation waits.
+            applied = fixture.Rows.Count(row => row.ObservationDetail.Length == 0) < 3;
+            toolbar.StopAutomaticRefresh();
+            while (waiting.RunNext()) { }
+            Assert.True(refreshing.IsCompleted);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+
+        if (!applied) Assert.Equal(3, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
+    }
+
+    /// <summary>Holds continuations until told to run the next one, as the UI thread's queue does.</summary>
+    private sealed class WaitingWork : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<Action> work = [];
+
+        public override void Post(SendOrPostCallback callback, object? state) => work.Add(() => callback(state));
+
+        public bool RunNext()
+        {
+            if (!work.TryTake(out var next, TimeSpan.FromMilliseconds(300))) return false;
+            next();
+            return true;
+        }
+    }
+
     [Fact]
     public async Task Browsing_another_entity_during_an_automatic_refresh_keeps_the_known_entities()
     {
