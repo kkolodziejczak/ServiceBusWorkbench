@@ -35,7 +35,8 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
     public MessageWatchWorkflow Watch { get; } = new();
     public InvestigationSurface Surface { get; }
     public DeliveryInspector Inspector { get; } = new();
-    public ObservableCollection<ActivityEntry> Activity { get; } = [];
+    private readonly ReplaceableCollection<ActivityEntry> activity = [];
+    public ObservableCollection<ActivityEntry> Activity => activity;
     public Func<InvestigationProfile, Task<bool>> ConfirmWarning { get; set; } = _ => Task.FromResult(false);
     public Func<Task<bool>> ConfirmDiscard { get; set; } = () => Task.FromResult(false);
     public WorkspacePreferences Preferences => preferences;
@@ -377,7 +378,17 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
     public void Log(string message, bool warning = false, bool watch = false, string? statusSummary = null)
     {
         Activity.Add(new(clock.GetUtcNow(), message, warning, watch, statusSummary));
-        while (Activity.Count > 100) Activity.RemoveAt(0);
+        while (Activity.Count > LogLimit) Activity.RemoveAt(0);
+        OnPropertyChanged(nameof(Status));
+    }
+
+    private const int LogLimit = 100;
+
+    /// <summary>Logs many outcomes with one announcement; the lines the log would drop are never shown.</summary>
+    public void LogAll(IEnumerable<(string Message, bool Warning)> lines)
+    {
+        var now = clock.GetUtcNow();
+        activity.ReplaceAll(Activity.Concat(lines.Select(line => new ActivityEntry(now, line.Message, line.Warning))).TakeLast(LogLimit).ToArray());
         OnPropertyChanged(nameof(Status));
     }
 

@@ -47,6 +47,22 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Many_outcomes_are_logged_with_one_announcement_and_keep_the_latest_hundred()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        int changes = 0;
+        fixture.Workspace.Activity.CollectionChanged += (_, _) => changes++;
+
+        fixture.Workspace.LogAll(Enumerable.Range(1, 250).Select(line => ("Line " + line, line % 2 == 0)));
+
+        Assert.Equal(1, changes);
+        Assert.Equal(Enumerable.Range(151, 100).Select(line => "Line " + line), fixture.Log);
+        Assert.Equal((true, "Line 250"), (fixture.Workspace.Activity[^1].Warning, fixture.Workspace.Status));
+        fixture.Workspace.LogAll([("Last", false)]);
+        Assert.Equal(("Line 152", "Last", 100), (fixture.Log[0], fixture.Log[^1], fixture.Log.Count));
+    }
+
+    [Fact]
     public async Task A_read_saves_only_changed_preferences_and_retries_a_failed_save()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

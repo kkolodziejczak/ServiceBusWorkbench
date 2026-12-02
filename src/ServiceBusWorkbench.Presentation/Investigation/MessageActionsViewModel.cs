@@ -241,7 +241,7 @@ public sealed class MessageActionsViewModel : ObservableObject
 
     private void LogDeletion(WorkspaceDeleteResult result)
     {
-        foreach (var outcome in result.Deletion.Outcomes)
+        workspace.LogAll(result.Deletion.Outcomes.Select(outcome =>
         {
             string description = outcome.Status switch
             {
@@ -252,8 +252,8 @@ public sealed class MessageActionsViewModel : ObservableObject
             };
             var source = outcome.Identity.Source;
             string path = source.TopicName is null ? source.Name : $"{source.TopicName}/{source.Name}";
-            workspace.Log($"DLQ {path} / sequence {outcome.Identity.SequenceNumber}: {description}.", outcome.Status != DlqDeleteStatus.Confirmed);
-        }
+            return ($"DLQ {path} / sequence {outcome.Identity.SequenceNumber}: {description}.", outcome.Status != DlqDeleteStatus.Confirmed);
+        }));
         int confirmed = result.Deletion.Outcomes.Count(outcome => outcome.Status == DlqDeleteStatus.Confirmed);
         workspace.Log($"Delete: {confirmed} confirmed, {result.Deletion.Outcomes.Count - confirmed} not confirmed.", confirmed != result.Deletion.Outcomes.Count);
         if (result.Deletion.ScanLimitReached) workspace.Log("Delete scan reached its limit. Unconfirmed deliveries were not removed from the view by this operation.", true);

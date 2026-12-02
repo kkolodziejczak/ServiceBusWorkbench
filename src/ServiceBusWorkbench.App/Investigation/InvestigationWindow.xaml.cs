@@ -89,6 +89,8 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         workspace.Activity.CollectionChanged += ActivityChanged;
         workspace.Watch.PendingArrivals.CollectionChanged += WatchArrivalsChanged;
         refreshTimer.Tick += RefreshTimerTick;
+        MessageGrid.GotKeyboardFocus += MessageGrid_FocusChanged;
+        MessageGrid.LostKeyboardFocus += MessageGrid_FocusChanged;
         Loaded += WindowLoaded;
         Closing += WindowClosing;
     }
@@ -228,7 +230,32 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         return changed;
     }
 
-    private void MessageListChanged(object? sender, NotifyCollectionChangedEventArgs e) => messageListChanged = true;
+    private void MessageListChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        messageListChanged = true;
+        if (e.Action == NotifyCollectionChangedAction.Reset) RestoreCellFocus();
+    }
+
+    private (object Row, DataGridColumn Column)? focusedCell;
+
+    private void MessageGrid_FocusChanged(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (e.NewFocus is DataGridCell { DataContext: MessageRow row } cell && MessageGrid.IsAncestorOf(cell)) focusedCell = (row, cell.Column);
+        // Replacing the list hands the focus of its discarded cell to the window; anything else is the user leaving.
+        else if (e.NewFocus is not null && e.NewFocus != this) focusedCell = null;
+    }
+
+    // Replacing the whole list discards the focused cell; its row, when it stays on screen, gets a new one.
+    private void RestoreCellFocus()
+    {
+        if (focusedCell is null) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (focusedCell is not { } last || (Keyboard.FocusedElement is { } focused && focused != this && focused != MessageGrid)) return;
+            if (MessageGrid.ItemContainerGenerator.ContainerFromItem(last.Row) is DataGridRow container
+                && last.Column.GetCellContent(container)?.Parent is DataGridCell cell) cell.Focus();
+        });
+    }
 
     private void InspectorChanged(object? sender, PropertyChangedEventArgs e) => UpdateInspector();
 

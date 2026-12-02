@@ -4,14 +4,14 @@ using System.ComponentModel;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
-/// <summary>Listed messages that can be replaced with one announcement instead of one per row.</summary>
-public sealed class MessageRowList : ObservableCollection<MessageRow>
+/// <summary>A collection whose items can all be replaced with one announcement instead of one per item.</summary>
+public sealed class ReplaceableCollection<T> : ObservableCollection<T>
 {
-    public void ReplaceAll(IEnumerable<MessageRow> rows)
+    public void ReplaceAll(IReadOnlyList<T> items)
     {
         CheckReentrancy();
         Items.Clear();
-        foreach (var row in rows) Items.Add(row);
+        foreach (var item in items) Items.Add(item);
         OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
         OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
         OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));

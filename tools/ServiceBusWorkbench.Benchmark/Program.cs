@@ -84,6 +84,7 @@ public static class Program
             await workspace.UpdateDisplayPreferencesAsync(logExpanded: true);
             for (int line = 0; line < 250; line++) workspace.Log("Line " + line);
         });
+        Step("log 10,000 outcomes", () => workspace.LogAll(Enumerable.Range(0, 10_000).Select(line => ("Outcome " + line, false))));
         Step("collapse log", () => workspace.UpdateDisplayPreferencesAsync(logExpanded: false));
         Replays(workspace);
         var other = browse.AllEntities().First(node => node.Name == "other");

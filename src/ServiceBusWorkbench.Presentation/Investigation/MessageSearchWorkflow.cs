@@ -38,7 +38,8 @@ public sealed class MessageSearchWorkflow : ObservableObject
     private readonly Dictionary<DeliveryIdentity, MessageRow> rows = [];
 
     public ObservableCollection<EntityNode> Roots { get; } = [];
-    public ObservableCollection<MessageRow> Messages { get; } = [];
+    private readonly ReplaceableCollection<MessageRow> messages = [];
+    public ObservableCollection<MessageRow> Messages => messages;
 
     public bool IsActive { get => active; private set => SetProperty(ref active, value); }
     public bool IsComplete => complete;
@@ -383,10 +384,8 @@ public sealed class MessageSearchWorkflow : ObservableObject
 
     private void RebuildMessages()
     {
-        var visible = accumulated.Where(IsInScope).ToList();
         MessageRow? previousFocus = FocusedMessage;
-        Messages.Clear();
-        foreach (MessageDelivery delivery in visible) Messages.Add(RowFor(delivery));
+        messages.ReplaceAll(accumulated.Where(IsInScope).Select(RowFor).ToArray());
 
         FocusedMessage = previousFocus is not null && Messages.Contains(previousFocus)
             ? previousFocus

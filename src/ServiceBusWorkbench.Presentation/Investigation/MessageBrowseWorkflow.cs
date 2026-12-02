@@ -28,7 +28,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     public MessageBrowseWorkflow(TimeProvider? clock = null) => this.clock = clock ?? TimeProvider.System;
 
     public ObservableCollection<EntityNode> Roots { get; } = [];
-    private readonly MessageRowList messages = [];
+    private readonly ReplaceableCollection<MessageRow> messages = [];
     public ObservableCollection<MessageRow> Messages => messages;
     public EntityNode? SelectedEntity => selectedEntity;
     public EntityDiscoverySnapshot? DiscoverySnapshot { get; private set; }
@@ -431,11 +431,11 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         NotifyScope();
     }
 
-    private void ReplaceMessages(IEnumerable<MessageRow> rows)
+    private void ReplaceMessages(IReadOnlyList<MessageRow> rows)
     {
         foreach (var row in Messages) row.PropertyChanged -= RowChanged;
-        Messages.Clear();
-        foreach (var row in rows) AddRow(row);
+        foreach (var row in rows) row.PropertyChanged += RowChanged;
+        messages.ReplaceAll(rows);
     }
 
     // Beyond this many changes one redraw of the whole list is faster than drawing each change.
@@ -445,18 +445,10 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     {
         var desiredIndexes = new Dictionary<MessageRow, int>(desiredRows.Count);
         for (int index = 0; index < desiredRows.Count; index++) desiredIndexes.TryAdd(desiredRows[index], index);
-        if (!Messages.Any(desiredIndexes.ContainsKey))
+        int kept = Messages.Count(desiredIndexes.ContainsKey);
+        if (kept == 0 || Messages.Count + desiredIndexes.Count - 2 * kept > MostSingleChanges)
         {
             ReplaceMessages(desiredRows);
-            return;
-        }
-
-        int kept = Messages.Count(desiredIndexes.ContainsKey);
-        if (Messages.Count + desiredIndexes.Count - 2 * kept > MostSingleChanges)
-        {
-            foreach (var row in Messages) row.PropertyChanged -= RowChanged;
-            foreach (var row in desiredRows) row.PropertyChanged += RowChanged;
-            messages.ReplaceAll(desiredRows);
             return;
         }
 

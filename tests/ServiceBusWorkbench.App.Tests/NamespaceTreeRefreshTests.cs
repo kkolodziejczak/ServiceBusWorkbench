@@ -120,6 +120,57 @@ public sealed class NamespaceTreeRefreshTests
         }
     });
 
+    [Fact]
+    [Trait("TestCategory", "UiRender")]
+    public void Replacing_thousands_of_rows_keeps_the_focused_cell_the_selection_and_the_user_elsewhere() => OnSta(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var messages = new FakeMessages();
+        var store = new EntityAddress(EntityKind.Subscription, "store", "inv");
+        messages.Set(store, Enumerable.Range(1, 1200).Select(sequence => (long)sequence).ToArray());
+        var workspace = new InvestigationWorkspace(new Store(),
+            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => messages), timeProvider: new ManualClock());
+        var window = new InvestigationWindow(workspace);
+        window.Show();
+        try
+        {
+            Complete(workspace.ConnectAsync());
+            Complete(workspace.ApplyPreferencesAsync(workspace.Preferences with { SubscriptionPageSize = 200 }));
+            Complete(workspace.RunReadAsync(() => workspace.Browse.SelectAsync(
+                workspace.Browse.AllEntities().Single(node => node.Name == "store"), deadLetter: false)));
+            while (workspace.Browse.Messages.Count < 1200) Complete(workspace.RunReadAsync(workspace.Browse.LoadMoreAsync));
+            var grid = (DataGrid)window.FindName("MessageGrid");
+            MessageRow row = workspace.Browse.Messages[2];
+            grid.ScrollIntoView(row, (DataGridColumn)window.FindName("EnqueuedColumn"));
+            Wait(() => false, TimeSpan.FromMilliseconds(100), throwOnTimeout: false);
+            grid.SelectedItem = row;
+            grid.UpdateLayout();
+            Cell().Focus();
+            Assert.Same(Cell(), System.Windows.Input.Keyboard.FocusedElement);
+
+            messages.Set(store, [.. Enumerable.Range(1, 400).Select(sequence => (long)sequence), .. Enumerable.Range(5000, 800).Select(sequence => (long)sequence)]);
+            Complete(workspace.RunReadAsync(workspace.Browse.RefreshAsync));
+            Wait(() => false, TimeSpan.FromMilliseconds(100), throwOnTimeout: false);
+            Assert.Same(row, grid.SelectedItem);
+            Assert.Same(Cell(), System.Windows.Input.Keyboard.FocusedElement);
+
+            var search = (TextBox)window.FindName("SearchBox");
+            search.Focus();
+            messages.Set(store, Enumerable.Range(1, 1200).Select(sequence => (long)sequence).ToArray());
+            Complete(workspace.RunReadAsync(workspace.Browse.RefreshAsync));
+            Wait(() => false, TimeSpan.FromMilliseconds(100), throwOnTimeout: false);
+            Assert.True(search.IsKeyboardFocused);
+
+            DataGridCell Cell() => Descendants(grid).OfType<DataGridCell>().First(cell => cell.DataContext == row && cell.IsVisible
+                && cell.Column is DataGridTextColumn);
+        }
+        finally
+        {
+            window.Close();
+            Complete(workspace.DisposeAsync().AsTask());
+        }
+    });
+
     // The UI smoke audit reads counts from their accessible names; this pins the shown text to the same value.
     [Fact]
     [Trait("TestCategory", "UiRender")]
