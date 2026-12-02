@@ -35,6 +35,38 @@ public sealed class ReplayObservationTests
     }
 
     [Fact]
+    public async Task Finds_copy_dead_lettered_before_its_active_page_is_read()
+    {
+        const string replayId = "order-42-replay-3";
+        EntityAddress queue = new(EntityKind.Queue, "orders");
+        var browser = new Browser(EntitySnapshot(true, Queue("orders")));
+        var service = new InMemoryMessageService();
+        ExplorerMessage copy = Message(replayId, 500);
+        ExplorerMessage[] active = Enumerable.Range(1, 600).Select(sequence =>
+            sequence == copy.SequenceNumber ? copy : Message($"other-{sequence}", sequence)).ToArray();
+        ExplorerMessage[] deadLetters = [Message("already-dead-lettered", 1000)];
+        service.Add(queue, MessageBucket.Active, active);
+        service.Add(queue, MessageBucket.DeadLetter, deadLetters);
+        service.AfterPeek = (address, bucket, cursor) =>
+        {
+            if (address != queue || bucket != MessageBucket.Active || cursor != 201) return;
+
+            service.Add(queue, MessageBucket.Active, active.Where(message => message != copy).ToArray());
+            service.Add(queue, MessageBucket.DeadLetter, [copy, .. deadLetters]);
+        };
+
+        var observer = new ReplayObserver(browser, service);
+        ReplayObservation observation = (await observer.ObserveAsync(
+            [replayId], 8, 1000, TimeSpan.FromMinutes(1), CancellationToken.None)).Observations[replayId];
+
+        Assert.True(observation.IsComplete);
+        ReplayLocation location = Assert.Single(observation.Locations);
+        Assert.Equal(queue, location.Source);
+        Assert.Equal(MessageBucket.DeadLetter, location.Bucket);
+    }
+
+
+    [Fact]
     public async Task Incomplete_discovery_never_reports_absence()
     {
         var browser = new Browser(EntitySnapshot(false, Queue("orders")), "Subscription discovery was incomplete.");
@@ -233,6 +265,7 @@ public sealed class ReplayObservationTests
         private readonly Dictionary<(EntityAddress Address, MessageBucket Bucket), IReadOnlyList<ExplorerMessage>> messages = [];
         public (EntityAddress Address, MessageBucket Bucket)? Failure { get; init; }
         public TimeSpan Delay { get; init; }
+        public Action<EntityAddress, MessageBucket, long?>? AfterPeek { get; set; }
         public List<(EntityAddress Address, MessageBucket Bucket)> Calls { get; } = [];
 
         public void Add(EntityAddress address, MessageBucket bucket, params ExplorerMessage[] values) => messages[(address, bucket)] = values;
@@ -248,6 +281,7 @@ public sealed class ReplayObservationTests
                 ? found.Where(message => fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber)
                     .Take(take).ToArray()
                 : [];
+            AfterPeek?.Invoke(address, bucket, fromSequenceNumber);
             return result;
         }
 
