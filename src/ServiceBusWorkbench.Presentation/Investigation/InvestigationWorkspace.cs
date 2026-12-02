@@ -409,6 +409,9 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         OnPropertyChanged(nameof(HealthDetail));
     }
 
+    /// <summary>Cancels the replay or delete running now; it sends or deletes nothing more.</summary>
+    public void CancelRunningMutation() => mutationCancellation?.Cancel();
+
     public ValueTask DisposeAsync()
     {
         lock (disposeSync)

@@ -155,6 +155,88 @@ public sealed class InvestigationSearchTests
         Assert.Equal(DeliverySearchStopReason.TimeBudget, result.StopReason);
     }
 
+    [Fact]
+    public async Task A_source_the_round_never_reached_is_read_again_after_a_stopped_search()
+    {
+        EntityAddress stalled = new(EntityKind.Queue, "stalled");
+        EntityAddress later = new(EntityKind.Queue, "later");
+        var service = new SwitchableMessageService(stalled);
+        var search = new DeliverySearch(service, TimeProvider.System);
+        search.Reset(7, [stalled, later], Parse("*"), defaultMessageId: true);
+        using (var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(200)))
+        {
+            DeliverySearchResult stopped = await search.ScanNextAsync(100, TimeSpan.FromMinutes(1), stop.Token);
+            Assert.Equal(DeliverySearchStopReason.Canceled, stopped.StopReason);
+        }
+
+        service.Stalls = false;
+        service.LaterMessage = Message("arrived-later", 1);
+        DeliverySearchResult resumed = await search.ScanNextAsync(100, TimeSpan.FromMinutes(1));
+
+        Assert.True(resumed.IsComplete);
+        Assert.Equal(["arrived-later"], resumed.Matches.Select(match => match.Message.MessageId));
+    }
+
+    [Fact]
+    public async Task Multi_page_sources_read_ahead_give_every_delivery_exactly_once()
+    {
+        EntityAddress[] queues = Enumerable.Range(1, 6).Select(index => new EntityAddress(EntityKind.Queue, "q" + index)).ToArray();
+        var service = new PagedMessageService(queues, perQueue: 450);
+        var search = new DeliverySearch(service, TimeProvider.System);
+        search.Reset(8, queues, Parse("*"), defaultMessageId: true);
+
+        DeliverySearchResult result = await search.ScanNextAsync(10_000, TimeSpan.FromMinutes(1));
+
+        Assert.True(result.IsComplete);
+        Assert.Equal(6 * 450, result.Matches.Select(match => match.Identity).Distinct().Count());
+        Assert.Equal(6 * 450, result.Matches.Count);
+        Assert.True(service.MaxInFlight <= 4, $"{service.MaxInFlight} peeks ran at once.");
+    }
+
+    private sealed class SwitchableMessageService(EntityAddress stalled) : IServiceBusMessageService
+    {
+        public volatile bool Stalls = true;
+        public ExplorerMessage? LaterMessage;
+
+        public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
+            long? fromSequenceNumber, CancellationToken cancellationToken)
+        {
+            if (address == stalled && Stalls) await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            await Task.Yield();
+            return address != stalled && bucket == MessageBucket.Active && LaterMessage is { } message
+                && (fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber) ? [message] : [];
+        }
+
+        public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class PagedMessageService(EntityAddress[] queues, int perQueue) : IServiceBusMessageService
+    {
+        private int inFlight;
+        private int maxInFlight;
+
+        public int MaxInFlight => Volatile.Read(ref maxInFlight);
+
+        public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
+            long? fromSequenceNumber, CancellationToken cancellationToken)
+        {
+            int now = Interlocked.Increment(ref inFlight);
+            int seen;
+            while (now > (seen = Volatile.Read(ref maxInFlight)) && Interlocked.CompareExchange(ref maxInFlight, now, seen) != seen) { }
+            try
+            {
+                await Task.Delay(2, cancellationToken);
+                if (bucket != MessageBucket.DeadLetter || !queues.Contains(address)) return [];
+                long from = fromSequenceNumber ?? 1;
+                return Enumerable.Range(0, (int)Math.Max(0, Math.Min(take, perQueue - from + 1)))
+                    .Select(offset => Message($"{address.Name}-{from + offset}", from + offset)).ToArray();
+            }
+            finally { Interlocked.Decrement(ref inFlight); }
+        }
+
+        public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     private sealed class StallingMessageService(EntityAddress fast, ExplorerMessage message) : IServiceBusMessageService
     {
         public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,

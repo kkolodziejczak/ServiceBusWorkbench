@@ -61,7 +61,9 @@ public sealed partial class InvestigationWorkspace
         ReplaySendReport? report = null;
         bool persisted = await SendReplaysAsync([prepared], [reviewedMessageId], () => false, sent => report = sent, cancellationToken);
         if (report?.Failure is { } failure) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
-        return report!.Outcome! with { HistoryPersistenceFailed = !persisted };
+        if (report?.Outcome is not { } outcome)
+            throw new OperationCanceledException("The replay was not sent: the workspace closed before it could start.");
+        return outcome with { HistoryPersistenceFailed = !persisted };
     }
 
     /// <summary>How many reviewed replays are reserved, and later recorded, with one save.</summary>

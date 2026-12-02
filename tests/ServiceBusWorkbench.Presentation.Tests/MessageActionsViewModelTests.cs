@@ -487,6 +487,53 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task Closing_the_window_while_a_reservation_is_saved_sends_nothing()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var hold = fixture.Gate();
+        fixture.Store.BeforeSave = () => hold.Task;
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        Task<bool> sending = fixture.Workspace.SendReplaysAsync([candidate], [candidate.Reservation.MessageId], () => false, _ => { });
+
+        Task closing = new WindowCloseViewModel(fixture.Workspace).ShutDownAsync(1500, 1000);
+        hold.SetResult();
+        await sending.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { });
+        await closing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(fixture.Sender.Sends);
+    }
+
+    [Fact]
+    public async Task The_batch_status_counts_only_replays_that_were_sent()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        var statuses = new List<string>();
+        fixture.Sender.OnSend = _ =>
+        {
+            statuses.Add(fixture.Workspace.Status);
+            return fixture.Sender.Sends.Count == 1 ? throw new TimeoutException() : Task.CompletedTask;
+        };
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal("Replay 0 of 3 sent; stop to keep the rest unsent.", statuses[1]);
+    }
+
+    [Fact]
+    public async Task A_prepared_replay_sent_after_the_workspace_closed_reports_that_it_was_not_sent()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync();
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        await fixture.DisposeAsync();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            fixture.Workspace.SendReplayAsync(candidate, candidate.Reservation.MessageId));
+        Assert.Empty(fixture.Sender.Sends);
+    }
+
+    [Fact]
     public async Task Replaying_announces_the_replay_history_and_not_every_preference()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

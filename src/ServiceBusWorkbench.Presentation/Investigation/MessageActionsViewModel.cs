@@ -30,7 +30,7 @@ public sealed class MessageActionsViewModel : ObservableObject
     private CancellationTokenSource? deleteCancellation;
     private bool isReplayPending;
     private CancellationTokenSource? batchStop;
-    private int batchSent, batchTotal;
+    private int batchDone, batchSent, batchTotal;
 
     public MessageActionsViewModel(InvestigationWorkspace workspace, IMessageActionsHost host)
     {
@@ -72,7 +72,7 @@ public sealed class MessageActionsViewModel : ObservableObject
         get
         {
             if (batchStop is { } stop)
-                return new(true, $"Stop replay ({batchSent} of {batchTotal})", !stop.IsCancellationRequested, null, false, IsStop: true);
+                return new(true, $"Stop replay ({batchDone} of {batchTotal})", !stop.IsCancellationRequested, null, false, IsStop: true);
             var selection = CurrentReplaySelection();
             bool visible = workspace.Surface.FocusedMessage?.IsDeadLetter == true
                 || selection.Targets.Any(delivery => delivery.Identity.Bucket == MessageBucket.DeadLetter);
@@ -160,7 +160,7 @@ public sealed class MessageActionsViewModel : ObservableObject
                     if (report.Outcome is not { } outcome)
                     {
                         notSent++;
-                        LogReplay($"Replay of {delivery.Message.MessageId} was not sent: its reservation could not be saved or the delivery is no longer current.", true);
+                        LogReplay($"Replay of {delivery.Message.MessageId} was not sent: its reservation could not be saved or the delivery is no longer current.", sent: false);
                         return;
                     }
                     if (outcome.Status == ReplaySendStatus.Confirmed) confirmed++;
@@ -172,7 +172,7 @@ public sealed class MessageActionsViewModel : ObservableObject
                         ReplaySendStatus.Uncertain => "send outcome uncertain; inspect before manually retrying",
                         _ => "not sent; reserved attempt retained"
                     };
-                    LogReplay($"Replay {outcome.Reservation.MessageId}: {result}.", outcome.Status != ReplaySendStatus.Confirmed);
+                    LogReplay($"Replay {outcome.Reservation.MessageId}: {result}.", sent: outcome.Status == ReplaySendStatus.Confirmed);
                     if (outcome.Status == ReplaySendStatus.Confirmed && selection.EditedBody is not null)
                         workspace.Inspector.DiscardReplayedDraft(delivery.Identity, selection.EditedBody);
                 });
@@ -195,20 +195,22 @@ public sealed class MessageActionsViewModel : ObservableObject
     private void StartBatch(int total)
     {
         batchStop = new CancellationTokenSource();
-        (batchSent, batchTotal) = (0, total);
+        (batchDone, batchSent, batchTotal) = (0, 0, total);
         OnPropertyChanged(nameof(Replay));
     }
 
-    // Logs one replay result; in a batch it also counts it and puts the progress in the status line.
-    private void LogReplay(string message, bool warning)
+    // Logs one replay result, as a warning unless it was sent. In a batch it also counts it: the button shows how many
+    // are done, the status line how many were actually sent.
+    private void LogReplay(string message, bool sent)
     {
         if (batchStop is null)
         {
-            workspace.Log(message, warning);
+            workspace.Log(message, !sent);
             return;
         }
-        batchSent++;
-        workspace.Log(message, warning, statusSummary: $"Replay {batchSent} of {batchTotal} sent; stop to keep the rest unsent.");
+        batchDone++;
+        if (sent) batchSent++;
+        workspace.Log(message, !sent, statusSummary: $"Replay {batchSent} of {batchTotal} sent; stop to keep the rest unsent.");
         OnPropertyChanged(nameof(Replay));
     }
 
