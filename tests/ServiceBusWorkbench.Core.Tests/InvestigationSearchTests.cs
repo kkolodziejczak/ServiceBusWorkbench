@@ -140,6 +140,33 @@ public sealed class InvestigationSearchTests
         Assert.Equal(4, service.MaxInFlight);
     }
 
+    [Fact]
+    public async Task A_stalled_source_does_not_hide_a_match_already_read_from_another()
+    {
+        EntityAddress fast = new(EntityKind.Queue, "fast");
+        EntityAddress[] stalled = Enumerable.Range(1, 3).Select(index => new EntityAddress(EntityKind.Queue, "stalled" + index)).ToArray();
+        var service = new StallingMessageService(fast, Message("found", 1));
+        var search = new DeliverySearch(service, TimeProvider.System);
+        search.Reset(6, [fast, .. stalled], Parse("*"), defaultMessageId: true);
+
+        DeliverySearchResult result = await search.ScanNextAsync(100, TimeSpan.FromMilliseconds(300));
+
+        Assert.Equal(["found"], result.Matches.Select(match => match.Message.MessageId));
+        Assert.Equal(DeliverySearchStopReason.TimeBudget, result.StopReason);
+    }
+
+    private sealed class StallingMessageService(EntityAddress fast, ExplorerMessage message) : IServiceBusMessageService
+    {
+        public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
+            long? fromSequenceNumber, CancellationToken cancellationToken)
+        {
+            if (address != fast) await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return bucket == MessageBucket.Active && fromSequenceNumber is null ? [message] : [];
+        }
+
+        public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     private sealed class ConcurrentMessageService(IEnumerable<(EntityAddress Queue, ExplorerMessage Message)> messages) : IServiceBusMessageService
     {
         private readonly Dictionary<EntityAddress, ExplorerMessage> deadLetters = messages.ToDictionary(item => item.Queue, item => item.Message);

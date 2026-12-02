@@ -203,9 +203,11 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
 
     private ObservableCollection<MessageRow>? watchedMessages;
     private bool messageListChanged = true;
+    private bool surfaceWasBusy;
 
     // Column discovery and search suggestions read every row, so the surface handler runs them only when the list
-    // itself changed (or the surface switched lists), not when a row is checked or the status changes.
+    // changed, the surface switched lists, or a read finished (a refresh can update rows in place), not when a row is
+    // checked or the status changes.
     private bool TakeMessageListChanged()
     {
         var current = workspace.Surface.Messages;
@@ -216,7 +218,9 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
             current.CollectionChanged += MessageListChanged;
             messageListChanged = true;
         }
-        bool changed = messageListChanged;
+        bool busy = workspace.Surface.IsBusy;
+        bool changed = messageListChanged || (surfaceWasBusy && !busy);
+        surfaceWasBusy = busy;
         messageListChanged = false;
         return changed;
     }

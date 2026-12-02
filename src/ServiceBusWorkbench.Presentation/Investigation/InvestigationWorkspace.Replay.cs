@@ -71,31 +71,37 @@ public sealed partial class InvestigationWorkspace
     /// Sends reviewed replays in order through one sender. Each chunk's reservations are saved together before any of
     /// them is sent, and their outcomes together afterwards, so a crash leaves at most one chunk uncertain.
     /// <paramref name="shouldStop"/> is asked before each send; the reserved rest of the chunk is then recorded as not
-    /// sent. <paramref name="report"/> hears each attempted replay right after its send, before its outcome is saved.
-    /// Returns <c>false</c> when an outcome could not be saved.
+    /// sent. <paramref name="report"/> hears each replay that could not be reserved, and each attempted replay right
+    /// after its send, before its outcome is saved. Returns <c>false</c> when an outcome could not be saved.
     /// </summary>
     public async Task<bool> SendReplaysAsync(IReadOnlyList<PreparedReplay> candidates, IReadOnlyList<string> reviewedIds,
         Func<bool> shouldStop, Action<ReplaySendReport> report, CancellationToken cancellationToken = default)
     {
         if (candidates.Count != reviewedIds.Count) throw new ArgumentException("Every replay needs its reviewed message ID.");
         cancellationToken.ThrowIfCancellationRequested();
-        await StopReplayCleanupAsync();
+        Interlocked.Increment(ref replayBatches);
         var run = new ReplayRun(shouldStop, report);
         try
         {
-            for (int start = 0; start < candidates.Count && !shouldStop(); start += ReplayChunkSize)
+            await StopReplayCleanupAsync();
+            // A failed outcome save stops the batch, so no more than one chunk is ever left uncertain.
+            for (int start = 0; start < candidates.Count && run.Persisted && !shouldStop(); start += ReplayChunkSize)
             {
                 await mutationGate.WaitAsync(cancellationToken);
+                // Disconnecting or closing cancels this, from the reservation wait to the last send of the chunk.
+                using var chunk = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                mutationCancellation = chunk;
                 try
                 {
-                    var reserved = await ReserveReplaysAsync(candidates, reviewedIds, start, run, cancellationToken);
+                    if (shouldStop() || Volatile.Read(ref disposeStarted) != 0) break;
+                    var reserved = await ReserveReplaysAsync(candidates, reviewedIds, start, run, chunk.Token);
                     if (reserved.Count == 0) continue;
                     OnPropertyChanged(nameof(CurrentReplayHistory));
                     var outcomes = new List<ReplayAttempt>(reserved.Count);
-                    foreach (var replay in reserved) outcomes.Add(await SendReservedReplayAsync(replay, run, cancellationToken));
+                    foreach (var replay in reserved) outcomes.Add(await SendReservedReplayAsync(replay, run, chunk.Token));
                     run.Persisted &= await SaveReplayOutcomesAsync(outcomes);
                 }
-                finally { mutationGate.Release(); }
+                finally { mutationCancellation = null; mutationGate.Release(); }
             }
             return run.Persisted;
         }
@@ -106,9 +112,13 @@ public sealed partial class InvestigationWorkspace
                 try { await run.Sender.DisposeAsync(); }
                 catch (Exception) { }
             }
+            Interlocked.Decrement(ref replayBatches);
             StartReplayCleanup();
         }
     }
+
+    // Replay cleanup stays paused while a batch runs, even when another history action ends in between its chunks.
+    private int replayBatches;
 
     private sealed class ReplayRun(Func<bool> shouldStop, Action<ReplaySendReport> report)
     {
@@ -132,10 +142,17 @@ public sealed partial class InvestigationWorkspace
         await saveGate.WaitAsync(cancellationToken);
         try
         {
+            // Stop may have been pressed while this chunk waited for the gates; nothing is reserved then.
+            if (run.ShouldStop()) return reserved;
             var families = (preferences.ReplayFamilies.TryGetValue(profile.Id, out var saved) ? saved : []).ToList();
             for (int index = start; index < Math.Min(start + ReplayChunkSize, candidates.Count); index++)
             {
-                try { reserved.Add(Reserve(candidates[index], reviewedIds[index], index, profile, replayGeneration, families)); }
+                try
+                {
+                    if (reserved.Any(replay => replay.Attempt.AttemptId == candidates[index].AttemptId))
+                        throw new InvalidOperationException("This replay review is no longer current. Review the message again.");
+                    reserved.Add(Reserve(candidates[index], reviewedIds[index], index, profile, replayGeneration, families));
+                }
                 catch (Exception exception) { run.Report(new(index, null, exception)); }
             }
             if (reserved.Count == 0) return reserved;
@@ -186,14 +203,15 @@ public sealed partial class InvestigationWorkspace
         if (run.ShouldStop()) return Outcome();
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         operation.CancelAfter(TimeSpan.FromSeconds(30));
-        mutationCancellation = operation;
         bool sendStarted = false;
+        bool Current() => !operation.IsCancellationRequested && Volatile.Read(ref disposeStarted) == 0
+            && session is not null && generation == replay.Generation;
         try
         {
-            if (!operation.IsCancellationRequested && session is not null && generation == replay.Generation)
+            if (Current())
             {
                 run.Sender ??= createReplaySender(replay.Profile);
-                if (!operation.IsCancellationRequested && session is not null && generation == replay.Generation)
+                if (Current())
                 {
                     sendStarted = true;
                     await run.Sender.SendAsync(ReplayLineage.Destination(replay.Delivery.Identity.Source), replay.Message, operation.Token);
@@ -208,7 +226,6 @@ public sealed partial class InvestigationWorkspace
             sendFailure = ReplaySendDiagnostics.Classify(exception);
             await DropSenderAsync(run);
         }
-        finally { mutationCancellation = null; }
         run.Report(new(replay.Index, new(replay.Reservation, status), null));
         return Outcome();
 

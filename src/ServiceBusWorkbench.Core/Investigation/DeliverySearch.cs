@@ -123,14 +123,10 @@ public sealed class DeliverySearch
                     break;
                 }
 
-                if (await PrefillBuffersAsync(operation, maxDeliveries - scanned, failures, startedAt, budget).ConfigureAwait(false))
-                {
-                    timeBudgetElapsed = true;
-                    break;
-                }
-
                 bool madeProgress = false;
                 int roundStartIndex = operation.NextSourceIndex;
+                // Each round reads ahead only among its own remaining sources, and cancels what it did not reach.
+                await using var readAhead = new ReadAhead(this, operation, startedAt, budget);
                 for (int offset = 0; offset < operation.Sources.Count && scanned < maxDeliveries; offset++)
                 {
                     operation.CancellationToken.ThrowIfCancellationRequested();
@@ -150,11 +146,8 @@ public sealed class DeliverySearch
                     {
                         try
                         {
-                            await FillBufferAsync(
-                                source,
-                                operation.CancellationToken,
-                                startedAt,
-                                budget).ConfigureAwait(false);
+                            readAhead.Start(sourceIndex, Math.Min(operation.Sources.Count - offset, maxDeliveries - scanned));
+                            await readAhead.FillAsync(source).ConfigureAwait(false);
                         }
                         catch (OperationCanceledException)
                         {
@@ -255,55 +248,63 @@ public sealed class DeliverySearch
 
     private const int ParallelPeeks = 4;
 
-    // Fills the empty buffers the next round reads, up to four peeks at a time, so a round does not wait for each
-    // source in turn. The round then reads them in its usual order. Returns true when the time budget ran out.
-    private async Task<bool> PrefillBuffersAsync(
-        ScanOperation operation,
-        int wanted,
-        List<DeliverySearchSourceFailure> failures,
-        long startedAt,
-        TimeSpan budget)
+    /// <summary>
+    /// Reads the empty sources a round is about to visit ahead of it, up to four peeks at a time. The round still waits
+    /// for each source in turn, so a fast source's deliveries are used as soon as they arrive and a stalled one delays
+    /// only what comes after it. A read the round never reached is cancelled and leaves its source unread.
+    /// </summary>
+    private sealed class ReadAhead(DeliverySearch search, ScanOperation operation, long startedAt, TimeSpan budget) : IAsyncDisposable
     {
-        List<SourceState> empty = Enumerable.Range(0, operation.Sources.Count)
-            .Select(offset => operation.Sources[(operation.NextSourceIndex + offset) % operation.Sources.Count])
-            .Where(source => source.Buffer.Count == 0 && !source.Exhausted && !source.FailedThisScan)
-            .Take(wanted)
-            .ToList();
-        if (empty.Count < 2)
+        private readonly Dictionary<SourceState, Task> reads = [];
+        private readonly CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(operation.CancellationToken);
+
+        /// <summary>
+        /// Starts reads for the empty ones of the next <paramref name="count"/> sources from <paramref name="fromIndex"/>,
+        /// in round order, while fewer than four are running.
+        /// </summary>
+        public void Start(int fromIndex, int count)
         {
-            return false;
+            // A finished read already put its deliveries in its source's buffer; it no longer takes a lane.
+            foreach (SourceState done in reads.Where(read => read.Value.IsCompletedSuccessfully).Select(read => read.Key).ToList())
+            {
+                reads.Remove(done);
+            }
+
+            List<SourceState> sources = operation.Sources;
+            for (int offset = 0; offset < Math.Min(count, sources.Count) && reads.Count < ParallelPeeks; offset++)
+            {
+                SourceState source = sources[(fromIndex + offset) % sources.Count];
+                if (source.Buffer.Count == 0 && !source.Exhausted && !source.FailedThisScan && !reads.ContainsKey(source))
+                {
+                    reads[source] = search.FillBufferAsync(source, stop.Token, startedAt, budget);
+                }
+            }
         }
 
-        using var lanes = new SemaphoreSlim(ParallelPeeks);
-        (DeliverySearchSourceFailure? Failure, bool OutOfTime)[] outcomes = await Task.WhenAll(empty.Select(async source =>
-        {
-            await lanes.WaitAsync(operation.CancellationToken).ConfigureAwait(false);
-            try
-            {
-                await FillBufferAsync(source, operation.CancellationToken, startedAt, budget).ConfigureAwait(false);
-                return ((DeliverySearchSourceFailure?)null, false);
-            }
-            catch (TimeBudgetExceededException)
-            {
-                return (null, true);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                source.FailedThisScan = true;
-                return (CreateFailure(source, exception), false);
-            }
-            finally
-            {
-                lanes.Release();
-            }
-        })).ConfigureAwait(false);
+        /// <summary>
+        /// Waits for the source's read, started ahead or now; it fails the way a direct read would. A round visits each
+        /// source once, so a read started for it is never stale.
+        /// </summary>
+        public Task FillAsync(SourceState source) =>
+            reads.Remove(source, out Task? read) ? read : search.FillBufferAsync(source, stop.Token, startedAt, budget);
 
-        failures.AddRange(outcomes.Where(outcome => outcome.Failure is not null).Select(outcome => outcome.Failure!));
-        return outcomes.Any(outcome => outcome.OutOfTime);
+        public async ValueTask DisposeAsync()
+        {
+            stop.Cancel();
+            foreach (Task read in reads.Values)
+            {
+                try
+                {
+                    await read.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // An unawaited read never reached the round, so its source is simply read again next time.
+                }
+            }
+
+            stop.Dispose();
+        }
     }
 
     private async Task FillBufferAsync(

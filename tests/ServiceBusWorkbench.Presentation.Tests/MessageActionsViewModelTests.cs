@@ -409,6 +409,58 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task A_batch_whose_outcomes_cannot_be_saved_reserves_no_further_chunk()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        fixture.Peeks.DeadLetters = Enumerable.Range(1, InvestigationWorkspace.ReplayChunkSize + 1).Select(sequence =>
+            Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{}"),
+                messageId: "dead-" + sequence, sequenceNumber: sequence)).ToArray();
+        await fixture.Workspace.Browse.RefreshAsync();
+        int saves = 0;
+        fixture.Store.BeforeSave = () => ++saves == 2 ? throw new IOException("disk full") : Task.CompletedTask;
+        var candidates = fixture.Workspace.PrepareReplays(fixture.Rows.Select(row => row.Delivery).ToArray());
+
+        bool persisted = await fixture.Workspace.SendReplaysAsync(candidates,
+            candidates.Select(candidate => candidate.Reservation.MessageId).ToArray(), () => false, _ => { });
+
+        Assert.False(persisted);
+        Assert.Equal(InvestigationWorkspace.ReplayChunkSize, fixture.Sender.Sends.Count);
+        Assert.Equal(2, saves);
+    }
+
+    [Fact]
+    public async Task The_same_review_twice_in_a_batch_is_sent_once()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        var reports = new List<ReplaySendReport>();
+
+        await fixture.Workspace.SendReplaysAsync([candidate, candidate],
+            [candidate.Reservation.MessageId, candidate.Reservation.MessageId], () => false, reports.Add);
+
+        Assert.Single(fixture.Sender.Sends);
+        Assert.NotNull(Assert.Single(reports, report => report.Index == 1).Failure);
+        Assert.NotNull(Assert.Single(reports, report => report.Index == 0).Outcome);
+    }
+
+    [Fact]
+    public async Task A_batch_started_while_the_workspace_closes_sends_nothing()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var hold = fixture.Gate();
+        fixture.Store.BeforeSave = () => hold.Task;
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        Task<bool> sending = fixture.Workspace.SendReplaysAsync([candidate], [candidate.Reservation.MessageId], () => false, _ => { });
+
+        Task closing = fixture.Workspace.DisposeAsync().AsTask();
+        hold.SetResult();
+        await sending.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { });
+        await closing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(fixture.Sender.Sends);
+    }
+
+    [Fact]
     public async Task Replaying_announces_the_replay_history_and_not_every_preference()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

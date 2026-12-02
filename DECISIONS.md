@@ -546,11 +546,11 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Status: accepted, 2026-12-02; the user found a 250-message replay very slow and chose the option that also saves history in chunks, accepting that a crash mid-chunk can leave several replays Uncertain instead of one.
 - Decision: `InvestigationWorkspace.SendReplaysAsync` reserves up to 20 reviewed replays with one save before sending any of them, sends them through one `ReplayCopySender` (one connection, one sender per destination) for the whole batch, and records their outcomes with one save. Replay history saves announce `CurrentReplayHistory`, not `Preferences`, so the window redraws only the replay actions.
 - Because: each replay opened its own connection, rewrote the whole encrypted preferences file twice and refreshed the whole window twice; measured app overhead alone was about 100 ms per message with 2,000 rows loaded.
-- Consequences: a crash can leave up to 20 replays Uncertain; stopping mid-chunk records the reserved rest of that chunk as Not sent in history. A failed send drops the sender so the next send starts a fresh one. Reservations are still saved before their send, as [the replay contract](specs/replay-history.md) requires.
+- Consequences: a crash can leave up to 20 replays Uncertain; a failed outcome save ends the batch so no second chunk is reserved while one is still uncertain. Stopping mid-chunk records the reserved rest of that chunk as Not sent in history; Stop pressed while a chunk waits to reserve reserves nothing. Disconnecting or closing cancels the chunk from its reservation to its last send. Replay cleanup stays paused for the whole batch. A failed send drops the sender so the next send starts a fresh one. Reservations are still saved before their send, as [the replay contract](specs/replay-history.md) requires.
 
 ## DEC-067 - Search reads up to four sources at a time
 
 - Status: accepted, 2026-12-02; the user found searches over thousands of dead-letter queues and about 60,000 messages slow and chose parallel reads.
-- Decision: `DeliverySearch` fills the empty buffers of the next round-robin pass with up to four peeks at once, then reads them in the usual order.
+- Decision: within each round-robin pass, `DeliverySearch` reads up to four of the empty sources ahead of the one it is visiting, while still visiting them one at a time in order.
 - Because: peeks ran one at a time, so a search waited for every source's round trip in turn; four lanes cut that wait by up to four times when enough sources have work.
-- Consequences: results, fairness, budgets and per-source failures stay as before; a single busy source still reads one page at a time.
+- Consequences: results, fairness, budgets and per-source failures stay as before, and a stalled source delays only the sources after it, as before. Reads the pass did not reach are cancelled. A single busy source still reads one page at a time.
