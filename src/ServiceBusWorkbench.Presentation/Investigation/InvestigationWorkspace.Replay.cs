@@ -156,17 +156,22 @@ public sealed partial class InvestigationWorkspace
                 catch (Exception exception) { run.Report(new(index, null, exception)); }
             }
             if (reserved.Count == 0) return reserved;
-            var updatedFamilies = preferences.ReplayFamilies.ToDictionary(pair => pair.Key, pair => pair.Value);
-            updatedFamilies[profile.Id] = families.ToArray();
-            var updated = preferences with { ReplayFamilies = updatedFamilies,
-                ReplayAttempts = preferences.ReplayAttempts.Concat(reserved.Select(replay => replay.Attempt)).ToArray() };
-            try { await store.SaveAsync(updated, cancellationToken); }
+            var reservedFamilies = families.ToArray();
+            var attempts = reserved.Select(replay => replay.Attempt).ToArray();
+            try
+            {
+                await SaveChangeAsync(current =>
+                {
+                    var updatedFamilies = current.ReplayFamilies.ToDictionary(pair => pair.Key, pair => pair.Value);
+                    updatedFamilies[profile.Id] = reservedFamilies;
+                    return current with { ReplayFamilies = updatedFamilies, ReplayAttempts = current.ReplayAttempts.Concat(attempts).ToArray() };
+                }, cancellationToken);
+            }
             catch (Exception exception)
             {
                 foreach (var replay in reserved) run.Report(new(replay.Index, null, exception));
                 return [];
             }
-            preferences = updated;
             return reserved;
         }
         finally { saveGate.Release(); }

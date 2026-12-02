@@ -257,13 +257,12 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         try
         {
             // Settings owns profile/display fields; workflow state may have committed since it opened.
-            var replacement = updated with { SelectedProfileId = preferences.SelectedProfileId,
-                WasConnected = IsConnected, Watches = preferences.Watches, ReplayFamilies = preferences.ReplayFamilies,
-                MessageColumns = preferences.MessageColumns,
-                MessageColumnOrder = preferences.MessageColumnOrder,
-                ReplayAttempts = preferences.ReplayAttempts.Where(attempt => updated.Profiles.Any(profile => profile.Id == attempt.ProfileId)).ToArray() };
-            await store.SaveAsync(replacement, CancellationToken.None);
-            preferences = replacement;
+            await SaveChangeAsync(current => updated with { SelectedProfileId = current.SelectedProfileId,
+                WasConnected = IsConnected, Watches = current.Watches, ReplayFamilies = current.ReplayFamilies,
+                MessageColumns = current.MessageColumns,
+                MessageColumnOrder = current.MessageColumnOrder,
+                ReplayAttempts = current.ReplayAttempts.Where(attempt => updated.Profiles.Any(profile => profile.Id == attempt.ProfileId)).ToArray() },
+                CancellationToken.None);
             if (credentialsChanged) await Watch.StopAsync(clearPending: true);
         }
         finally { saveGate.Release(); }
@@ -283,10 +282,9 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         await saveGate.WaitAsync();
         try
         {
-            var replacement = preferences with { MessageColumns = selection,
-                MessageColumnOrder = MessageColumnCatalog.NormalizeOrder(order ?? preferences.MessageColumnOrder, selection) };
-            await store.SaveAsync(replacement, CancellationToken.None);
-            preferences = replacement;
+            await SaveChangeAsync(current => current with { MessageColumns = selection,
+                MessageColumnOrder = MessageColumnCatalog.NormalizeOrder(order ?? current.MessageColumnOrder, selection) },
+                CancellationToken.None);
             OnPropertyChanged(nameof(Preferences));
         }
         finally { saveGate.Release(); }
@@ -299,10 +297,13 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         {
             if (profileId != preferences.SelectedProfileId || Volatile.Read(ref disposeStarted) != 0)
                 throw new OperationCanceledException("The Watch profile changed.");
-            var watches = preferences.Watches.ToDictionary(pair => pair.Key, pair => pair.Value);
-            watches[profileId] = rules.ToArray();
-            await store.SaveAsync(preferences with { Watches = watches }, CancellationToken.None);
-            preferences = preferences with { Watches = watches };
+            var saved = rules.ToArray();
+            await SaveChangeAsync(current =>
+            {
+                var watches = current.Watches.ToDictionary(pair => pair.Key, pair => pair.Value);
+                watches[profileId] = saved;
+                return current with { Watches = watches };
+            }, CancellationToken.None);
             watchBaselineReady = false;
             Watch.UpdateRules(CurrentWatchRules());
             Browse.SetWatchRules(CurrentWatchRules());
@@ -375,6 +376,17 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         Activity.Add(new(clock.GetUtcNow(), message, warning, watch, statusSummary));
         while (Activity.Count > 100) Activity.RemoveAt(0);
         OnPropertyChanged(nameof(Status));
+    }
+
+    /// <summary>
+    /// Saves one change; the caller holds the save gate. Writers outside the gate (switching profile, display and window
+    /// settings, the browsed entity) can change other fields while the file is written, so afterwards the change is
+    /// applied again to the preferences as they are then, instead of putting back the copy that was written.
+    /// </summary>
+    private async Task SaveChangeAsync(Func<WorkspacePreferences, WorkspacePreferences> change, CancellationToken cancellationToken)
+    {
+        await store.SaveAsync(change(preferences), cancellationToken);
+        preferences = change(preferences);
     }
 
     private async Task SaveCurrentAsync()

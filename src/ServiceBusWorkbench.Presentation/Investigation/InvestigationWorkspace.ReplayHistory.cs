@@ -52,14 +52,15 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
                 if (SelectedProfile.Id != selectedProfileId
                     || ReplayNamespace.Fingerprint(SelectedProfile.Connection) != broker
                     || !CanRemoveReplayHistoryCore(requested, selectedProfileId, broker)) return false;
-                var current = preferences.ReplayAttempts.Single(attempt => attempt.AttemptId == requested.AttemptId);
-                var updated = preferences with { ReplayAttempts = preferences.ReplayAttempts
-                    .Select(attempt => attempt.AttemptId == current.AttemptId
-                        ? attempt with { HiddenFromHistory = true } : attempt).ToArray() };
-                try { await store.SaveAsync(updated, cancellationToken); }
+                Guid hiddenId =preferences.ReplayAttempts.Single(attempt => attempt.AttemptId == requested.AttemptId).AttemptId;
+                try
+                {
+                    await SaveChangeAsync(current => current with { ReplayAttempts = current.ReplayAttempts
+                        .Select(attempt => attempt.AttemptId == hiddenId ? attempt with { HiddenFromHistory = true } : attempt).ToArray() },
+                        cancellationToken);
+                }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception) { return false; }
-                preferences = updated;
                 return true;
             }
             finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
@@ -89,14 +90,13 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
         await saveGate.WaitAsync();
         try
         {
-            var updated = preferences with { ReplayAttempts = preferences.ReplayAttempts
-                .Select(existing => byId.TryGetValue(existing.AttemptId, out var attempt)
-                    ? attempt with { HiddenFromHistory = existing.HiddenFromHistory } : existing).ToArray() };
             try
             {
                 // Outcome recording must survive cancellation of the broker operation.
-                await store.SaveAsync(updated, CancellationToken.None);
-                preferences = updated;
+                await SaveChangeAsync(current => current with { ReplayAttempts = current.ReplayAttempts
+                    .Select(existing => byId.TryGetValue(existing.AttemptId, out var attempt)
+                        ? attempt with { HiddenFromHistory = existing.HiddenFromHistory } : existing).ToArray() },
+                    CancellationToken.None);
                 return true;
             }
             catch (Exception)

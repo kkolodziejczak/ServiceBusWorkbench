@@ -461,6 +461,32 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task Switching_profile_while_a_replay_outcome_is_saved_keeps_the_new_profile()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var other = new InvestigationProfile("other", fixture.Workspace.SelectedProfile.Connection with { Name = "Other" });
+        await fixture.Workspace.ApplyPreferencesAsync(fixture.Workspace.Preferences with
+        {
+            Profiles = [.. fixture.Workspace.Preferences.Profiles, other], AutoConnectOnSwitch = false
+        });
+        var hold = fixture.Gate();
+        int saves = 0;
+        fixture.Store.BeforeSave = () => ++saves == 2 ? hold.Task : Task.CompletedTask;
+        Task replaying = fixture.Workspace.ReplayAsync(fixture.Rows[0].Delivery);
+        while (saves < 2) await Task.Delay(10);
+
+        Task<bool> switching = fixture.Workspace.SwitchProfileAsync(other);
+        await WaitUntil(() => fixture.Workspace.SelectedProfile.Id == "other");
+        hold.SetResult();
+        await replaying.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(await switching.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Equal("other", fixture.Workspace.SelectedProfile.Id);
+        Assert.Equal("other", fixture.Store.Saved.SelectedProfileId);
+        Assert.Single(fixture.Store.Saved.ReplayAttempts);
+    }
+
+    [Fact]
     public async Task Replaying_announces_the_replay_history_and_not_every_preference()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
