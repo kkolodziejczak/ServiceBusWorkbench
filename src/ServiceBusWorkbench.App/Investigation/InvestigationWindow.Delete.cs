@@ -29,6 +29,7 @@ public partial class InvestigationWindow
     private void ActionsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MessageActionsViewModel.Delete)) UpdateDeleteSurface();
+        else if (e.PropertyName == nameof(MessageActionsViewModel.Replay) && !closing) UpdateReplaySurface();
         else if (e.PropertyName is nameof(MessageActionsViewModel.IsDeletePending) or nameof(MessageActionsViewModel.IsReplayPending)
             && !closing) UpdateInspector();
     }

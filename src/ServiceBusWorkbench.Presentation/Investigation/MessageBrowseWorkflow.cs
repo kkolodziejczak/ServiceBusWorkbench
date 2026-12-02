@@ -341,8 +341,12 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         }
     }
 
+    /// <summary>Counts refreshes of the listed rows, which can change them in place without changing the list.</summary>
+    public int RowsRevision { get; private set; }
+
     private void ApplyRefreshedDeliveries(IReadOnlyList<MessageDelivery> deliveries)
     {
+        RowsRevision++;
         MessageRow? oldFocused = FocusedMessage;
         DeliveryIdentity? oldFocusedKey = oldFocused?.Key;
         var oldRows = Messages.ToDictionary(row => row.Key);
@@ -378,10 +382,16 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
             : Messages.FirstOrDefault();
     }
 
+    /// <summary>Checks or unchecks every message and announces the new count once, not once per row.</summary>
     public void SetAllChecked(bool value)
     {
-        foreach (var row in Messages) row.IsSelected = value;
+        checkingAll = true;
+        try { foreach (var row in Messages) row.IsSelected = value; }
+        finally { checkingAll = false; }
+        OnPropertyChanged(nameof(SelectedCount));
     }
+
+    private bool checkingAll;
 
     public void ForgetDeleted(IReadOnlySet<DeliveryIdentity> identities)
     {
@@ -456,7 +466,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
 
     private void RowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MessageRow.IsSelected)) OnPropertyChanged(nameof(SelectedCount));
+        if (e.PropertyName == nameof(MessageRow.IsSelected) && !checkingAll) OnPropertyChanged(nameof(SelectedCount));
     }
 
     private void NotifyScope()

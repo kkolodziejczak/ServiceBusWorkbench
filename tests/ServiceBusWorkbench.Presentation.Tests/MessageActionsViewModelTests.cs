@@ -50,6 +50,85 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task A_confirmed_delete_reads_the_list_again_so_it_shows_what_the_broker_has_now()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        var arrivedLater = Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(
+            body: BinaryData.FromString("{}"), messageId: "arrived-later", sequenceNumber: 4);
+        fixture.Peeks.DeadLetters = [arrivedLater];
+        Assert.False(fixture.Workspace.Surface.CanLoadMore);
+        var pendingWhileReading = new List<bool>();
+        fixture.Peeks.BeforePeek = () => { pendingWhileReading.Add(actions.IsDeletePending); return Task.CompletedTask; };
+        fixture.Check(0, 1, 2);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
+        Assert.NotEmpty(pendingWhileReading);
+        Assert.DoesNotContain(true, pendingWhileReading);
+    }
+
+    [Fact]
+    public async Task A_read_that_started_before_the_delete_is_replaced_by_a_fresh_one()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        var hold = fixture.Gate();
+        int peeks = 0;
+        bool deleted = false, readAfterDelete = false;
+        fixture.Receiver.Complete = (_, _) => { deleted = true; return Task.CompletedTask; };
+        fixture.Peeks.BeforePeek = () =>
+        {
+            readAfterDelete |= deleted;
+            return Interlocked.Increment(ref peeks) == 1 ? hold.Task : Task.CompletedTask;
+        };
+        Task earlierRead = fixture.Workspace.RunReadAsync(fixture.Workspace.Browse.RefreshAsync);
+        fixture.Peeks.DeadLetters = [Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(
+            body: BinaryData.FromString("{}"), messageId: "arrived-later", sequenceNumber: 4)];
+        fixture.Check(0, 1, 2);
+
+        await actions.DeleteAsync();
+
+        Assert.True(readAfterDelete, "No broker read started after the delete.");
+        Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
+        hold.SetResult();
+        await earlierRead;
+        Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
+    }
+
+    [Fact]
+    public async Task A_delete_that_ends_after_the_window_closed_reads_nothing()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        fixture.Receiver.Complete = (_, _) => { host.IsClosing = true; return Task.CompletedTask; };
+        int peeks = fixture.Peeks.Count["orders"];
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal([1L], fixture.Receiver.Completed);
+        Assert.Equal(peeks, fixture.Peeks.Count["orders"]);
+    }
+
+    [Fact]
+    public async Task A_delete_that_confirms_nothing_leaves_the_list_as_it_was()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Receiver.Complete = (_, _) => throw new TimeoutException();
+        int peeks = fixture.Peeks.Count["orders"];
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal(peeks, fixture.Peeks.Count["orders"]);
+        Assert.Equal(3, fixture.Rows.Count);
+    }
+
+    [Fact]
     public async Task Nothing_is_deleted_when_the_confirmation_is_cancelled_or_the_window_is_closing()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
@@ -240,6 +319,288 @@ public sealed class MessageActionsViewModelTests
         Assert.Empty(fixture.Sender.Sends);
         Assert.False(actions.IsReplayPending);
         Assert.Equal(0, host.HistoryShown);
+    }
+
+    [Fact]
+    public async Task A_running_batch_shows_its_progress_and_stops_after_the_message_being_sent()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        var during = new List<ReplayActionState>();
+        var statuses = new List<string>();
+        fixture.Sender.OnSend = async _ =>
+        {
+            during.Add(actions.Replay);
+            statuses.Add(fixture.Workspace.Status);
+            if (fixture.Sender.Sends.Count == 2) await actions.ReplayAsync();
+        };
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal(2, fixture.Sender.Sends.Count);
+        Assert.Equal(new ReplayActionState(true, "Stop replay (0 of 3)", true, null, false, IsStop: true), during[0]);
+        Assert.Equal(new ReplayActionState(true, "Stop replay (1 of 3)", true, null, false, IsStop: true), during[1]);
+        Assert.Equal("Replay 0 of 3 sent; stop to keep the rest unsent.", statuses[0]);
+        Assert.Equal("Replay 1 of 3 sent; stop to keep the rest unsent.", statuses[1]);
+        Assert.Contains("Replay batch: 2 sent, 0 uncertain, 0 not sent, 1 canceled.", fixture.Log);
+        Assert.Equal(new ReplayActionState(true, "Replay (3)", true, null, false), actions.Replay);
+        Assert.False(actions.IsReplayPending);
+    }
+
+    [Fact]
+    public async Task Stop_cannot_be_pressed_twice_and_keeps_its_label_until_the_send_finishes()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        ReplayActionState? afterStop = null;
+        fixture.Sender.OnSend = async _ =>
+        {
+            if (afterStop is not null) return;
+            await actions.ReplayAsync();
+            afterStop = actions.Replay;
+        };
+        fixture.Check(0, 1);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal(new ReplayActionState(true, "Stop replay (0 of 2)", false, null, false, IsStop: true), afterStop);
+        Assert.Single(fixture.Sender.Sends);
+    }
+
+    [Fact]
+    public async Task A_batch_saves_its_reservations_before_sending_and_saves_twice_per_chunk_through_one_sender()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        int saves = 0, senders = 0;
+        fixture.Store.BeforeSave = () => { saves++; return Task.CompletedTask; };
+        var createSender = fixture.CreateSender;
+        fixture.CreateSender = () => { senders++; return createSender(); };
+        var reservedAtFirstSend = new List<ReplaySendStatus>();
+        fixture.Sender.OnSend = _ =>
+        {
+            if (fixture.Sender.Sends.Count == 1) reservedAtFirstSend.AddRange(fixture.Store.Saved.ReplayAttempts.Select(attempt => attempt.SendStatus));
+            return Task.CompletedTask;
+        };
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal(3, fixture.Sender.Sends.Count);
+        Assert.Equal([ReplaySendStatus.Uncertain, ReplaySendStatus.Uncertain, ReplaySendStatus.Uncertain], reservedAtFirstSend);
+        Assert.All(fixture.Store.Saved.ReplayAttempts, attempt => Assert.Equal(ReplaySendStatus.Confirmed, attempt.SendStatus));
+        Assert.Equal((2, 1), (saves, senders));
+    }
+
+    [Fact]
+    public async Task A_stopped_batch_records_the_reserved_rest_of_its_chunk_as_not_sent()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Sender.OnSend = _ => actions.ReplayAsync();
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal([ReplaySendStatus.Confirmed, ReplaySendStatus.NotSent, ReplaySendStatus.NotSent],
+            fixture.Store.Saved.ReplayAttempts.Select(attempt => attempt.SendStatus));
+        Assert.Contains("Replay batch: 1 sent, 0 uncertain, 0 not sent, 2 canceled.", fixture.Log);
+    }
+
+    [Fact]
+    public async Task A_batch_whose_outcomes_cannot_be_saved_reserves_no_further_chunk()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        fixture.Peeks.DeadLetters = Enumerable.Range(1, InvestigationWorkspace.ReplayChunkSize + 1).Select(sequence =>
+            Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{}"),
+                messageId: "dead-" + sequence, sequenceNumber: sequence)).ToArray();
+        await fixture.Workspace.Browse.RefreshAsync();
+        int saves = 0;
+        fixture.Store.BeforeSave = () => ++saves == 2 ? throw new IOException("disk full") : Task.CompletedTask;
+        var candidates = fixture.Workspace.PrepareReplays(fixture.Rows.Select(row => row.Delivery).ToArray());
+
+        bool persisted = await fixture.Workspace.SendReplaysAsync(candidates,
+            candidates.Select(candidate => candidate.Reservation.MessageId).ToArray(), () => false, _ => { });
+
+        Assert.False(persisted);
+        Assert.Equal(InvestigationWorkspace.ReplayChunkSize, fixture.Sender.Sends.Count);
+        Assert.Equal(2, saves);
+    }
+
+    [Fact]
+    public async Task The_same_review_twice_in_a_batch_is_sent_once()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        var reports = new List<ReplaySendReport>();
+
+        await fixture.Workspace.SendReplaysAsync([candidate, candidate],
+            [candidate.Reservation.MessageId, candidate.Reservation.MessageId], () => false, reports.Add);
+
+        Assert.Single(fixture.Sender.Sends);
+        Assert.NotNull(Assert.Single(reports, report => report.Index == 1).Failure);
+        Assert.NotNull(Assert.Single(reports, report => report.Index == 0).Outcome);
+    }
+
+    [Fact]
+    public async Task A_batch_started_while_the_workspace_closes_sends_nothing()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var hold = fixture.Gate();
+        fixture.Store.BeforeSave = () => hold.Task;
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        Task<bool> sending = fixture.Workspace.SendReplaysAsync([candidate], [candidate.Reservation.MessageId], () => false, _ => { });
+
+        Task closing = fixture.Workspace.DisposeAsync().AsTask();
+        hold.SetResult();
+        await sending.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { });
+        await closing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(fixture.Sender.Sends);
+    }
+
+    [Fact]
+    public async Task Switching_profile_while_a_replay_outcome_is_saved_keeps_the_new_profile()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var other = new InvestigationProfile("other", fixture.Workspace.SelectedProfile.Connection with { Name = "Other" });
+        await fixture.Workspace.ApplyPreferencesAsync(fixture.Workspace.Preferences with
+        {
+            Profiles = [.. fixture.Workspace.Preferences.Profiles, other], AutoConnectOnSwitch = false
+        });
+        var hold = fixture.Gate();
+        int saves = 0;
+        fixture.Store.BeforeSave = () => ++saves == 2 ? hold.Task : Task.CompletedTask;
+        Task replaying = fixture.Workspace.ReplayAsync(fixture.Rows[0].Delivery);
+        while (saves < 2) await Task.Delay(10);
+
+        Task<bool> switching = fixture.Workspace.SwitchProfileAsync(other);
+        await WaitUntil(() => fixture.Workspace.SelectedProfile.Id == "other");
+        hold.SetResult();
+        await replaying.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(await switching.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Equal("other", fixture.Workspace.SelectedProfile.Id);
+        Assert.Equal("other", fixture.Store.Saved.SelectedProfileId);
+        Assert.Single(fixture.Store.Saved.ReplayAttempts);
+    }
+
+    [Fact]
+    public async Task Closing_the_window_while_a_reservation_is_saved_sends_nothing()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var hold = fixture.Gate();
+        fixture.Store.BeforeSave = () => hold.Task;
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        Task<bool> sending = fixture.Workspace.SendReplaysAsync([candidate], [candidate.Reservation.MessageId], () => false, _ => { });
+
+        Task closing = new WindowCloseViewModel(fixture.Workspace).ShutDownAsync(1500, 1000);
+        hold.SetResult();
+        await sending.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { });
+        await closing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(fixture.Sender.Sends);
+    }
+
+    [Fact]
+    public async Task Closing_while_a_chunk_waits_for_another_save_is_not_reported_as_a_failed_replay()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var hold = fixture.Gate();
+        fixture.Store.BeforeSave = () => hold.Task;
+        Task columns = fixture.Workspace.UpdateMessageColumnsAsync(["default:event"]);
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1);
+        Task replaying = actions.ReplayAsync();
+
+        fixture.Workspace.BeginShutDown();
+        await replaying.WaitAsync(TimeSpan.FromSeconds(10));
+        hold.SetResult();
+        await columns;
+
+        Assert.Empty(fixture.Sender.Sends);
+        Assert.Contains("Replay batch: 0 sent, 0 uncertain, 0 not sent, 2 canceled.", fixture.Log);
+        Assert.DoesNotContain(fixture.Workspace.Activity, entry => entry.Warning && entry.Message.StartsWith("Replay", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_failed_outcome_save_stays_in_the_status_line_after_the_batch_summary()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        int saves = 0;
+        fixture.Store.BeforeSave = () => ++saves == 2 ? throw new IOException("disk full") : Task.CompletedTask;
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1);
+
+        await actions.ReplayAsync();
+
+        AssertWarning(fixture, "Replay batch: 2 sent, 0 uncertain, 0 not sent, 0 canceled.");
+        Assert.StartsWith("The replay outcome could not be saved.", fixture.Workspace.Status);
+    }
+
+    [Fact]
+    public async Task A_finished_replay_announces_its_history_when_history_actions_are_available_again()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        bool lastAnnouncedIdle = false;
+        fixture.Workspace.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(InvestigationWorkspace.CurrentReplayHistory)) return;
+            var attempt = fixture.Workspace.CurrentReplayHistory.Single();
+            bool absent = attempt.Observation is { IsComplete: true, IsAbsent: true };
+            lastAnnouncedIdle = !absent && !fixture.Workspace.IsMutating;
+        };
+
+        await fixture.Workspace.ReplayAsync(fixture.Rows[0].Delivery);
+
+        Assert.True(lastAnnouncedIdle, "The last history announcement came while the replay still held the history actions.");
+    }
+
+    [Fact]
+    public async Task The_batch_status_counts_only_replays_that_were_sent()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        var statuses = new List<string>();
+        fixture.Sender.OnSend = _ =>
+        {
+            statuses.Add(fixture.Workspace.Status);
+            return fixture.Sender.Sends.Count == 1 ? throw new TimeoutException() : Task.CompletedTask;
+        };
+        fixture.Check(0, 1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.Equal("Replay 0 of 3 sent; stop to keep the rest unsent.", statuses[1]);
+    }
+
+    [Fact]
+    public async Task A_prepared_replay_sent_after_the_workspace_closed_reports_that_it_was_not_sent()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync();
+        var candidate = fixture.Workspace.PrepareReplay(fixture.Rows[0].Delivery);
+        await fixture.DisposeAsync();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            fixture.Workspace.SendReplayAsync(candidate, candidate.Reservation.MessageId));
+        Assert.Empty(fixture.Sender.Sends);
+    }
+
+    [Fact]
+    public async Task Replaying_announces_the_replay_history_and_not_every_preference()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var announced = new List<string?>();
+        fixture.Workspace.PropertyChanged += (_, e) => announced.Add(e.PropertyName);
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Check(0, 1);
+
+        await actions.ReplayAsync();
+
+        Assert.Contains(nameof(InvestigationWorkspace.CurrentReplayHistory), announced);
+        Assert.DoesNotContain(nameof(InvestigationWorkspace.Preferences), announced);
     }
 
     [Fact]

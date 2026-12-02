@@ -52,17 +52,18 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
                 if (SelectedProfile.Id != selectedProfileId
                     || ReplayNamespace.Fingerprint(SelectedProfile.Connection) != broker
                     || !CanRemoveReplayHistoryCore(requested, selectedProfileId, broker)) return false;
-                var current = preferences.ReplayAttempts.Single(attempt => attempt.AttemptId == requested.AttemptId);
-                var updated = preferences with { ReplayAttempts = preferences.ReplayAttempts
-                    .Select(attempt => attempt.AttemptId == current.AttemptId
-                        ? attempt with { HiddenFromHistory = true } : attempt).ToArray() };
-                try { await store.SaveAsync(updated, cancellationToken); }
+                Guid hiddenId =preferences.ReplayAttempts.Single(attempt => attempt.AttemptId == requested.AttemptId).AttemptId;
+                try
+                {
+                    await SaveChangeAsync(current => current with { ReplayAttempts = current.ReplayAttempts
+                        .Select(attempt => attempt.AttemptId == hiddenId ? attempt with { HiddenFromHistory = true } : attempt).ToArray() },
+                        cancellationToken);
+                }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception) { return false; }
-                preferences = updated;
                 return true;
             }
-            finally { saveGate.Release(); OnPropertyChanged(nameof(Preferences)); }
+            finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
         }
         finally { mutationGate.Release(); StartReplayCleanup(); }
     }
@@ -82,29 +83,32 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
             && current.Observation is { IsComplete: true, IsAbsent: true };
     }
 
-    private async Task<bool> SaveReplayOutcomeAsync(ReplayAttempt attempt)
+    internal const string OutcomeNotSaved = "The replay outcome could not be saved. History remains uncertain; check the broker before retrying.";
+
+    // Records the outcomes of one chunk of replays with one save.
+    private async Task<bool> SaveReplayOutcomesAsync(IReadOnlyList<ReplayAttempt> outcomes)
     {
+        var byId = outcomes.ToDictionary(attempt => attempt.AttemptId);
         await saveGate.WaitAsync();
         try
         {
-            var updated = preferences with { ReplayAttempts = preferences.ReplayAttempts
-                .Select(existing => existing.AttemptId == attempt.AttemptId
-                    ? attempt with { HiddenFromHistory = existing.HiddenFromHistory } : existing).ToArray() };
             try
             {
                 // Outcome recording must survive cancellation of the broker operation.
-                await store.SaveAsync(updated, CancellationToken.None);
-                preferences = updated;
+                await SaveChangeAsync(current => current with { ReplayAttempts = current.ReplayAttempts
+                    .Select(existing => byId.TryGetValue(existing.AttemptId, out var attempt)
+                        ? attempt with { HiddenFromHistory = existing.HiddenFromHistory } : existing).ToArray() },
+                    CancellationToken.None);
                 return true;
             }
             catch (Exception)
             {
                 // Keep the durable conservative state in memory too; a later unrelated save must not hide uncertainty.
-                Log("The replay outcome could not be saved. History remains uncertain; check the broker before retrying.", true);
+                Log(OutcomeNotSaved, true);
                 return false;
             }
         }
-        finally { saveGate.Release(); OnPropertyChanged(nameof(Preferences)); }
+        finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
     }
 
     private ReplayAttempt[] OriginalDeletionOutcomes(string profileId, string broker,

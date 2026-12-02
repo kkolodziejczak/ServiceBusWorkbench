@@ -56,6 +56,9 @@ the existing pale-orange/dark-orange DLQ palette.
 | [Updates 56 v1](message-library/design/proposed/updates-56-v1-fresh-view-explicit-waits.png) | Fresh view, explicit waits (gpt-6-astra): Updates menu, keep this view fresh, Wait for a message form. |
 | [Updates 57 v1](message-library/design/proposed/updates-57-v1-live-arrivals-feed.png) | Live mode + Arrivals feed (claude-opus-5-5): namespace-wide arrivals list with "Landed in" and notify on match. |
 | [Updates 58 v1](message-library/design/proposed/updates-58-v1-combined-live-and-waits.png) | Combined: Live pill with a panel listing everything kept up to date, per-view freshness line, Alert per place, search that keeps searching. Awaiting choice among 54–58. |
+| [Replay 73 v1](message-library/design/proposed/replay-73-v1-stop-batch.png) | While a batch replays, the disabled "Replaying…" button becomes an enabled "Stop replay (12 of 250)" with a stop square; Stop finishes the message being sent and sends no more, and the status line shows progress. Approved 2026-12-02; the board resamples the app, so only the button and the status line are the reference. |
+| [Replay 74 v1](message-library/design/proposed/replay-74-v1-stop-without-message.png) | While a batch sends, Stop replay stays in the inspector toolbar even when no message is selected; the toolbar hides again when the batch ends. Approved 2026-12-02; only the toolbar is the reference. |
+| [Tooltips 75 v1](message-library/design/proposed/tooltips-75-v1-no-empty-bubbles.png) | Column headers show no tooltip in any table; empty cells and the space between values show no bubble; cells with a value keep theirs, and a row keeps one only when it explains something. Approved 2026-12-02; the copy button of an empty correlation stays. |
 
 Existing filenames remain stable for retained references. Superseded draft boards, rejected
 alternatives and completed execution ledgers are not part of the current specification.

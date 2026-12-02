@@ -51,7 +51,13 @@ public sealed partial class InvestigationWorkspace
         .Where(item => item.OriginalFingerprint == attempt.OriginalFingerprint
             && item.OriginalSource == attempt.OriginalSource && item.OriginalSequenceNumber == attempt.OriginalSequenceNumber).ToArray();
 
-    public Task DeleteReplayOriginalAsync(PreparedReplayCleanup prepared, CancellationToken cancellationToken = default) =>
+    public async Task DeleteReplayOriginalAsync(PreparedReplayCleanup prepared, CancellationToken cancellationToken = default)
+    {
+        if (await DeleteReplayOriginalCoreAsync(prepared, cancellationToken))
+            await RefreshAfterDeleteAsync(prepared.Original.Identity.ConnectionGeneration);
+    }
+
+    private Task<bool> DeleteReplayOriginalCoreAsync(PreparedReplayCleanup prepared, CancellationToken cancellationToken) =>
         WithReplayHistoryGateAsync(async token =>
         {
             if (prepared.Original.Identity.ConnectionGeneration != generation)

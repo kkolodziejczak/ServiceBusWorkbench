@@ -13,6 +13,7 @@ public sealed partial class InvestigationWorkspace
     private void StartReplayCleanup()
     {
         if (session is null || Volatile.Read(ref disposeStarted) != 0 || cleanupTask is { IsCompleted: false }
+            || Volatile.Read(ref replayBatches) > 0
             || !preferences.ReplayFamilies.TryGetValue(SelectedProfile.Id, out var families) || !families.Any(family => family.CleanupNamespace is not null)) return;
         string broker;
         try { broker = ReplayNamespace.Fingerprint(SelectedProfile.Connection); }

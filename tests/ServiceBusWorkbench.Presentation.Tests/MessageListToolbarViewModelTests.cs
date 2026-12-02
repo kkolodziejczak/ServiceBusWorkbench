@@ -30,6 +30,23 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Checking_all_messages_announces_one_change_for_the_whole_list()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        int changes = 0;
+        fixture.Workspace.Surface.PropertyChanged += (_, _) => changes++;
+
+        toolbar.ToggleAll();
+        Assert.Equal((1, 3), (changes, fixture.Workspace.Surface.SelectedCount));
+
+        await fixture.Workspace.Search.StartAsync("checkout*", defaultMessageId: true);
+        changes = 0;
+        toolbar.ToggleAll();
+        Assert.Equal((1, 3), (changes, fixture.Workspace.Surface.SelectedCount));
+    }
+
+    [Fact]
     public async Task The_bucket_tabs_browse_the_selected_entity_but_not_while_searching()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
@@ -58,6 +75,24 @@ public sealed class MessageListToolbarViewModelTests
         await toolbar.RefreshAsync();
         Assert.True(fixture.Workspace.Search.Revision > revision);
 
+    }
+
+    [Fact]
+    public async Task Continuing_a_search_adds_the_new_matches_without_rebuilding_the_list()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        await fixture.Workspace.ApplyPreferencesAsync(fixture.Workspace.Preferences with { SearchDeliveryBudget = 1 });
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        await fixture.Workspace.Search.StartAsync("checkout*", defaultMessageId: true);
+        var first = fixture.Workspace.Search.Messages.ToArray();
+        var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        fixture.Workspace.Search.Messages.CollectionChanged += (_, e) => changes.Add(e.Action);
+
+        while (!fixture.Workspace.Search.IsComplete) await toolbar.LoadMoreAsync();
+
+        Assert.Equal(3, fixture.Workspace.Search.Messages.Count);
+        Assert.Equal(first, fixture.Workspace.Search.Messages.Take(first.Length));
+        Assert.All(changes, action => Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Add, action));
     }
 
     [Fact]

@@ -76,16 +76,14 @@ public sealed partial class InvestigationWorkspace
         await saveGate.WaitAsync(token);
         try
         {
-            var updated = preferences with { ReplayAttempts = preferences.ReplayAttempts.Select(update).ToArray() };
-            try { await store.SaveAsync(updated, token); }
+            WorkspacePreferences Change(WorkspacePreferences current) => current with { ReplayAttempts = current.ReplayAttempts.Select(update).ToArray() };
+            try { await SaveChangeAsync(Change, token); }
             catch when (preserveSessionFactOnFailure)
             {
-                preferences = updated;
+                preferences = Change(preferences);
                 Log("The original-message outcome could not be saved. Verify the original after reopening history.", true);
-                return;
             }
-            preferences = updated;
         }
-        finally { saveGate.Release(); OnPropertyChanged(nameof(Preferences)); }
+        finally { saveGate.Release(); OnPropertyChanged(nameof(CurrentReplayHistory)); }
     }
 }

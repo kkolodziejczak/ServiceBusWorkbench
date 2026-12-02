@@ -125,6 +125,8 @@ public sealed class DeliverySearch
 
                 bool madeProgress = false;
                 int roundStartIndex = operation.NextSourceIndex;
+                // Each round reads ahead only among its own remaining sources, and cancels what it did not reach.
+                await using var readAhead = new ReadAhead(this, operation, startedAt, budget);
                 for (int offset = 0; offset < operation.Sources.Count && scanned < maxDeliveries; offset++)
                 {
                     operation.CancellationToken.ThrowIfCancellationRequested();
@@ -144,11 +146,8 @@ public sealed class DeliverySearch
                     {
                         try
                         {
-                            await FillBufferAsync(
-                                source,
-                                operation.CancellationToken,
-                                startedAt,
-                                budget).ConfigureAwait(false);
+                            readAhead.Start(sourceIndex, Math.Min(operation.Sources.Count - offset, maxDeliveries - scanned));
+                            await readAhead.FillAsync(source).ConfigureAwait(false);
                         }
                         catch (OperationCanceledException)
                         {
@@ -247,7 +246,65 @@ public sealed class DeliverySearch
         }
     }
 
-    private async Task FillBufferAsync(
+    private const int ParallelPeeks = 4;
+
+    /// <summary>
+    /// Peeks the empty sources a round is about to visit ahead of it, up to four at a time. A page only changes its source
+    /// when the round visits that source, in order, so a fast source's deliveries are used as soon as the round reaches
+    /// it, a stalled one delays only what comes after it, and a page the round never reached is dropped unread.
+    /// </summary>
+    private sealed class ReadAhead(DeliverySearch search, ScanOperation operation, long startedAt, TimeSpan budget) : IAsyncDisposable
+    {
+        private readonly Dictionary<SourceState, Task<IReadOnlyList<ExplorerMessage>>> pages = [];
+        private readonly CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(operation.CancellationToken);
+
+        /// <summary>
+        /// Starts peeks for the empty ones of the next <paramref name="count"/> sources from <paramref name="fromIndex"/>,
+        /// in round order, while fewer than four pages are pending.
+        /// </summary>
+        public void Start(int fromIndex, int count)
+        {
+            List<SourceState> sources = operation.Sources;
+            for (int offset = 0; offset < Math.Min(count, sources.Count) && pages.Count < ParallelPeeks; offset++)
+            {
+                SourceState source = sources[(fromIndex + offset) % sources.Count];
+                if (source.Buffer.Count == 0 && !source.Exhausted && !source.FailedThisScan && !pages.ContainsKey(source))
+                {
+                    pages[source] = search.PeekPageAsync(source, stop.Token, startedAt, budget);
+                }
+            }
+        }
+
+        /// <summary>Waits for the source's page, peeked ahead or now, and puts it in the source; it fails the way a direct peek would.</summary>
+        public async Task FillAsync(SourceState source)
+        {
+            Task<IReadOnlyList<ExplorerMessage>> page = pages.Remove(source, out var ahead)
+                ? ahead
+                : search.PeekPageAsync(source, stop.Token, startedAt, budget);
+            ApplyPage(source, await page.ConfigureAwait(false));
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            stop.Cancel();
+            foreach (Task page in pages.Values)
+            {
+                try
+                {
+                    await page.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // A page the round never reached is dropped; its source is simply read again next time.
+                }
+            }
+
+            stop.Dispose();
+        }
+    }
+
+    // Reads the source's next page without changing the source, so it can run ahead of the round.
+    private async Task<IReadOnlyList<ExplorerMessage>> PeekPageAsync(
         SourceState source,
         CancellationToken cancellationToken,
         long startedAt,
@@ -272,45 +329,49 @@ public sealed class DeliverySearch
             Task completed = await Task.WhenAny(request, timeout).ConfigureAwait(false);
             if (completed == timeout)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                requestCancellation.Cancel();
                 _ = request.ContinueWith(
                     static task => _ = task.Exception,
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
+                cancellationToken.ThrowIfCancellationRequested();
+                requestCancellation.Cancel();
                 throw new TimeBudgetExceededException();
             }
 
-            IReadOnlyList<ExplorerMessage> messages = await request.ConfigureAwait(false);
-
-            if (messages.Count == 0)
-            {
-                source.Exhausted = true;
-                return;
-            }
-
-            foreach (ExplorerMessage message in messages)
-            {
-                source.Buffer.Enqueue(new MessageDelivery(
-                    new DeliveryIdentity(source.Generation, source.Address, source.Bucket, message.SequenceNumber),
-                    message));
-            }
-
-            long maximumSequence = messages.Max(message => message.SequenceNumber);
-            source.NextSequenceNumber = maximumSequence == long.MaxValue
-                ? null
-                : maximumSequence + 1;
-            if (maximumSequence == long.MaxValue)
-            {
-                source.ExhaustedAfterBuffer = true;
-            }
+            return await request.ConfigureAwait(false);
         }
         finally
         {
             // Cancel the delay as soon as the broker task has completed so a
             // completed search does not retain a timer for the rest of its budget.
             requestCancellation.Cancel();
+        }
+    }
+
+    // Puts a peeked page in its source when the round visits it: an empty page means the source is exhausted.
+    private static void ApplyPage(SourceState source, IReadOnlyList<ExplorerMessage> messages)
+    {
+        if (messages.Count == 0)
+        {
+            source.Exhausted = true;
+            return;
+        }
+
+        foreach (ExplorerMessage message in messages)
+        {
+            source.Buffer.Enqueue(new MessageDelivery(
+                new DeliveryIdentity(source.Generation, source.Address, source.Bucket, message.SequenceNumber),
+                message));
+        }
+
+        long maximumSequence = messages.Max(message => message.SequenceNumber);
+        source.NextSequenceNumber = maximumSequence == long.MaxValue
+            ? null
+            : maximumSequence + 1;
+        if (maximumSequence == long.MaxValue)
+        {
+            source.ExhaustedAfterBuffer = true;
         }
     }
 

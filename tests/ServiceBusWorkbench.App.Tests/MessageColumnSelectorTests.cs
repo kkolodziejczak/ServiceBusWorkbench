@@ -100,6 +100,98 @@ public sealed class MessageColumnSelectorTests
             DateTimeOffset.UnixEpoch.AddSeconds(1)) < 0);
     }
 
+    [Fact]
+    public void Hovering_the_select_all_header_leaves_its_checkbox_in_the_header() => WithMessageList(window =>
+    {
+            var selectAll = (CheckBox)window.FindName("SelectAllBox")!;
+            DataGridColumnHeader header = FindAncestor<DataGridColumnHeader>(selectAll)
+                ?? throw new Xunit.Sdk.XunitException("The select-all checkbox is not in a column header.");
+            Assert.True(selectAll.IsVisible, "The select-all checkbox is not shown before hovering.");
+
+            // What WPF's tooltip service does when the pointer rests on the header: show its tooltip, then close it.
+            if (header.ToolTip is { } content)
+            {
+                var tip = content as ToolTip ?? new ToolTip { Content = content };
+                tip.PlacementTarget = header;
+                tip.IsOpen = true;
+                Drain(window.Dispatcher);
+                tip.IsOpen = false;
+                Drain(window.Dispatcher);
+            }
+            window.UpdateLayout();
+
+            Assert.Same(header, FindAncestor<DataGridColumnHeader>(selectAll));
+            Assert.True(selectAll.IsVisible, "The select-all checkbox is no longer shown in the grid header.");
+    });
+
+    [Fact]
+    public void Column_headers_show_no_tooltip_and_cells_show_one_only_for_a_value() => WithMessageList(window =>
+    {
+        var headers = Descendants<DataGridColumnHeader>((DataGrid)window.FindName("MessageGrid")!).ToArray();
+        Assert.NotEmpty(headers);
+        Assert.All(headers, header => Assert.Null(header.ToolTip));
+
+        object? TipFor(string text) =>
+            new TextBlock { Style = (Style)window.FindResource("CompactDataGridText"), Text = text }.ToolTip;
+        Assert.Null(TipFor(""));
+        Assert.Null(TipFor("—"));
+        Assert.Equal("tenant-A", TipFor("tenant-A"));
+    });
+
+    [Fact]
+    public void A_row_and_its_empty_values_show_no_empty_tooltip_but_a_retained_row_explains_itself() => WithMessageList(window =>
+    {
+        var grid = (DataGrid)window.FindName("MessageGrid")!;
+        var message = ((MessageRow)grid.Items[0]).Delivery;
+        var empty = new MessageRow(new MessageDelivery(message.Identity,
+            message.Message with { CorrelationId = "", MessageId = "" }), TimestampDisplay.Utc);
+        ((System.Collections.ObjectModel.ObservableCollection<MessageRow>)grid.ItemsSource).Add(empty);
+        Drain(window.Dispatcher);
+        window.UpdateLayout();
+        var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromItem(empty)!;
+
+        Assert.Null(row.ToolTip);
+        Assert.DoesNotContain(Descendants<FrameworkElement>(row).Where(element => element.IsVisible),
+            element => element.ToolTip is string { Length: 0 });
+
+        empty.MarkRetainedAsUnobserved();
+        Drain(window.Dispatcher);
+        Assert.StartsWith("Retained from the previous refresh", Assert.IsType<string>(row.ToolTip));
+    });
+
+    private static void WithMessageList(Action<InvestigationWindow> assertion) => RunSta(() =>
+    {
+        var profile = new InvestigationProfile("list-proof", new ConnectionProfile("List proof", "runtime", "admin"));
+        var store = new TablePreferencesStore(new WorkspacePreferences { Profiles = [profile], SelectedProfileId = profile.Id });
+        var workspace = new InvestigationWorkspace(store,
+            new BrokerConnectionWorkflow(() => null!, _ => null!, _ => null!), timeProvider: BaselineClock.Instance);
+        var window = new InvestigationWindow(workspace)
+        {
+            Width = 1500, Height = 1000, ShowInTaskbar = false, ShowActivated = false,
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize
+        };
+        try
+        {
+            workspace.InitializeAsync().GetAwaiter().GetResult();
+            window.Show();
+            Drain(window.Dispatcher);
+            MessageRow row = CreateRow("list-row", 1, new Dictionary<string, object?>());
+            workspace.Browse.Messages.Add(row);
+            workspace.Browse.FocusedMessage = row;
+            Drain(window.Dispatcher);
+            window.UpdateLayout();
+            assertion(window);
+        }
+        finally { window.Close(); }
+    });
+
+    private static T? FindAncestor<T>(DependencyObject element) where T : DependencyObject
+    {
+        for (DependencyObject? parent = VisualTreeHelper.GetParent(element); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+            if (parent is T match) return match;
+        return null;
+    }
+
     [Theory]
     [InlineData(1500, 1000)]
     [InlineData(1100, 800)]

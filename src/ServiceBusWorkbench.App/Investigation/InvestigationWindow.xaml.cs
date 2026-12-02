@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -118,6 +120,12 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
             LastOperation.Text = connectionBar.LastOperation;
             return;
         }
+        // Replay history changes after every replayed chunk; rows relabel themselves, only the replay actions follow.
+        if (e.PropertyName == nameof(InvestigationWorkspace.CurrentReplayHistory))
+        {
+            UpdateReplaySurface();
+            return;
+        }
         UpdateWorkspace();
     }
 
@@ -168,10 +176,11 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
     private void SurfaceChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (!ready) return;
+        bool listChanged = TakeMessageListChanged();
         if (!workspace.Surface.IsBusy && namespaceTreeReconciliation) ScheduleNamespaceSelectionRestore();
         UpdateWatchSurface();
         SynchronizeBucketTabs();
-        UpdateMessageColumns();
+        if (listChanged) UpdateMessageColumns();
         if (MessageGrid.SelectedItem != workspace.Surface.FocusedMessage)
             MessageGrid.SelectedItem = workspace.Surface.FocusedMessage;
         EmptyResults.Visibility = workspace.Surface.Messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -188,9 +197,36 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         ScheduleNamespaceSelectionRestore();
         if (MessageLibraryPrototype.Visibility == Visibility.Visible)
             FilterWorkbenchNamespaces(SearchBox.Text);
-        UpdateSearchSurface();
+        UpdateSearchSurface(listChanged);
         UpdateInspector();
     }
+
+    private ObservableCollection<MessageRow>? watchedMessages;
+    private bool messageListChanged = true;
+    private (bool Busy, bool ShowsSource, int RowsRevision) seenSurface;
+
+    // Column discovery and search suggestions read every row, so the surface handler runs them only when the list
+    // changed, the surface switched lists or layout, a read finished, or a refresh updated rows in place, not when a
+    // row is checked or the status changes.
+    private bool TakeMessageListChanged()
+    {
+        var current = workspace.Surface.Messages;
+        if (!ReferenceEquals(current, watchedMessages))
+        {
+            if (watchedMessages is not null) watchedMessages.CollectionChanged -= MessageListChanged;
+            watchedMessages = current;
+            current.CollectionChanged += MessageListChanged;
+            messageListChanged = true;
+        }
+        var surface = (workspace.Surface.IsBusy, workspace.Surface.ShowsSource, workspace.Browse.RowsRevision);
+        bool changed = messageListChanged || (seenSurface.Busy && !surface.IsBusy)
+            || seenSurface.ShowsSource != surface.ShowsSource || seenSurface.RowsRevision != surface.RowsRevision;
+        seenSurface = surface;
+        messageListChanged = false;
+        return changed;
+    }
+
+    private void MessageListChanged(object? sender, NotifyCollectionChangedEventArgs e) => messageListChanged = true;
 
     private void InspectorChanged(object? sender, PropertyChangedEventArgs e) => UpdateInspector();
 

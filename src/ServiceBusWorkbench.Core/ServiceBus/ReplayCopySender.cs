@@ -9,10 +9,14 @@ public interface IReplayCopySender : IAsyncDisposable
     Task SendAsync(EntityAddress destination, ServiceBusMessage message, CancellationToken cancellationToken);
 }
 
-/// <summary>A dedicated client prevents automatic SDK retries from duplicating an uncertain replay.</summary>
+/// <summary>
+/// A dedicated client prevents automatic SDK retries from duplicating an uncertain replay. One instance serves a whole
+/// replay run: its connection and one sender per destination are opened once and closed when it is disposed.
+/// </summary>
 public sealed class ReplayCopySender : IReplayCopySender
 {
     private readonly ServiceBusClient client;
+    private readonly Dictionary<string, ServiceBusSender> senders = new(StringComparer.Ordinal);
 
     public ReplayCopySender(ConnectionProfile profile)
     {
@@ -22,19 +26,24 @@ public sealed class ReplayCopySender : IReplayCopySender
             : new ServiceBusClient(profile.RuntimeConnectionString, options);
     }
 
-    public async Task SendAsync(EntityAddress destination, ServiceBusMessage message, CancellationToken cancellationToken)
+    public Task SendAsync(EntityAddress destination, ServiceBusMessage message, CancellationToken cancellationToken)
     {
         if (destination.Kind is not (EntityKind.Queue or EntityKind.Topic) || string.IsNullOrWhiteSpace(destination.Name))
             throw new ArgumentException("Replay destination must be a queue or topic.", nameof(destination));
-        var sender = client.CreateSender(destination.Name);
-        try { await sender.SendMessageAsync(message, cancellationToken); }
-        finally
+        if (!senders.TryGetValue(destination.Name, out var sender))
+            senders.Add(destination.Name, sender = client.CreateSender(destination.Name));
+        return sender.SendMessageAsync(message, cancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Closing must not turn a confirmed send into an apparent failure, so cleanup errors are ignored.
+        foreach (var sender in senders.Values)
         {
-            // Sender cleanup must not turn a confirmed send into an apparent send failure.
             try { await sender.DisposeAsync(); }
             catch (Exception) { }
         }
+        senders.Clear();
+        await client.DisposeAsync();
     }
-
-    public ValueTask DisposeAsync() => client.DisposeAsync();
 }

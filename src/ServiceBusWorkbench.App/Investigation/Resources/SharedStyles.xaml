@@ -74,7 +74,6 @@
   <Setter Property="Foreground" Value="{DynamicResource EditorForegroundBrush}"/><Setter Property="VerticalAlignment" Value="Center"/>
  </Style>
  <Style x:Key="CompactDataGridColumnHeader" TargetType="DataGridColumnHeader">
-  <Setter Property="ToolTip" Value="{Binding Content, RelativeSource={RelativeSource Self}}"/>
   <Setter Property="Background" Value="{DynamicResource ColumnHeaderBrush}"/><Setter Property="Foreground" Value="{DynamicResource ActionTextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="8,7"/>
  </Style>
  <Style x:Key="CompactDataGridRow" TargetType="DataGridRow">
@@ -99,6 +98,8 @@
  </Style>
  <Style x:Key="CompactDataGridText" TargetType="TextBlock">
   <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Left"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="MaxWidth" Value="200"/><Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+  <!-- An empty value or the missing-value dash has nothing to explain, so it shows no empty tooltip. -->
+  <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="ToolTip" Value="{x:Null}"/></Trigger><Trigger Property="Text" Value="&#x2014;"><Setter Property="ToolTip" Value="{x:Null}"/></Trigger></Style.Triggers>
  </Style>
  <Style x:Key="CompactDataGridEditingText" TargetType="TextBox">
   <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Left"/>

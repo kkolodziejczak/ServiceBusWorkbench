@@ -133,8 +133,7 @@ public partial class InvestigationWindow
 
         inspectorRenderedIdentity = identity;
         inspectorRenderedMode = inspectorPanel.Mode;
-        InspectorHeading.Visibility = hasMessage ? Visibility.Visible : Visibility.Collapsed;
-        InspectorTabs.Visibility = hasMessage ? Visibility.Visible : Visibility.Collapsed;
+        UpdateInspectorToolbar(hasMessage);
         EmptyInspector.Visibility = hasMessage ? Visibility.Collapsed : Visibility.Visible;
         CopyButton.Visibility = hasMessage ? Visibility.Visible : Visibility.Collapsed;
         DlqReason.Visibility = state.IsDeadLetter ? Visibility.Visible : Visibility.Collapsed;

@@ -185,12 +185,16 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
         /// <summary>How many peeks were made, by entity name.</summary>
         public Dictionary<string, int> Count { get; } = [];
 
+        /// <summary>The dead-letter messages of "orders" that a peek sees; <see cref="BrokerMessages"/> by default.</summary>
+        public IReadOnlyList<ServiceBusReceivedMessage> DeadLetters { get; set; } = BrokerMessages;
+
         public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
             long? fromSequenceNumber, CancellationToken cancellationToken)
         {
             lock (Count) Count[address.Name] = Count.GetValueOrDefault(address.Name) + 1;
+            var seen = DeadLetters; // A held peek returns what the broker had when it was made.
             await BeforePeek().WaitAsync(cancellationToken);
-            return BrokerMessages.Where(message => address.Kind == EntityKind.Queue && bucket == MessageBucket.DeadLetter)
+            return seen.Where(message => address.Kind == EntityKind.Queue && bucket == MessageBucket.DeadLetter)
                 .Where(message => fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber)
                 .Take(take).Select(MessageProjection.Create).ToArray();
         }

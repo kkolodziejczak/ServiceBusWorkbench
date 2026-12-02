@@ -156,9 +156,9 @@ public sealed class ReplayHistoryCleanupTests
         var store = new Store(hidden);
         await using var workspace = await OpenAsync(store, new Messages(), new Receiver());
         var staleOutcome = hidden with { HiddenFromHistory = false, SendStatus = ReplaySendStatus.Uncertain, SentAtUtc = null };
-        var saveOutcome = typeof(InvestigationWorkspace).GetMethod("SaveReplayOutcomeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var saveOutcomes = typeof(InvestigationWorkspace).GetMethod("SaveReplayOutcomesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        Assert.True(await (Task<bool>)saveOutcome.Invoke(workspace, [staleOutcome])!);
+        Assert.True(await (Task<bool>)saveOutcomes.Invoke(workspace, [new[] { staleOutcome }])!);
 
         Assert.True(store.Saved.ReplayAttempts.Single().HiddenFromHistory);
         Assert.DoesNotContain(workspace.CurrentReplayHistory, item => item.AttemptId == hidden.AttemptId);
@@ -273,6 +273,52 @@ public sealed class ReplayHistoryCleanupTests
         Assert.Equal(expectedStatus, Assert.Single(store.Saved.ReplayAttempts).OriginalStatus);
         Assert.Equal([7L], receiver.CompletedSequences);
         Assert.Equal(1, receiver.ReceiveCalls);
+    }
+
+    [Fact]
+    public async Task DeleteOriginal_ReadsTheBrowsedListAgainSoItShowsWhatTheBrokerHasNow()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Attempt(delivery, Family(delivery), 1, "replay-one") with { Observation = CompleteAbsence() };
+        var store = new Store(attempt);
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.DeadLetter, delivery.Message);
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+        await workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(node => node.Address == Source), deadLetter: true);
+        var arrivedLater = Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(
+            body: BinaryData.FromString("{}"), messageId: "arrived-later", sequenceNumber: delivery.Message.SequenceNumber + 1);
+        messages.Add(Source, MessageBucket.DeadLetter, delivery.Message, MessageProjection.Create(arrivedLater));
+        var prepared = await workspace.PrepareReplayCleanupAsync(attempt);
+        Assert.NotNull(prepared);
+
+        await workspace.DeleteReplayOriginalAsync(prepared!);
+
+        Assert.Equal(["arrived-later"], workspace.Browse.Messages.Select(row => row.Delivery.Message.MessageId));
+    }
+
+    [Fact]
+    public async Task DeleteOriginal_AcknowledgedAfterReconnecting_LeavesTheNewConnectionsListAlone()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Attempt(delivery, Family(delivery), 1, "replay-one") with { Observation = CompleteAbsence() };
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.DeadLetter, delivery.Message);
+        var settling = new TaskCompletionSource();
+        var acknowledge = new TaskCompletionSource();
+        var receiver = new Receiver { OnComplete = () => { settling.TrySetResult(); return acknowledge.Task; } };
+        await using var workspace = await OpenAsync(new Store(attempt), messages, receiver);
+        var prepared = await workspace.PrepareReplayCleanupAsync(attempt);
+        Task deleting = workspace.DeleteReplayOriginalAsync(prepared!);
+        await settling.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await workspace.DisconnectAsync();
+        await workspace.ConnectAsync();
+        await workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(node => node.Address == Source), deadLetter: true);
+        int revision = workspace.Browse.RowsRevision;
+        acknowledge.SetResult();
+        await deleting.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(revision, workspace.Browse.RowsRevision);
     }
 
     [Fact]
@@ -571,6 +617,7 @@ public sealed class ReplayHistoryCleanupTests
         private bool returned;
         public int ReceiveCalls { get; private set; }
         public bool FailComplete { get; init; }
+        public Func<Task>? OnComplete { get; init; }
         public List<long> CompletedSequences { get; } = [];
 
         public Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveAsync(int take, CancellationToken cancellationToken)
@@ -581,10 +628,11 @@ public sealed class ReplayHistoryCleanupTests
             return Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(returnMessage ? [OriginalReceived] : []);
         }
 
-        public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
+        public async Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         {
             CompletedSequences.Add(message.SequenceNumber);
-            return FailComplete ? Task.FromException(new IOException("Settlement response lost.")) : Task.CompletedTask;
+            if (OnComplete is not null) await OnComplete();
+            if (FailComplete) throw new IOException("Settlement response lost.");
         }
 
         public Task AbandonAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken) => Task.CompletedTask;

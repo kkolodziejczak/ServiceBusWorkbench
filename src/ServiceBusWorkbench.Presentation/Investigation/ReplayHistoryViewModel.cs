@@ -131,7 +131,7 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
     private void SourceChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(IReplayHistorySource.Preferences) or nameof(IReplayHistorySource.IsConnected)
-            or nameof(IReplayHistorySource.SelectedProfile)) onUiThread(Refresh);
+            or nameof(IReplayHistorySource.SelectedProfile) or nameof(IReplayHistorySource.CurrentReplayHistory)) onUiThread(Refresh);
     }
 
     private void Refresh()
