@@ -9,6 +9,7 @@ public sealed partial class InvestigationWorkspace
     private void ReplayRowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (e.NewItems is not null) UpdateReplayLabels(e.NewItems.Cast<MessageRow>());
+        else if (e.Action == NotifyCollectionChangedAction.Reset) UpdateReplayLabels((IEnumerable<MessageRow>)sender!);
     }
 
     private void ReplayRowPreferencesChanged(object? sender, PropertyChangedEventArgs e)

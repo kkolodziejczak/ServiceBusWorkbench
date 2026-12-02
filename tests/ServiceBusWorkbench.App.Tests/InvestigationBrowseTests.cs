@@ -234,6 +234,36 @@ public sealed class InvestigationBrowseTests
     }
 
     [Fact]
+    public async Task Thousands_of_changed_rows_are_announced_once()
+    {
+        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 3000));
+        while (workflow.Messages.Count < 3000) await workflow.LoadMoreAsync();
+        MessageRow kept = workflow.Messages[2500], left = workflow.Messages[0];
+        workflow.FocusedMessage = kept;
+        var changes = new List<NotifyCollectionChangedAction>();
+        workflow.Messages.CollectionChanged += (_, e) => changes.Add(e.Action);
+        messages.Set(Orders, Sequence(1001, 4000));
+
+        await workflow.RefreshAsync();
+
+        Assert.Equal([NotifyCollectionChangedAction.Reset], changes);
+        Assert.Equal(Enumerable.Range(1001, 3000).Select(value => (long)value), workflow.Messages.Select(row => row.Key.SequenceNumber));
+        Assert.Same(kept, workflow.FocusedMessage);
+        int announced = 0;
+        workflow.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(workflow.SelectedCount)) announced++; };
+        left.IsSelected = true;
+        kept.IsSelected = true;
+        workflow.Messages[^1].IsSelected = true;
+        Assert.Equal(2, announced);
+
+        changes.Clear();
+        workflow.ForgetDeleted(workflow.Messages.Take(2000).Select(row => row.Key).ToHashSet());
+        Assert.Equal([NotifyCollectionChangedAction.Reset], changes);
+        Assert.Equal(1000, workflow.Messages.Count);
+        Assert.Equal(3001L, workflow.FocusedMessage!.Key.SequenceNumber);
+    }
+
+    [Fact]
     public async Task A_long_refresh_gives_each_page_its_own_timeout()
     {
         var clock = new AdvancingClock();

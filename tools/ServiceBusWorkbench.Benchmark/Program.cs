@@ -71,6 +71,10 @@ public static class Program
         messages.RemoveFirst(50); messages.Append(50);
         Step("sorted: refresh, 50 gone + 50 new", () => workspace.RunReadAsync(browse.RefreshAsync));
         Step("clear sort", () => Unsort(grid));
+        messages.RemoveFirst(Math.Min(20_000, size / 3)); messages.Append(Math.Min(20_000, size / 3));
+        Step("refresh, a third gone + as many new", () => workspace.RunReadAsync(browse.RefreshAsync));
+        var many = browse.Messages.Where((_, i) => i % 6 == 1).Select(row => row.Key).ToHashSet();
+        Step($"delete bookkeeping, {many.Count} rows", () => browse.ForgetDeleted(many));
         var gone = browse.Messages.Where((_, i) => i % 60 == 0).Select(row => row.Key).ToHashSet();
         Step($"delete bookkeeping, {gone.Count} rows", () => browse.ForgetDeleted(gone));
         Step("time zone toggle", () => workspace.UpdateDisplayPreferencesAsync(timestampDisplay: TimestampDisplay.Local));

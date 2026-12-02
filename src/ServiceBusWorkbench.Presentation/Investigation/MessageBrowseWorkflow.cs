@@ -28,7 +28,8 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     public MessageBrowseWorkflow(TimeProvider? clock = null) => this.clock = clock ?? TimeProvider.System;
 
     public ObservableCollection<EntityNode> Roots { get; } = [];
-    public ObservableCollection<MessageRow> Messages { get; } = [];
+    private readonly MessageRowList messages = [];
+    public ObservableCollection<MessageRow> Messages => messages;
     public EntityNode? SelectedEntity => selectedEntity;
     public EntityDiscoverySnapshot? DiscoverySnapshot { get; private set; }
     public long DiscoveryGeneration => generation;
@@ -415,11 +416,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     public void ForgetDeleted(IReadOnlySet<DeliveryIdentity> identities)
     {
         deleted.UnionWith(identities.Where(identity => identity.ConnectionGeneration == generation));
-        foreach (var row in Messages.Where(row => deleted.Contains(row.Key)).ToArray())
-        {
-            row.PropertyChanged -= RowChanged;
-            Messages.Remove(row);
-        }
+        ReconcileMessages(Messages.Where(row => !deleted.Contains(row.Key)).ToArray());
         if (FocusedMessage is not null && deleted.Contains(FocusedMessage.Key)) FocusedMessage = Messages.FirstOrDefault();
         if (UsesObservedCounts) ObservedDeliveryCounts.ForgetDeleted(AllEntities().ToArray(), deleted);
         NotifyScope();
@@ -441,6 +438,9 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         foreach (var row in rows) AddRow(row);
     }
 
+    // Beyond this many changes one redraw of the whole list is faster than drawing each change.
+    private const int MostSingleChanges = 1_000;
+
     private void ReconcileMessages(IReadOnlyList<MessageRow> desiredRows)
     {
         var desiredIndexes = new Dictionary<MessageRow, int>(desiredRows.Count);
@@ -448,6 +448,15 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         if (!Messages.Any(desiredIndexes.ContainsKey))
         {
             ReplaceMessages(desiredRows);
+            return;
+        }
+
+        int kept = Messages.Count(desiredIndexes.ContainsKey);
+        if (Messages.Count + desiredIndexes.Count - 2 * kept > MostSingleChanges)
+        {
+            foreach (var row in Messages) row.PropertyChanged -= RowChanged;
+            foreach (var row in desiredRows) row.PropertyChanged += RowChanged;
+            messages.ReplaceAll(desiredRows);
             return;
         }
 

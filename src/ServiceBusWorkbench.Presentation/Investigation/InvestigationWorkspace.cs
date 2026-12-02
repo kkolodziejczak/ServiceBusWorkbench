@@ -353,11 +353,13 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         try
         {
             await operation();
-            preferences = preferences with
+            var read = preferences with
             {
                 SelectedEntityPath = Browse.SelectedEntity?.Path ?? "",
                 DeadLetter = Browse.IsDeadLetter
             };
+            // An equal copy would make everything cached per saved preferences be built again.
+            if (read != preferences) preferences = read;
             if (preferences != saved) await SaveCurrentAsync();
         }
         catch (OperationCanceledException) { }

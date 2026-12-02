@@ -7,7 +7,7 @@
  <Grid Margin="24" Background="{DynamicResource CanvasBrush}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel><TextBlock x:Name="ReviewHeading" Text="{Binding Heading, Mode=OneTime}" Style="{StaticResource DialogHeading}"/><TextBlock x:Name="ProfileText" Text="{Binding ProfileName, Mode=OneTime}" Style="{StaticResource DialogCaption}" Margin="0,0,0,16"/></StackPanel>
   <ItemsControl x:Name="ReplayRows" Grid.Row="1" ItemsSource="{Binding Rows, Mode=OneTime}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
-   <ItemsControl.Template><ControlTemplate TargetType="ItemsControl"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" MaxHeight="540"><ItemsPresenter/></ScrollViewer></ControlTemplate></ItemsControl.Template>
+   <ItemsControl.Template><ControlTemplate TargetType="ItemsControl"><ScrollViewer x:Name="RowsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" MaxHeight="540"><ItemsPresenter/></ScrollViewer></ControlTemplate></ItemsControl.Template>
    <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
    <ItemsControl.ItemTemplate><DataTemplate>
     <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,16" Margin="0,0,0,16">

@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ServiceBusWorkbench.App.Investigation;
@@ -107,6 +108,26 @@ public sealed class ReplayReviewWindowTests
             }
             Assert.Contains(Named<TextBox>(window, "MessageIdBox"), box => box.DataContext == window.Rows[^1]);
             Assert.Equal(300, window.ReviewedIds.Distinct().Count());
+
+            ((Button)window.FindName("CancelButton")).MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+            Assert.Same(window.Rows[^1], Assert.IsType<Button>(Keyboard.FocusedElement).DataContext);
+
+            scroll.ScrollToHome();
+            window.UpdateLayout();
+            var cancel = (Button)window.FindName("CancelButton");
+            cancel.Focus();
+            PressTab(window, cancel);
+            Assert.Same(window.Rows[0], First().DataContext);
+
+            cancel.Focus();
+            var confirm = (Button)window.FindName("ReplayConfirmButton");
+            scroll.ScrollToEnd();
+            window.UpdateLayout();
+            confirm.Focus();
+            PressTab(window, confirm);
+            Assert.Same(window.Rows[0], First().DataContext);
+
+            TextBox First() => Named<TextBox>(window, "MessageIdBox")[0];
         }
         finally
         {
@@ -114,6 +135,13 @@ public sealed class ReplayReviewWindowTests
             Dispatcher.CurrentDispatcher.InvokeShutdown();
         }
     });
+
+    private static void PressTab(Window window, UIElement focused)
+    {
+        focused.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Tab)
+        { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        window.UpdateLayout();
+    }
 
     private static T[] Named<T>(DependencyObject root, string name) where T : FrameworkElement =>
         Descendants(root).OfType<T>().Where(element => element.Name == name).ToArray();
