@@ -342,6 +342,7 @@ public sealed class MessageActionsViewModelTests
         Assert.Equal(2, fixture.Sender.Sends.Count);
         Assert.Equal(new ReplayActionState(true, "Stop replay (0 of 3)", true, null, false, IsStop: true), during[0]);
         Assert.Equal(new ReplayActionState(true, "Stop replay (1 of 3)", true, null, false, IsStop: true), during[1]);
+        Assert.Equal("Replay 0 of 3 sent; stop to keep the rest unsent.", statuses[0]);
         Assert.Equal("Replay 1 of 3 sent; stop to keep the rest unsent.", statuses[1]);
         Assert.Contains("Replay batch: 2 sent, 0 uncertain, 0 not sent, 1 canceled.", fixture.Log);
         Assert.Equal(new ReplayActionState(true, "Replay (3)", true, null, false), actions.Replay);

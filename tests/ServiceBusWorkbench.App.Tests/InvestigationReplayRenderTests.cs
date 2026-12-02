@@ -127,6 +127,7 @@ public sealed class InvestigationReplayRenderTests
 
     [Theory]
     [InlineData(1400, 800)]
+    [InlineData(1200, 640)]
     [InlineData(980, 640)]
     [Trait("TestCategory", "UiRender")]
     public void A_running_batch_shows_an_outline_stop_button_even_without_a_message(int width, int height) => OnSta(() =>
@@ -164,9 +165,11 @@ public sealed class InvestigationReplayRenderTests
             Save("with-message");
             double top = replay.TransformToAncestor(window).Transform(new Point()).Y;
 
+            Complete(dispatcher, workspace.UpdateDisplayPreferencesAsync(logExpanded: true));
             workspace.Browse.FocusedMessage = null;
             workspace.Inspector.Select(null);
-            Wait(dispatcher, () => ((FrameworkElement)window.FindName("EmptyInspector")).IsVisible);
+            var empty = (FrameworkElement)window.FindName("EmptyInspector");
+            Wait(dispatcher, () => empty.IsVisible);
             window.UpdateLayout();
             Assert.True(replay.IsVisible, "Stop must stay visible while the batch sends.");
             Assert.True(replay.IsEnabled);
@@ -177,6 +180,10 @@ public sealed class InvestigationReplayRenderTests
                 $"Stop replay is clipped: {bounds}");
             Save("without-message");
             Assert.InRange(bounds.Top, 60, top + 1);
+            Assert.True(replay.IsAncestorOf(Assert.IsAssignableFrom<DependencyObject>(
+                window.InputHitTest(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2)))), "Something covers Stop replay.");
+            double emptyTop = empty.TransformToAncestor(window).Transform(new Point()).Y;
+            Assert.True(emptyTop >= bounds.Bottom, $"The empty message at {emptyTop} overlaps Stop replay, which ends at {bounds.Bottom}.");
 
             Invoke(replay);
             gate.SetResult();

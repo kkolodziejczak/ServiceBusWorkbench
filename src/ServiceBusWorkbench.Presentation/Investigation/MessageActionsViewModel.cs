@@ -120,7 +120,7 @@ public sealed class MessageActionsViewModel : ObservableObject
         {
             SetDeleteCancellation(null);
         }
-        if (deletedAny && !host.IsClosing) await workspace.RefreshAfterDeleteAsync();
+        if (deletedAny && !host.IsClosing) await workspace.RefreshAfterDeleteAsync(generation);
     }
 
     /// <summary>
@@ -198,8 +198,11 @@ public sealed class MessageActionsViewModel : ObservableObject
     {
         batchStop = new CancellationTokenSource();
         (batchDone, batchSent, batchTotal) = (0, 0, total);
+        workspace.Log($"Replaying {total} messages.", statusSummary: BatchProgress);
         OnPropertyChanged(nameof(Replay));
     }
+
+    private string BatchProgress => $"Replay {batchSent} of {batchTotal} sent; stop to keep the rest unsent.";
 
     // Logs one replay result, as a warning unless it was sent. In a batch it also counts it: the button shows how many
     // are done, the status line how many were actually sent.
@@ -212,7 +215,7 @@ public sealed class MessageActionsViewModel : ObservableObject
         }
         batchDone++;
         if (sent) batchSent++;
-        workspace.Log(message, !sent, statusSummary: $"Replay {batchSent} of {batchTotal} sent; stop to keep the rest unsent.");
+        workspace.Log(message, !sent, statusSummary: BatchProgress);
         OnPropertyChanged(nameof(Replay));
     }
 

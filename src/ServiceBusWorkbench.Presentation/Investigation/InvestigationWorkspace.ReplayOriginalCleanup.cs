@@ -53,7 +53,8 @@ public sealed partial class InvestigationWorkspace
 
     public async Task DeleteReplayOriginalAsync(PreparedReplayCleanup prepared, CancellationToken cancellationToken = default)
     {
-        if (await DeleteReplayOriginalCoreAsync(prepared, cancellationToken)) await RefreshAfterDeleteAsync();
+        if (await DeleteReplayOriginalCoreAsync(prepared, cancellationToken))
+            await RefreshAfterDeleteAsync(prepared.Original.Identity.ConnectionGeneration);
     }
 
     private Task<bool> DeleteReplayOriginalCoreAsync(PreparedReplayCleanup prepared, CancellationToken cancellationToken) =>

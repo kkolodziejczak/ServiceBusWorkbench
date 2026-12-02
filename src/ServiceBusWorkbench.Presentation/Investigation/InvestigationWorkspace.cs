@@ -337,11 +337,12 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
     /// <summary>
     /// Reads the browsed list and counts again after a delete confirmed messages, so the list, Load more and the counts
     /// match the broker. Browse reads still running started before the delete, so they are cancelled and replaced.
-    /// A search already dropped the deleted rows and keeps its results and scope.
+    /// A search already dropped the deleted rows and keeps its results and scope. A delete on an earlier connection
+    /// leaves this one's list alone.
     /// </summary>
-    public Task RefreshAfterDeleteAsync()
+    public Task RefreshAfterDeleteAsync(long deletedGeneration)
     {
-        if (Search.IsActive || !IsConnected) return Task.CompletedTask;
+        if (Search.IsActive || !IsConnected || generation != deletedGeneration) return Task.CompletedTask;
         Browse.CancelBackgroundRefresh();
         Browse.Cancel();
         return RunReadAsync(Browse.RefreshAsync);
