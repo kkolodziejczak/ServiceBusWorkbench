@@ -53,7 +53,7 @@ public sealed class InvestigationWindowRenderTests
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
         InvestigationWorkspace workspace = CreateWorkspace();
-        InvestigationWindow window = new(workspace);
+        InvestigationWindow window = new InvestigationWindow(workspace).MayExceedTheScreen();
         try
         {
             window.Show();

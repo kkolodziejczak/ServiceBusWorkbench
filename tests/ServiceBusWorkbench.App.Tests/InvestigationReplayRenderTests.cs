@@ -51,7 +51,7 @@ public sealed class InvestigationReplayRenderTests
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(true), _ => new Messages()), _ => sender,
             timeProvider: BaselineClock.Instance, replayIdSource: BaselineClock.ReplayIds());
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         try
         {
             window.Show();
@@ -139,7 +139,7 @@ public sealed class InvestigationReplayRenderTests
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(true), _ => new Messages()), _ => sender,
             timeProvider: BaselineClock.Instance, replayIdSource: BaselineClock.ReplayIds());
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         try
         {
             window.Show();
@@ -220,7 +220,7 @@ public sealed class InvestigationReplayRenderTests
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()), _ => sender,
             timeProvider: BaselineClock.Instance, replayIdSource: BaselineClock.ReplayIds());
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         try
         {
             window.Show();
@@ -337,7 +337,7 @@ public sealed class InvestigationReplayRenderTests
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()),
             timeProvider: BaselineClock.Instance, replayIdSource: BaselineClock.ReplayIds());
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         try
         {
             window.Show();

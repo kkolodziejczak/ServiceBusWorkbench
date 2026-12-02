@@ -169,7 +169,7 @@ public sealed class MessageColumnSelectorTests
         {
             Width = 1500, Height = 1000, ShowInTaskbar = false, ShowActivated = false,
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize
-        };
+        }.MayExceedTheScreen();
         try
         {
             workspace.InitializeAsync().GetAwaiter().GetResult();
@@ -225,7 +225,7 @@ public sealed class MessageColumnSelectorTests
             ShowActivated = false,
             WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize
-        };
+        }.MayExceedTheScreen();
 
         try
         {

@@ -35,7 +35,7 @@ public sealed class InvestigationScopeColumnsRenderTests
                 Height = 800,
                 ShowInTaskbar = false,
                 WindowStyle = WindowStyle.None
-            };
+            }.MayExceedTheScreen();
             window.Show();
             Drain();
             Complete(workspace.ConnectAsync());
@@ -95,7 +95,7 @@ public sealed class InvestigationScopeColumnsRenderTests
                 Height = 1000,
                 ShowInTaskbar = false,
                 WindowStyle = WindowStyle.None
-            };
+            }.MayExceedTheScreen();
             window.Show();
             Drain();
             Complete(workspace.ConnectAsync());
@@ -212,7 +212,7 @@ public sealed class InvestigationScopeColumnsRenderTests
                 Height = height,
                 ShowInTaskbar = false,
                 WindowStyle = WindowStyle.None
-            };
+            }.MayExceedTheScreen();
             window.Show();
             Drain();
             Complete(workspace.ConnectAsync());

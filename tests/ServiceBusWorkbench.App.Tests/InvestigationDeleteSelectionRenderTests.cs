@@ -186,7 +186,7 @@ public sealed class InvestigationDeleteSelectionRenderTests
             Workspace = new InvestigationWorkspace(new Store(),
                 new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()),
                 null, (_, _) => new Receiver(), BaselineClock.Instance);
-            Window = new InvestigationWindow(Workspace);
+            Window = new InvestigationWindow(Workspace).MayExceedTheScreen();
             Window.Show();
             Complete(Workspace.ConnectAsync());
             Complete(Workspace.Browse.SelectAsync(Workspace.Browse.AllEntities().Single(), true));

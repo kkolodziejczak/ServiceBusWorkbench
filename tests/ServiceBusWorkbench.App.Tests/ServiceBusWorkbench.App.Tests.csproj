@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\tools\ServiceBusWorkbench.ReadmeScreenshot\NativeWindowSizeOverride.cs" Link="Screenshot\NativeWindowSizeOverride.cs" />
+    <Compile Include="..\..\tools\ServiceBusWorkbench.ReadmeScreenshot\UnscaledRendering.cs" Link="Screenshot\UnscaledRendering.cs" />
     <Compile Include="..\..\tools\ServiceBusWorkbench.ReadmeScreenshot\WpfScreenshot.cs"
              Link="Screenshot\WpfScreenshot.cs" />
   </ItemGroup>

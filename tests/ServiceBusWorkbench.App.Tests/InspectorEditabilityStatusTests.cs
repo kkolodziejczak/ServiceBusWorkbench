@@ -51,7 +51,7 @@ public sealed class InspectorEditabilityStatusTests
             ShowActivated = false,
             WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize
-        };
+        }.MayExceedTheScreen();
 
         try
         {

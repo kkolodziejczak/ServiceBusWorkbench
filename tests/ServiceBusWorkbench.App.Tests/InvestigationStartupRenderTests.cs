@@ -50,7 +50,7 @@ public sealed class InvestigationStartupRenderTests
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
                 var workflow = new BrokerConnectionWorkflow(() => new DelayedFactory(), _ => new EmptyBrowser(), _ => new EmptyMessages());
                 var workspace = new InvestigationWorkspace(new DelayedStore(), workflow, timeProvider: BaselineClock.Instance);
-                var window = new InvestigationWindow(workspace);
+                var window = new InvestigationWindow(workspace).MayExceedTheScreen();
                 var workspaceTabs = (FrameworkElement)window.FindName("WorkspaceTabs")!;
                 var createTemplate = (FrameworkElement)window.FindName("SaveInspectedTemplateButton")!;
                 Assert.Equal(Visibility.Visible, workspaceTabs.Visibility);
@@ -85,10 +85,11 @@ public sealed class InvestigationStartupRenderTests
             Height = height,
             ShowInTaskbar = false,
             WindowStyle = WindowStyle.None
-        };
+        }.MayExceedTheScreen();
         try
         {
             window.Show();
+            window.Height = height;
             PumpUntil(dispatcher, () => store.LoadStarted.Task.IsCompleted, "preferences load to start");
             Drain(dispatcher, window);
 

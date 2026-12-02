@@ -5,8 +5,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ServiceBusWorkbench.App.Tests.VisualBaselines;
 using ServiceBusWorkbench.App.Investigation;
-using ServiceBusWorkbench.ReadmeScreenshot;
 using ServiceBusWorkbench.App.Investigation.Inspection;
 
 namespace ServiceBusWorkbench.App.Tests;
@@ -207,12 +207,10 @@ public sealed class MessageWorkbenchResponsiveComposeTests
         var thread = new Thread(() =>
         {
             Window? window = null;
-            NativeWindowSizeOverride? sizeOverride = null;
             try
             {
                 var view = new MessageLibraryPrototypeView();
-                window = new Window { Width = width, Height = height, Content = view, ShowInTaskbar = false, WindowStyle = WindowStyle.None };
-                window.SourceInitialized += (_, _) => sizeOverride = NativeWindowSizeOverride.Install(window, 1700, 1000);
+                window = new Window { Width = width, Height = height, Content = view, ShowInTaskbar = false, WindowStyle = WindowStyle.None }.MayExceedTheScreen();
                 window.Show();
                 window.Width = width;
                 window.Height = height;
@@ -222,7 +220,6 @@ public sealed class MessageWorkbenchResponsiveComposeTests
             catch (Exception exception) { failure = exception; }
             finally
             {
-                sizeOverride?.Dispose();
                 window?.Close();
                 Dispatcher.CurrentDispatcher.InvokeShutdown();
             }
