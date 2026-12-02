@@ -80,6 +80,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-061 | accepted | Release | Signing lives in one shared repository, gh-release-signing, that every repository calls |
 | DEC-062 | accepted | Build | Workflow actions stay on their latest releases, pinned by SHA and updated by Dependabot |
 | DEC-063 | accepted | Product | The product is called Service Bus Workbench |
+| DEC-064 | accepted | DLQ | A confirmed delete reads the list and counts again from the broker |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -522,3 +523,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: the product, repository, solution, projects, namespaces, release files and the `%LOCALAPPDATA%` folder are named Service Bus Workbench (`ServiceBusWorkbench`, `service-bus-workbench`). It was Service Bus Emulator Explorer before.
 - Because: "Emulator" read as emulator-only, and plain "Service Bus Explorer" is the name of the paolosalvatori tool and of the Azure portal feature.
 - Consequences: `ProtectedWorkspacePreferencesStore.CreateDefault` moves the preferences file saved under the former folder name on first start, unless the current folder already has one. A former version that is still running keeps saving to the former folder, and those later changes are not picked up. Replay copies carry `sb-workbench.replay.*` properties; `ReplayLineage` still reads the former `sbe-explorer.replay.*` names, so copies replayed before the rename keep their family, and it does not copy the former names onto new copies. A former version of the app does not recognise copies made by this one. Test switches use the `SBW_` prefix and message templates the sbwtemplate extension. Mentions of "ServiceBusExplorer" refer to the paolosalvatori tool and stay.
+
+## DEC-064 - A confirmed delete reads the list and counts again from the broker
+
+- Status: accepted, 2026-12-02; the user deleted every loaded DLQ message, then Load more stayed disabled while the tree still showed messages, and asked for an automatic sync so the view shows the current state and nothing is left to delete.
+- Decision: when a delete confirms at least one message, from the Delete button or from Replay history's Delete original, `InvestigationWorkspace.RefreshAfterDeleteAsync` runs the browse Refresh: it rediscovers entities, recounts and reloads the browsed bucket from the start, at least one page or as many rows as remain.
+- Because: delete only removed rows from the view, and the forward-only pager cannot show messages that arrived after it reached the end, so the list, Load more and the counts disagreed with the broker.
+- Consequences: one broker read follows each delete that confirms something; a delete that confirms nothing, or one that ends after the window closed, reads nothing. Browse and background reads still running started before the delete, so they are cancelled and replaced. A search is not run again, because that would reset its scope; it already drops the deleted rows. The read starts after the Delete button is back to Delete.

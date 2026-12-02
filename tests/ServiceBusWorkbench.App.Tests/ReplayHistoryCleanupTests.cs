@@ -276,6 +276,27 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task DeleteOriginal_ReadsTheBrowsedListAgainSoItShowsWhatTheBrokerHasNow()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Attempt(delivery, Family(delivery), 1, "replay-one") with { Observation = CompleteAbsence() };
+        var store = new Store(attempt);
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.DeadLetter, delivery.Message);
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+        await workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(node => node.Address == Source), deadLetter: true);
+        var arrivedLater = Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(
+            body: BinaryData.FromString("{}"), messageId: "arrived-later", sequenceNumber: delivery.Message.SequenceNumber + 1);
+        messages.Add(Source, MessageBucket.DeadLetter, delivery.Message, MessageProjection.Create(arrivedLater));
+        var prepared = await workspace.PrepareReplayCleanupAsync(attempt);
+        Assert.NotNull(prepared);
+
+        await workspace.DeleteReplayOriginalAsync(prepared!);
+
+        Assert.Equal(["arrived-later"], workspace.Browse.Messages.Select(row => row.Delivery.Message.MessageId));
+    }
+
+    [Fact]
     public async Task MissingOriginalIsUnavailableAndNeverSettled()
     {
         var delivery = OriginalDelivery();

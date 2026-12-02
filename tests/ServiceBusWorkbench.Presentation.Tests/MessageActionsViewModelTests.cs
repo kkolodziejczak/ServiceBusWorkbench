@@ -50,6 +50,85 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task A_confirmed_delete_reads_the_list_again_so_it_shows_what_the_broker_has_now()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        var arrivedLater = Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(
+            body: BinaryData.FromString("{}"), messageId: "arrived-later", sequenceNumber: 4);
+        fixture.Peeks.DeadLetters = [arrivedLater];
+        Assert.False(fixture.Workspace.Surface.CanLoadMore);
+        var pendingWhileReading = new List<bool>();
+        fixture.Peeks.BeforePeek = () => { pendingWhileReading.Add(actions.IsDeletePending); return Task.CompletedTask; };
+        fixture.Check(0, 1, 2);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
+        Assert.NotEmpty(pendingWhileReading);
+        Assert.DoesNotContain(true, pendingWhileReading);
+    }
+
+    [Fact]
+    public async Task A_read_that_started_before_the_delete_is_replaced_by_a_fresh_one()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        var hold = fixture.Gate();
+        int peeks = 0;
+        bool deleted = false, readAfterDelete = false;
+        fixture.Receiver.Complete = (_, _) => { deleted = true; return Task.CompletedTask; };
+        fixture.Peeks.BeforePeek = () =>
+        {
+            readAfterDelete |= deleted;
+            return Interlocked.Increment(ref peeks) == 1 ? hold.Task : Task.CompletedTask;
+        };
+        Task earlierRead = fixture.Workspace.RunReadAsync(fixture.Workspace.Browse.RefreshAsync);
+        fixture.Peeks.DeadLetters = [Azure.Messaging.ServiceBus.ServiceBusModelFactory.ServiceBusReceivedMessage(
+            body: BinaryData.FromString("{}"), messageId: "arrived-later", sequenceNumber: 4)];
+        fixture.Check(0, 1, 2);
+
+        await actions.DeleteAsync();
+
+        Assert.True(readAfterDelete, "No broker read started after the delete.");
+        Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
+        hold.SetResult();
+        await earlierRead;
+        Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
+    }
+
+    [Fact]
+    public async Task A_delete_that_ends_after_the_window_closed_reads_nothing()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        fixture.Receiver.Complete = (_, _) => { host.IsClosing = true; return Task.CompletedTask; };
+        int peeks = fixture.Peeks.Count["orders"];
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal([1L], fixture.Receiver.Completed);
+        Assert.Equal(peeks, fixture.Peeks.Count["orders"]);
+    }
+
+    [Fact]
+    public async Task A_delete_that_confirms_nothing_leaves_the_list_as_it_was()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        fixture.Receiver.Complete = (_, _) => throw new TimeoutException();
+        int peeks = fixture.Peeks.Count["orders"];
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal(peeks, fixture.Peeks.Count["orders"]);
+        Assert.Equal(3, fixture.Rows.Count);
+    }
+
+    [Fact]
     public async Task Nothing_is_deleted_when_the_confirmation_is_cancelled_or_the_window_is_closing()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

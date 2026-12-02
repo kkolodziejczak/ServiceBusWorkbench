@@ -95,11 +95,13 @@ public sealed class MessageActionsViewModel : ObservableObject
             || workspace.SelectedProfile.Id != profileId || workspace.ConnectionGeneration != generation) return;
         using var cancellation = new CancellationTokenSource();
         SetDeleteCancellation(cancellation);
+        bool deletedAny = false;
         try
         {
             var result = await workspace.DeleteAsync(confirmed, cancellation.Token);
             if (workspace.SelectedProfile.Id != profileId || workspace.ConnectionGeneration != generation) return;
             LogDeletion(result);
+            deletedAny = result.Deletion.Outcomes.Any(outcome => outcome.Status == DlqDeleteStatus.Confirmed);
         }
         catch (OperationCanceledException) { }
         catch (Exception)
@@ -111,6 +113,7 @@ public sealed class MessageActionsViewModel : ObservableObject
         {
             SetDeleteCancellation(null);
         }
+        if (deletedAny && !host.IsClosing) await workspace.RefreshAfterDeleteAsync();
     }
 
     /// <summary>Replays the focused or checked dead-letter messages after review, one at a time while the session lasts.</summary>
