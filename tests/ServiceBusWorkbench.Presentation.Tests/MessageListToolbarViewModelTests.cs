@@ -30,6 +30,23 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Checking_all_messages_announces_one_change_for_the_whole_list()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        int changes = 0;
+        fixture.Workspace.Surface.PropertyChanged += (_, _) => changes++;
+
+        toolbar.ToggleAll();
+        Assert.Equal((1, 3), (changes, fixture.Workspace.Surface.SelectedCount));
+
+        await fixture.Workspace.Search.StartAsync("checkout*", defaultMessageId: true);
+        changes = 0;
+        toolbar.ToggleAll();
+        Assert.Equal((1, 3), (changes, fixture.Workspace.Surface.SelectedCount));
+    }
+
+    [Fact]
     public async Task The_bucket_tabs_browse_the_selected_entity_but_not_while_searching()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

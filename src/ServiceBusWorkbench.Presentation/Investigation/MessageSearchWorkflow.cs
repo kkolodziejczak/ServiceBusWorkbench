@@ -277,15 +277,23 @@ public sealed class MessageSearchWorkflow : ObservableObject
         NotifySearchState();
     }
 
+    /// <summary>Checks or unchecks every match and announces the new count once, not once per row.</summary>
     public void SetAllChecked(bool value)
     {
-        foreach (MessageRow row in Messages)
+        checkingAll = true;
+        try
         {
-            row.IsSelected = value;
+            foreach (MessageRow row in Messages)
+            {
+                row.IsSelected = value;
+            }
         }
+        finally { checkingAll = false; }
 
         OnPropertyChanged(nameof(SelectedCount));
     }
+
+    private bool checkingAll;
 
     private async Task<EntityDiscoverySnapshot> DiscoverAsync(BrokerSession operationSession, CancellationToken cancellationToken) =>
         await operationSession.Browser.DiscoverAsync(cancellationToken);
@@ -482,7 +490,7 @@ public sealed class MessageSearchWorkflow : ObservableObject
 
     private void MessageRow_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MessageRow.IsSelected))
+        if (e.PropertyName == nameof(MessageRow.IsSelected) && !checkingAll)
         {
             OnPropertyChanged(nameof(SelectedCount));
         }
