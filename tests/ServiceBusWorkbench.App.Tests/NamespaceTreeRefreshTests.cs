@@ -79,6 +79,47 @@ public sealed class NamespaceTreeRefreshTests
         }
     });
 
+    [Fact]
+    [Trait("TestCategory", "UiRender")]
+    public void A_refresh_that_changes_the_sorted_value_puts_the_rows_back_in_order() => OnSta(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var messages = new FakeMessages();
+        var store = new EntityAddress(EntityKind.Subscription, "store", "inv");
+        messages.Set(store, ("a", 1), ("b", 2), ("c", 3));
+        var workspace = new InvestigationWorkspace(new Store(),
+            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => messages), timeProvider: new ManualClock());
+        var window = new InvestigationWindow(workspace);
+        window.Show();
+        try
+        {
+            Complete(workspace.ConnectAsync());
+            Complete(workspace.RunReadAsync(() => workspace.Browse.SelectAsync(
+                workspace.Browse.AllEntities().Single(node => node.Name == "store"), deadLetter: false)));
+            var grid = (DataGrid)window.FindName("MessageGrid");
+            var column = (DataGridColumn)window.FindName("CorrelationColumn");
+            typeof(DataGrid).GetMethod("OnSorting", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(grid, [new DataGridSortingEventArgs(column)]);
+            Assert.Equal([1L, 2L, 3L], Shown());
+            MessageRow focused = workspace.Browse.Messages.Single(row => row.Key.SequenceNumber == 2);
+            grid.SelectedItem = focused;
+
+            messages.Set(store, ("z", 1), ("b", 2), ("c", 3), ("a", 4));
+            Complete(workspace.RunReadAsync(workspace.Browse.RefreshAsync));
+
+            Assert.Equal([4L, 2L, 3L, 1L], Shown());
+            Assert.Same(focused, grid.SelectedItem);
+            Assert.Same(focused, workspace.Browse.FocusedMessage);
+
+            long[] Shown() => grid.Items.Cast<MessageRow>().Select(row => row.Key.SequenceNumber).ToArray();
+        }
+        finally
+        {
+            window.Close();
+            Complete(workspace.DisposeAsync().AsTask());
+        }
+    });
+
     // The UI smoke audit reads counts from their accessible names; this pins the shown text to the same value.
     [Fact]
     [Trait("TestCategory", "UiRender")]
@@ -201,6 +242,8 @@ public sealed class NamespaceTreeRefreshTests
         public int Calls { get; private set; }
         // Both buckets return these messages unless SetDeadLetter gives the dead-letter queue its own.
         public void Set(EntityAddress address, params long[] sequences) => messages[address] = sequences.Select(Message).ToArray();
+        public void Set(EntityAddress address, params (string Correlation, long Sequence)[] values) =>
+            messages[address] = values.Select(value => Message(value.Sequence) with { CorrelationId = value.Correlation }).ToArray();
         public void SetDeadLetter(EntityAddress address, params long[] sequences) => deadLetters[address] = sequences.Select(Message).ToArray();
         public Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
             long? fromSequenceNumber, CancellationToken cancellationToken)
@@ -213,7 +256,7 @@ public sealed class NamespaceTreeRefreshTests
             return Task.FromResult(result);
         }
         private static ExplorerMessage Message(long sequence) => new($"message-{sequence}", sequence,
-            $"body-{sequence}", $"body-{sequence}", 7, null, null, 0, null, null, null, null,
+            $"body-{sequence}", 7, null, null, 0, null, null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>());
         public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }

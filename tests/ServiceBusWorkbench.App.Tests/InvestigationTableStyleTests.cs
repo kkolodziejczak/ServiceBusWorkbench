@@ -112,7 +112,7 @@ public sealed class InvestigationTableStyleTests
 
             var source = new EntityAddress(EntityKind.Queue, "orders");
             var message = new ExplorerMessage(
-                "message-1", 1, "{}", "{}", 2, DateTimeOffset.UtcNow, null, 0,
+                "message-1", 1, "{}", 2, DateTimeOffset.UtcNow, null, 0,
                 "application/json", "correlation-1", null, "OrderCreated", new Dictionary<string, object?>(),
                 new Dictionary<string, object?>());
             var row = new MessageRow(new MessageDelivery(
@@ -241,7 +241,7 @@ public sealed class InvestigationTableStyleTests
             for (int sequence = 1; sequence <= 3; sequence++)
                 workspace.Browse.Messages.Add(new MessageRow(new MessageDelivery(
                     new DeliveryIdentity(1, source, MessageBucket.Active, sequence),
-                    new ExplorerMessage($"message-{sequence}", sequence, "{}", "{}", 2, DateTimeOffset.UtcNow, null, 0,
+                    new ExplorerMessage($"message-{sequence}", sequence, "{}", 2, DateTimeOffset.UtcNow, null, 0,
                         "application/json", null, null, "OrderCreated", new Dictionary<string, object?>(),
                         new Dictionary<string, object?>())), TimestampDisplay.Utc));
             Drain(window.Dispatcher);

@@ -1,4 +1,5 @@
 using ServiceBusWorkbench.Core.Investigation;
+using ServiceBusWorkbench.Core.ServiceBus;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
@@ -6,21 +7,37 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
 {
     void IReplayHistorySource.LogWarning(string message) => Log(message, true);
 
-    public IReadOnlyList<ReplayAttempt> CurrentReplayAttempts
+    public IReadOnlyList<ReplayAttempt> CurrentReplayAttempts => ReplayHistory().Attempts;
+
+    public IReadOnlyList<ReplayAttempt> CurrentReplayHistory => ReplayHistory().Visible;
+
+    private ReplayHistorySnapshot? replayHistory;
+
+    // Replay history asks several questions about every attempt, so the lookups are built once per saved history.
+    private ReplayHistorySnapshot ReplayHistory()
     {
-        get
+        var current = preferences;
+        if (replayHistory is { } cached && ReferenceEquals(cached.Preferences, current)) return cached;
+        var profile = current.Profiles.First(candidate => candidate.Id == current.SelectedProfileId);
+        ReplayAttempt[] attempts;
+        try
         {
-            string broker;
-            try { broker = ReplayNamespace.Fingerprint(SelectedProfile.Connection); }
-            catch (Exception exception) when (exception is ArgumentException or FormatException) { return []; }
-            return preferences.ReplayAttempts.Where(attempt => attempt.ProfileId == SelectedProfile.Id
+            string broker = ReplayNamespace.Fingerprint(profile.Connection);
+            attempts = current.ReplayAttempts.Where(attempt => attempt.ProfileId == profile.Id
                 && attempt.NamespaceFingerprint == broker).OrderByDescending(attempt => attempt.RequestedAtUtc).ToArray();
         }
+        catch (Exception exception) when (exception is ArgumentException or FormatException) { attempts = []; }
+        return replayHistory = new(current, attempts);
     }
 
-    public IReadOnlyList<ReplayAttempt> CurrentReplayHistory
+    private sealed record ReplayHistorySnapshot(WorkspacePreferences Preferences, IReadOnlyList<ReplayAttempt> Attempts)
     {
-        get => CurrentReplayAttempts.Where(attempt => !attempt.HiddenFromHistory).ToArray();
+        public IReadOnlyList<ReplayAttempt> Visible { get; } = Attempts.Where(attempt => !attempt.HiddenFromHistory).ToArray();
+        public ILookup<Guid, ReplayAttempt> ById { get; } = Attempts.ToLookup(attempt => attempt.AttemptId);
+        public ILookup<(string, EntityAddress, long), ReplayAttempt> ByOriginal { get; } = Attempts.ToLookup(Original);
+
+        public static (string, EntityAddress, long) Original(ReplayAttempt attempt) =>
+            (attempt.OriginalFingerprint, attempt.OriginalSource, attempt.OriginalSequenceNumber);
     }
 
     public bool CanRemoveReplayHistory(ReplayAttempt requested)
@@ -76,7 +93,7 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
             try { broker = ReplayNamespace.Fingerprint(SelectedProfile.Connection); }
             catch (Exception exception) when (exception is ArgumentException or FormatException) { return false; }
         }
-        var current = CurrentReplayAttempts.SingleOrDefault(attempt => attempt.AttemptId == requested.AttemptId);
+        var current = ReplayHistory().ById[requested.AttemptId].SingleOrDefault();
         return current is not null && !current.HiddenFromHistory
             && current.ProfileId == profileId && current.NamespaceFingerprint == broker
             && current.SendStatus != ReplaySendStatus.NotSent
@@ -116,14 +133,14 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
     {
         var outcomes = result.Outcomes.Where(outcome => outcome.Status != DlqDeleteStatus.NotAttempted)
             .ToDictionary(outcome => outcome.Identity, outcome => OriginalStatusAfterDelete(outcome.Status));
-        var originals = targets.Where(target => outcomes.ContainsKey(target.Identity))
-            .Select(target => (target.Identity, Fingerprint: ReplayLineage.Fingerprint(target))).ToArray();
+        var originals = new Dictionary<(string, EntityAddress, long), DeliveryIdentity>();
+        foreach (var target in targets.Where(target => outcomes.ContainsKey(target.Identity)))
+            originals.TryAdd((ReplayLineage.Fingerprint(target), target.Identity.Source, target.Identity.SequenceNumber), target.Identity);
         return preferences.ReplayAttempts.Select(attempt =>
         {
             if (attempt.ProfileId != profileId || attempt.NamespaceFingerprint != broker) return attempt;
-            var original = originals.FirstOrDefault(target => target.Identity.Source == attempt.OriginalSource
-                && target.Identity.SequenceNumber == attempt.OriginalSequenceNumber && target.Fingerprint == attempt.OriginalFingerprint);
-            return original.Identity is null ? attempt : attempt with { OriginalStatus = outcomes[original.Identity] };
+            return originals.TryGetValue(ReplayHistorySnapshot.Original(attempt), out var original)
+                ? attempt with { OriginalStatus = outcomes[original] } : attempt;
         }).ToArray();
     }
 

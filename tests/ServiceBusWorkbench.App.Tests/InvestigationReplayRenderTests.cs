@@ -610,7 +610,7 @@ public sealed class InvestigationReplayRenderTests
             long? fromSequenceNumber, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ExplorerMessage>>(
             Enumerable.Range(1, 2).Where(sequence => fromSequenceNumber is null || sequence >= fromSequenceNumber).Take(take)
                 .Select(sequence => new ExplorerMessage("checkout-original-with-long-message-id-for-order-correlation-" + sequence,
-                    sequence, "{\"order\":80341}", "{\"order\":80341}", 15, BaselineClock.Instance.GetUtcNow(), null, 1, "application/json", "checkout-80341",
+                    sequence, "{\"order\":80341}", 15, BaselineClock.Instance.GetUtcNow(), null, 1, "application/json", "checkout-80341",
                     null, "Order submitted", new Dictionary<string, object?>(), new Dictionary<string, object?>())
                     { RawBody = BinaryData.FromString("{\"order\":80341}") }).ToArray());
         public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => throw new InvalidOperationException();

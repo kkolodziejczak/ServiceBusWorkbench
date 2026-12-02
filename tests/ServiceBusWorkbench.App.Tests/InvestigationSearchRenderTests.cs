@@ -769,7 +769,6 @@ public sealed class InvestigationSearchRenderTests
             id,
             sequence,
             $"{{\"messageId\":\"{id}\"}}",
-            id,
             id.Length,
             BaselineClock.Instance.GetUtcNow(),
             null,

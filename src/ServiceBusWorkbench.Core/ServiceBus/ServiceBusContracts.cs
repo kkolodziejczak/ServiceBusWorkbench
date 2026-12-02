@@ -1,7 +1,6 @@
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using ServiceBusWorkbench.Core.Connection;
-using ServiceBusWorkbench.Core.Messaging;
 
 namespace ServiceBusWorkbench.Core.ServiceBus;
 
@@ -48,7 +47,6 @@ public sealed record ExplorerMessage(
     string MessageId,
     long SequenceNumber,
     string Body,
-    string BodyPreview,
     int BodySizeBytes,
     DateTimeOffset? EnqueuedTime,
     DateTimeOffset? ExpiresAt,

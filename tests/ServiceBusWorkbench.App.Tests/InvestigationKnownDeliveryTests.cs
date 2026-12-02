@@ -148,7 +148,6 @@ public sealed class InvestigationKnownDeliveryTests
             $"message-{sequence}",
             sequence,
             $"body-{sequence}",
-            $"body-{sequence}",
             7,
             null,
             null,

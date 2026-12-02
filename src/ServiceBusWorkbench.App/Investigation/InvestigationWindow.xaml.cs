@@ -176,7 +176,9 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
     private void SurfaceChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (!ready) return;
+        int seenRevision = seenSurface.RowsRevision;
         bool listChanged = TakeMessageListChanged();
+        if (seenRevision != seenSurface.RowsRevision) RestoreSortOrder();
         if (!workspace.Surface.IsBusy && namespaceTreeReconciliation) ScheduleNamespaceSelectionRestore();
         UpdateWatchSurface();
         SynchronizeBucketTabs();
@@ -530,14 +532,23 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         await activityLog.SetUsesUtcAsync(TimeDisplaySelector.SelectedIndex == 0);
     }
     private void ActivityChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => RenderActivity();
+    private readonly List<ActivityLine> renderedLines = [];
     private void RenderActivity()
     {
         if (!ready) return;
         ClearLogButton.IsEnabled = !activityLog.IsEmpty;
         LogEmpty.Visibility = activityLog.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
-        LogText.Document.Blocks.Clear();
-        foreach (var line in activityLog.Lines)
+        // Lines leave at the top and arrive at the bottom; drawing all 100 again for each one froze long batches.
+        var lines = activityLog.Lines;
+        while (renderedLines.Count > 0 && !lines.Take(renderedLines.Count).SequenceEqual(renderedLines))
         {
+            renderedLines.RemoveAt(0);
+            LogText.Document.Blocks.Remove(LogText.Document.Blocks.FirstBlock);
+        }
+        if (renderedLines.Count == 0) LogText.Document.Blocks.Clear();
+        foreach (var line in lines.Skip(renderedLines.Count).ToArray())
+        {
+            renderedLines.Add(line);
             var paragraph = new Paragraph { Margin = new Thickness(0, 2, 0, 2) };
             paragraph.Inlines.Add(new Run(line.Time + "   ")
             {

@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json;
 using ServiceBusWorkbench.Core.Connection;
 using ServiceBusWorkbench.Core.Investigation;
-using ServiceBusWorkbench.Core.Messaging;
 using ServiceBusWorkbench.Core.ServiceBus;
 
 namespace ServiceBusWorkbench.ReadmeScreenshot;
@@ -135,7 +134,6 @@ internal static class RetailScreenshotData
             messageId,
             sequenceNumber,
             body,
-            MessageBodyPreview.Create(body, 160),
             Encoding.UTF8.GetByteCount(body),
             enqueuedTime,
             enqueuedTime.AddDays(14),

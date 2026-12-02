@@ -137,7 +137,7 @@ public sealed class DeleteMessagesViewModelTests
 
     private static MessageDelivery Delivery(int sequence, string? messageId = null)
     {
-        var message = new ExplorerMessage(messageId ?? $"message-{sequence}", sequence, "{}", "{}", 2, null, null, 0, "application/json",
+        var message = new ExplorerMessage(messageId ?? $"message-{sequence}", sequence, "{}", 2, null, null, 0, "application/json",
             null, null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>());
         return new(new(1, new(EntityKind.Queue, "orders"), MessageBucket.DeadLetter, sequence), message);
     }

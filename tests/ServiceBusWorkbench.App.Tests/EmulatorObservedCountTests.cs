@@ -341,7 +341,7 @@ public sealed class EmulatorObservedCountTests
         }
         public EntityNode Node(string name = "orders") => Workflow.AllEntities().Single(node => node.Name == name);
         public void Set(EntityAddress address, MessageBucket bucket, params long[] sequences) => Messages.Values[(address, bucket)] = sequences.Select(sequence =>
-            new ExplorerMessage("same-id", sequence, "{}", "{}", 2, null, null, 0, null, null, null, null,
+            new ExplorerMessage("same-id", sequence, "{}", 2, null, null, 0, null, null, null, null,
                 new Dictionary<string, object?>(), new Dictionary<string, object?>())).ToArray();
         private static EntityObservation Entity(EntityKind kind, string name, bool known, string? topic = null)
         {

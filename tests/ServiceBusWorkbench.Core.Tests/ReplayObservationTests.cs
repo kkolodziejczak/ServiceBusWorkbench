@@ -215,7 +215,7 @@ public sealed class ReplayObservationTests
                 new(0, CountAvailability.Known)));
 
     private static ExplorerMessage Message(string id, long sequence, string? correlationId = null) => new(
-        id, sequence, id, id, id.Length, null, null, 0, "application/json", correlationId, null, id,
+        id, sequence, id, id.Length, null, null, 0, "application/json", correlationId, null, id,
         new Dictionary<string, object?>(), new Dictionary<string, object?>());
 
     private static ServiceBusReceivedMessage Received(string id, long sequence, ServiceBusMessageState state) =>

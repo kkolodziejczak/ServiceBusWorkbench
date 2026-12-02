@@ -134,7 +134,7 @@ public sealed class InvestigationDeleteSelectionRenderTests
 
     private static MessageRow CreateRow(MessageBucket bucket, long sequence)
     {
-        var message = new ExplorerMessage($"message-{sequence}", sequence, "body", "body", 4, null, null, 0,
+        var message = new ExplorerMessage($"message-{sequence}", sequence, "body", 4, null, null, 0,
             "text/plain", null, null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>());
         return new MessageRow(new(new(1, new(EntityKind.Queue, "orders"), bucket, sequence), message), TimestampDisplay.Utc);
     }

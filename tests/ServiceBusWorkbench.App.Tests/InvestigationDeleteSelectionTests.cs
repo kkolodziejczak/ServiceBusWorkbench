@@ -94,7 +94,7 @@ public sealed class InvestigationDeleteSelectionTests
 
     private static MessageRow Row(string source, MessageBucket bucket = MessageBucket.DeadLetter, bool selected = false)
     {
-        var message = new ExplorerMessage("same-id", 12, "body", "body", 4, null, null, 0, "text/plain", null, null, null,
+        var message = new ExplorerMessage("same-id", 12, "body", 4, null, null, 0, "text/plain", null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>());
         return new MessageRow(new(new(1, new(EntityKind.Queue, source), bucket, 12), message), TimestampDisplay.Utc)
         { IsSelected = selected };

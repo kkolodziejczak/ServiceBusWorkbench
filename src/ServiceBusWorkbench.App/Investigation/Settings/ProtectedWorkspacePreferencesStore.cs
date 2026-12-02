@@ -159,7 +159,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
 
         try
         {
-            await SaveCoreAsync(preferences, cancellationToken);
+            // Encrypting and writing a long replay history takes long enough to freeze the window.
+            await Task.Run(() => SaveCoreAsync(preferences, cancellationToken));
         }
         catch (OperationCanceledException)
         {

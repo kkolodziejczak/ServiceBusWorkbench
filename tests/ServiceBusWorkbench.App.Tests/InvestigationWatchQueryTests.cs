@@ -108,7 +108,7 @@ public sealed class InvestigationWatchQueryTests
 
     private static MessageDelivery Delivery(string messageId, string? correlationId)
     {
-        var message = new ExplorerMessage(messageId, 1, "{}", "{}", 2,
+        var message = new ExplorerMessage(messageId, 1, "{}", 2,
             null, null, 0, null, correlationId, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>());
         return new MessageDelivery(new DeliveryIdentity(7,

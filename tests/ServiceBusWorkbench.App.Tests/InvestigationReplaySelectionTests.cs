@@ -265,7 +265,7 @@ public sealed class InvestigationReplaySelectionTests
     private static MessageRow Row(string source, MessageBucket bucket = MessageBucket.DeadLetter,
         bool selected = false, string body = "{\"original\":true}")
     {
-        ExplorerMessage message = new("same-message-id", 12, body, body, Encoding.UTF8.GetByteCount(body),
+        ExplorerMessage message = new("same-message-id", 12, body, Encoding.UTF8.GetByteCount(body),
             null, null, 0, "application/json", null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>())
         {

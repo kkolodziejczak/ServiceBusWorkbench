@@ -168,7 +168,7 @@ public sealed class InvestigationDeletedDeliveryStateTests
 
     private static MessageDelivery Delivery(long sequence) => new(new(1, Address, MessageBucket.DeadLetter, sequence), Message(sequence));
 
-    private static ExplorerMessage Message(long sequence) => new("same-case", sequence, "{}", "{}", 2,
+    private static ExplorerMessage Message(long sequence) => new("same-case", sequence, "{}", 2,
         null, null, 0, null, null, null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>());
 
     private sealed class Browser(EntityDiscoverySnapshot snapshot) : IInvestigationEntityBrowser

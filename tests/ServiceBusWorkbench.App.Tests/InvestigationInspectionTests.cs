@@ -188,7 +188,6 @@ public sealed class InvestigationInspectionTests
             "message-id",
             1,
             body,
-            body,
             body.Length,
             null,
             null,

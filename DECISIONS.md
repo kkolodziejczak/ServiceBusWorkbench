@@ -84,6 +84,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-065 | accepted | Replay | A running replay batch can be stopped from the Replay button |
 | DEC-066 | accepted | Replay | Replay batches save and send a chunk of 20 at a time through one sender |
 | DEC-067 | accepted | Search | Search reads up to four sources at a time |
+| DEC-068 | accepted | Refresh and replay | Each refresh page has its own 30 s limit; delete limits and the history file stay |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -554,3 +555,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: within each round-robin pass, `DeliverySearch` reads up to four of the empty sources ahead of the one it is visiting, while still visiting them one at a time in order.
 - Because: peeks ran one at a time, so a search waited for every source's round trip in turn; four lanes cut that wait by up to four times when enough sources have work.
 - Consequences: results, fairness, budgets and per-source failures stay as before, and a stalled source delays only the sources after it, as before. Reads the pass did not reach are cancelled. A single busy source still reads one page at a time.
+
+## DEC-068 - Each refresh page has its own 30 second limit; delete limits and the history file stay
+
+- Status: accepted, 2026-12-02; the user asked for the app to feel smooth with about 60,000 messages and chose these options from measured findings.
+- Decision: Refresh and the background refresh allow 30 seconds for discovery and 30 seconds for each page, not 30 seconds in total. Saving preferences and replay history runs off the UI thread, and replay history stays in the preferences file without a size limit. Deleting keeps its limits of 10,000 scanned messages and 30 seconds.
+- Because: reloading 60,000 rows takes 600 broker reads, which did not fit in 30 seconds, so a deep refresh could end without changing anything; reloading fewer rows would conflict with DEC-028 and DEC-064.
+- Consequences: a deep refresh over a slow connection can take minutes and stays cancellable; a background refresh still running skips the next tick. A sorted list is sorted once after a read instead of with WPF live sorting, which froze the window for minutes. `tools/ServiceBusWorkbench.Benchmark` measures the main actions.

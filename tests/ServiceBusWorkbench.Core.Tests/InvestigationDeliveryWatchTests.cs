@@ -211,7 +211,7 @@ public sealed class InvestigationDeliveryWatchTests
         public bool IgnoreCancellation { get; set; }
 
         public void Set(WatchTarget target, params long[] sequences) => messages[target] = sequences.Order()
-            .Select(sequence => new ExplorerMessage($"message-{sequence}", sequence, "body", "body", 4,
+            .Select(sequence => new ExplorerMessage($"message-{sequence}", sequence, "body", 4,
                 null, null, 0, null, null, null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>()))
             .ToArray();
 

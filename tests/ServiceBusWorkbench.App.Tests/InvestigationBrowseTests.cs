@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using ServiceBusWorkbench.App.Investigation;
 using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Core.ServiceBus;
@@ -187,6 +188,144 @@ public sealed class InvestigationBrowseTests
         Assert.Equal(new[] { 2L }, workflow.Messages.Select(row => row.Key.SequenceNumber));
     }
 
+    [Fact]
+    public async Task Refresh_changes_only_the_rows_that_left_arrived_or_are_kept_unobserved()
+    {
+        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 40));
+        workflow.Messages[2].IsSelected = true;
+        MessageRow stays = workflow.Messages[20];
+        messages.Set(Orders, Sequence(6, 45));
+        workflow.FocusedMessage = workflow.Messages[10];
+        var changes = new List<NotifyCollectionChangedAction>();
+        workflow.Messages.CollectionChanged += (_, e) => changes.Add(e.Action);
+
+        await workflow.RefreshAsync();
+
+        Assert.Equal([.. Enumerable.Range(6, 40).Select(value => (long)value), 3L], workflow.Messages.Select(row => row.Key.SequenceNumber));
+        Assert.Same(stays, workflow.Messages.Single(row => row.Key.SequenceNumber == 21));
+        Assert.Equal((4, 5, 1), (changes.Count(action => action == NotifyCollectionChangedAction.Remove),
+            changes.Count(action => action == NotifyCollectionChangedAction.Add), changes.Count(action => action == NotifyCollectionChangedAction.Move)));
+        Assert.Equal(10, changes.Count);
+    }
+
+    [Fact]
+    public async Task Refresh_follows_any_new_order_and_keeps_listening_to_exactly_the_listed_rows()
+    {
+        var random = new Random(7);
+        for (int round = 0; round < 200; round++)
+        {
+            ExplorerMessage[] Some() => Sequence(1, 12).Where(_ => random.Next(3) > 0).OrderBy(_ => random.Next()).ToArray();
+            var (workflow, messages, _) = await BrowsingAsync(Some());
+            var before = workflow.Messages.ToArray();
+            var after = Some();
+            messages.Set(Orders, after);
+            workflow.FocusedMessage = null;
+
+            await workflow.RefreshAsync();
+
+            Assert.Equal(after.Select(message => message.SequenceNumber), workflow.Messages.Select(row => row.Key.SequenceNumber));
+            int announced = 0;
+            workflow.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(workflow.SelectedCount)) announced++; };
+            foreach (var row in workflow.Messages) row.IsSelected = true;
+            Assert.Equal(workflow.Messages.Count, announced);
+            foreach (var row in before.Except(workflow.Messages)) row.IsSelected = true;
+            Assert.Equal(workflow.Messages.Count, announced);
+        }
+    }
+
+    [Fact]
+    public async Task A_long_refresh_gives_each_page_its_own_timeout()
+    {
+        var clock = new AdvancingClock();
+        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 600), clock);
+        while (workflow.Messages.Count < 600) await workflow.LoadMoreAsync();
+        messages.BeforePeek = () => clock.Advance(TimeSpan.FromSeconds(14));
+        messages.Set(Orders, Sequence(1, 601));
+
+        await workflow.RefreshAsync();
+        Assert.Equal(600, workflow.Messages.Count);
+        Assert.True(workflow.CanLoadMore);
+    }
+
+    [Fact]
+    public async Task A_refresh_stops_when_one_page_takes_longer_than_its_timeout()
+    {
+        var clock = new AdvancingClock();
+        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 3), clock);
+        messages.BeforePeek = () => clock.Advance(TimeSpan.FromSeconds(31));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(workflow.RefreshAsync);
+        Assert.Equal(3, workflow.Messages.Count);
+        Assert.False(workflow.IsBusy);
+    }
+
+    private static readonly EntityAddress Orders = new(EntityKind.Queue, "orders");
+
+    private static ExplorerMessage[] Sequence(int first, int last) =>
+        Enumerable.Range(first, last - first + 1).Select(sequence => Message(sequence)).ToArray();
+
+    private static async Task<(MessageBrowseWorkflow Workflow, FakeMessages Messages, EntityNode Queue)> BrowsingAsync(
+        ExplorerMessage[] initial, TimeProvider? clock = null)
+    {
+        EntityDiscoverySnapshot snapshot = Snapshot(Queue("orders"));
+        var messages = new FakeMessages();
+        messages.Set(Orders, initial);
+        var workflow = new MessageBrowseWorkflow(clock);
+        workflow.SetPreferences(new WorkspacePreferences { QueuePageSize = 200 });
+        workflow.SetSession(Session(new FakeBrowser(snapshot), messages, snapshot), 1);
+        EntityNode queue = workflow.AllEntities().Single(node => node.Name == "orders");
+        await workflow.SelectAsync(queue, deadLetter: false);
+        return (workflow, messages, queue);
+    }
+
+    /// <summary>A clock that moves only when told to, firing the timers that came due.</summary>
+    private sealed class AdvancingClock : TimeProvider
+    {
+        private readonly List<Timer> timers = [];
+        private DateTimeOffset now = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public void Advance(TimeSpan time)
+        {
+            now += time;
+            foreach (var timer in timers.Where(timer => timer.DueAt <= now).ToArray()) timer.Fire();
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new Timer(this, () => callback(state));
+            timer.Change(dueTime, period);
+            timers.Add(timer);
+            return timer;
+        }
+
+        private sealed class Timer(AdvancingClock clock, Action callback) : ITimer
+        {
+            public DateTimeOffset? DueAt { get; private set; }
+
+            public void Fire()
+            {
+                DueAt = null;
+                callback();
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                DueAt = dueTime == Timeout.InfiniteTimeSpan ? null : clock.now + dueTime;
+                return true;
+            }
+
+            public void Dispose() => DueAt = null;
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private static BrokerSession Session(
         FakeBrowser browser,
         FakeMessages messages,
@@ -221,7 +360,6 @@ public sealed class InvestigationBrowseTests
             $"message-{sequence}",
             sequence,
             $"body-{sequence}",
-            $"body-{sequence}",
             7,
             null,
             null,
@@ -251,6 +389,9 @@ public sealed class InvestigationBrowseTests
         private TaskCompletionSource<bool>? blockedStarted;
         private TaskCompletionSource<bool>? releaseBlocked;
 
+        /// <summary>Runs before each peek.</summary>
+        public Action BeforePeek { get; set; } = () => { };
+
         public void Set(EntityAddress address, params ExplorerMessage[] values) => messages[address] = values;
 
         public void BlockNext(
@@ -277,6 +418,8 @@ public sealed class InvestigationBrowseTests
                 await releaseBlocked!.Task;
             }
 
+            BeforePeek();
+            cancellationToken.ThrowIfCancellationRequested();
             return messages.TryGetValue(address, out IReadOnlyList<ExplorerMessage>? source)
                 ? source.Where(message => fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber.Value).Take(take).ToList()
                 : [];

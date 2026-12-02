@@ -285,7 +285,6 @@ public sealed class InvestigationSearchTests
         id,
         sequence,
         id,
-        id,
         id.Length,
         null,
         null,

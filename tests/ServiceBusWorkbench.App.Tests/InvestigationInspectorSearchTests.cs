@@ -422,7 +422,6 @@ public sealed class InvestigationInspectorSearchTests
         id,
         sequence,
         body,
-        id,
         body.Length,
         BaselineClock.Instance.GetUtcNow(),
         null,

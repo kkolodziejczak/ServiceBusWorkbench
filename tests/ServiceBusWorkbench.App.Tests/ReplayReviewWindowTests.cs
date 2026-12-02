@@ -90,6 +90,31 @@ public sealed class ReplayReviewWindowTests
         }
     });
 
+    [Fact]
+    public void A_large_review_creates_only_the_rows_near_the_view_and_still_reaches_the_last() => OnSta(() =>
+    {
+        var window = new ReplayReviewWindow(Profile, Enumerable.Range(1, 300).Select(Prepared).ToArray());
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.InRange(Named<TextBox>(window, "MessageIdBox").Length, 2, 30);
+            var scroll = Descendants(window).OfType<ScrollViewer>().First(viewer => viewer.ScrollableHeight > 0);
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                scroll.ScrollToEnd();
+                window.UpdateLayout();
+            }
+            Assert.Contains(Named<TextBox>(window, "MessageIdBox"), box => box.DataContext == window.Rows[^1]);
+            Assert.Equal(300, window.ReviewedIds.Distinct().Count());
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.CurrentDispatcher.InvokeShutdown();
+        }
+    });
+
     private static T[] Named<T>(DependencyObject root, string name) where T : FrameworkElement =>
         Descendants(root).OfType<T>().Where(element => element.Name == name).ToArray();
 
@@ -105,7 +130,7 @@ public sealed class ReplayReviewWindowTests
 
     private static PreparedReplay Prepared(int sequence)
     {
-        var message = new ExplorerMessage($"order-{sequence}", sequence, "{}", "{}", 2, null, null, 0, "application/json",
+        var message = new ExplorerMessage($"order-{sequence}", sequence, "{}", 2, null, null, 0, "application/json",
             null, null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>());
         MessageDelivery delivery = new(new(1, new(EntityKind.Queue, "orders"), MessageBucket.DeadLetter, sequence), message);
         return new PreparedReplay(Profile.Id, "namespace", delivery, ReplayLineage.Reserve(delivery, []), null);

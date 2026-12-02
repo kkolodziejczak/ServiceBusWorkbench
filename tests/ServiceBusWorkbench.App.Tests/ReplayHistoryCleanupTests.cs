@@ -513,7 +513,7 @@ public sealed class ReplayHistoryCleanupTests
     private static ExplorerMessage Explorer(ServiceBusReceivedMessage message) => MessageProjection.Create(message);
 
     private static ExplorerMessage Message(string id, long sequence) => new(
-        id, sequence, id, id, id.Length, null, null, 0, "application/json", null, null, null,
+        id, sequence, id, id.Length, null, null, 0, "application/json", null, null, null,
         new Dictionary<string, object?>(), new Dictionary<string, object?>());
 
     private static ReplayFamilyState Family(MessageDelivery delivery) => ReplayLineage.Reserve(delivery, []).Family;

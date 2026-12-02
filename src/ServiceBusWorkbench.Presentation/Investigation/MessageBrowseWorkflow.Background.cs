@@ -72,7 +72,7 @@ public sealed partial class MessageBrowseWorkflow
 
     private async Task RefreshBackgroundCoreAsync(BrokerSession capturedSession, long capturedGeneration, bool refreshSelected)
     {
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         backgroundCancellation = cancellation;
         try
         {
@@ -101,15 +101,9 @@ public sealed partial class MessageBrowseWorkflow
                 int depth = Math.Max(pageSize, visible ? Messages.Count : previous?.Deliveries.Count ?? 0);
                 var refreshed = new DeliveryPager(capturedSession.Messages);
                 refreshed.Reset(capturedGeneration, sources, key.Bucket);
-                var deliveries = new List<MessageDelivery>();
                 try
                 {
-                    while (deliveries.Count < depth && refreshed.HasMore)
-                    {
-                        var page = await refreshed.LoadNextAsync(Math.Min(200, depth - deliveries.Count), cancellation.Token);
-                        deliveries.AddRange(page);
-                        if (page.Count == 0) break;
-                    }
+                    var deliveries = await ReadAsync(refreshed, depth, cancellation);
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (session != capturedSession || generation != capturedGeneration) return;
                     if (backgroundPages.GetValueOrDefault(key) != previous) continue;

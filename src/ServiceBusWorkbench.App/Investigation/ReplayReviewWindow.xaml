@@ -6,8 +6,10 @@
  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Resources/SharedStyles.xaml"/></ResourceDictionary.MergedDictionaries><BooleanToVisibilityConverter x:Key="VisibleWhenTrue"/></ResourceDictionary></Window.Resources>
  <Grid Margin="24" Background="{DynamicResource CanvasBrush}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel><TextBlock x:Name="ReviewHeading" Text="{Binding Heading, Mode=OneTime}" Style="{StaticResource DialogHeading}"/><TextBlock x:Name="ProfileText" Text="{Binding ProfileName, Mode=OneTime}" Style="{StaticResource DialogCaption}" Margin="0,0,0,16"/></StackPanel>
-  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="540">
-   <ItemsControl x:Name="ReplayRows" ItemsSource="{Binding Rows, Mode=OneTime}"><ItemsControl.ItemTemplate><DataTemplate>
+  <ItemsControl x:Name="ReplayRows" Grid.Row="1" ItemsSource="{Binding Rows, Mode=OneTime}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+   <ItemsControl.Template><ControlTemplate TargetType="ItemsControl"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" MaxHeight="540"><ItemsPresenter/></ScrollViewer></ControlTemplate></ItemsControl.Template>
+   <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+   <ItemsControl.ItemTemplate><DataTemplate>
     <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,16" Margin="0,0,0,16">
      <StackPanel>
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="112"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -28,8 +30,8 @@
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="112"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="Body" Style="{StaticResource DialogLabel}"/><TextBlock Grid.Column="1" Text="{Binding BodySummary}"/></Grid>
      </StackPanel>
     </Border>
-   </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-  </ScrollViewer>
+   </DataTemplate></ItemsControl.ItemTemplate>
+  </ItemsControl>
   <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
    <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}"/>
    <Button x:Name="ReplayConfirmButton" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Command="{Binding ConfirmCommand}" AutomationProperties.Name="{Binding Heading, Mode=OneTime}" AutomationProperties.AutomationId="ReplayConfirmButton"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource PlayGeometry}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.5" Margin="0,0,8,0"/><TextBlock x:Name="ConfirmLabel" Text="{Binding Heading, Mode=OneTime}"/></StackPanel></Button>

@@ -9,6 +9,9 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 
 public sealed partial class MessageBrowseWorkflow : ObservableObject
 {
+    // A broker that stops answering ends a read; a long read that keeps receiving pages does not.
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
+    private readonly TimeProvider clock;
     private BrokerSession? session;
     private DeliveryPager? pager;
     private CancellationTokenSource? readCancellation;
@@ -21,6 +24,9 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     private MessageBucket bucket;
     private string entityFilter = string.Empty;
     private WorkspacePreferences preferences = new();
+
+    public MessageBrowseWorkflow(TimeProvider? clock = null) => this.clock = clock ?? TimeProvider.System;
+
     public ObservableCollection<EntityNode> Roots { get; } = [];
     public ObservableCollection<MessageRow> Messages { get; } = [];
     public EntityNode? SelectedEntity => selectedEntity;
@@ -250,7 +256,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     {
         if (session is null || pager is null || busy) return;
         var operationVersion = ++version;
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         readCancellation = cancellation;
         IsBusy = true;
         NotifyScope();
@@ -259,10 +265,15 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
             var deliveries = await pager.LoadNextAsync(PageSize(), cancellation.Token);
             if (operationVersion != version) return;
             var rowsByKey = Messages.ToDictionary(row => row.Key);
+            bool updated = false;
             foreach (var delivery in deliveries)
             {
                 if (deleted.Contains(delivery.Identity)) continue;
-                if (rowsByKey.TryGetValue(delivery.Identity, out var existing)) existing.UpdateDelivery(delivery);
+                if (rowsByKey.TryGetValue(delivery.Identity, out var existing))
+                {
+                    existing.UpdateDelivery(delivery);
+                    updated = true;
+                }
                 else
                 {
                     var row = new MessageRow(delivery, preferences.TimestampDisplay, preferences.DateFormat);
@@ -270,6 +281,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
                     AddRow(row);
                 }
             }
+            if (updated) RowsRevision++;
             FocusedMessage ??= Messages.FirstOrDefault();
             RememberWatchedPage();
         }
@@ -297,7 +309,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         DiscoverySnapshot = null;
         OnPropertyChanged(nameof(DiscoverySnapshot));
         var operationVersion = ++version;
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         readCancellation = cancellation;
         IsBusy = true;
         NotifyScope();
@@ -318,13 +330,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
                 return;
             }
             var refreshedPager = CreatePager();
-            var deliveries = new List<MessageDelivery>();
-            while (deliveries.Count < target && refreshedPager.HasMore)
-            {
-                var page = await refreshedPager.LoadNextAsync(Math.Min(200, target - deliveries.Count), cancellation.Token);
-                deliveries.AddRange(page);
-                if (page.Count == 0) break;
-            }
+            var deliveries = await ReadAsync(refreshedPager, target, cancellation);
             if (operationVersion != version) return;
             pager = refreshedPager;
             ApplyRefreshedDeliveries(deliveries);
@@ -341,12 +347,25 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         }
     }
 
+    // Reads up to target deliveries, giving each page the whole timeout.
+    private static async Task<List<MessageDelivery>> ReadAsync(DeliveryPager source, int target, CancellationTokenSource cancellation)
+    {
+        var deliveries = new List<MessageDelivery>();
+        while (deliveries.Count < target && source.HasMore)
+        {
+            cancellation.CancelAfter(ReadTimeout);
+            var page = await source.LoadNextAsync(Math.Min(DeliveryPager.MaximumPageSize, target - deliveries.Count), cancellation.Token);
+            deliveries.AddRange(page);
+            if (page.Count == 0) break;
+        }
+        return deliveries;
+    }
+
     /// <summary>Counts refreshes of the listed rows, which can change them in place without changing the list.</summary>
     public int RowsRevision { get; private set; }
 
     private void ApplyRefreshedDeliveries(IReadOnlyList<MessageDelivery> deliveries)
     {
-        RowsRevision++;
         MessageRow? oldFocused = FocusedMessage;
         DeliveryIdentity? oldFocusedKey = oldFocused?.Key;
         var oldRows = Messages.ToDictionary(row => row.Key);
@@ -354,8 +373,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         var observedKeys = new HashSet<DeliveryIdentity>();
         foreach (MessageDelivery delivery in deliveries)
         {
-            if (deleted.Contains(delivery.Identity)) continue;
-            observedKeys.Add(delivery.Identity);
+            if (deleted.Contains(delivery.Identity) || !observedKeys.Add(delivery.Identity)) continue;
             if (oldRows.TryGetValue(delivery.Identity, out MessageRow? existing))
             {
                 existing.UpdateDelivery(delivery);
@@ -377,6 +395,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         }
 
         ReconcileMessages(rows);
+        RowsRevision++;
         FocusedMessage = oldFocusedKey is not null
             ? Messages.FirstOrDefault(row => row.Key == oldFocusedKey) ?? Messages.FirstOrDefault()
             : Messages.FirstOrDefault();
@@ -424,37 +443,67 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
 
     private void ReconcileMessages(IReadOnlyList<MessageRow> desiredRows)
     {
+        var desiredIndexes = new Dictionary<MessageRow, int>(desiredRows.Count);
+        for (int index = 0; index < desiredRows.Count; index++) desiredIndexes.TryAdd(desiredRows[index], index);
+        if (!Messages.Any(desiredIndexes.ContainsKey))
+        {
+            ReplaceMessages(desiredRows);
+            return;
+        }
+
+        // Rows that left go first: while they stay, every row after them would have to move.
+        for (int index = Messages.Count - 1; index >= 0; index--)
+        {
+            if (desiredIndexes.ContainsKey(Messages[index])) continue;
+            Messages[index].PropertyChanged -= RowChanged;
+            Messages.RemoveAt(index);
+        }
+        var existing = Messages.ToHashSet();
+        MoveMisplacedToEnd(desiredIndexes);
         for (int index = 0; index < desiredRows.Count; index++)
         {
             MessageRow desired = desiredRows[index];
-            if (index < Messages.Count && ReferenceEquals(Messages[index], desired))
-                continue;
-
-            int existingIndex = -1;
-            for (int candidate = index + 1; candidate < Messages.Count; candidate++)
-            {
-                if (ReferenceEquals(Messages[candidate], desired))
-                {
-                    existingIndex = candidate;
-                    break;
-                }
-            }
-
-            if (existingIndex >= 0)
-                Messages.Move(existingIndex, index);
+            if (index < Messages.Count && ReferenceEquals(Messages[index], desired)) continue;
+            if (existing.Contains(desired)) Messages.Move(Messages.IndexOf(desired), index);
             else
             {
                 desired.PropertyChanged += RowChanged;
                 Messages.Insert(index, desired);
             }
         }
+    }
 
-        while (Messages.Count > desiredRows.Count)
+    // Keeps the longest run of rows already in the desired order where it is, so one misplaced row moves alone.
+    private void MoveMisplacedToEnd(IReadOnlyDictionary<MessageRow, int> desiredIndexes)
+    {
+        var order = Messages.Select(row => desiredIndexes[row]).ToArray();
+        var stable = LongestIncreasingRun(order);
+        int end = order.Length - 1;
+        for (int index = end; index >= 0; index--)
         {
-            MessageRow removed = Messages[^1];
-            removed.PropertyChanged -= RowChanged;
-            Messages.RemoveAt(Messages.Count - 1);
+            if (stable.Contains(order[index])) continue;
+            if (index != end) Messages.Move(index, end);
+            end--;
         }
+    }
+
+    // The values of a longest increasing subsequence.
+    private static HashSet<int> LongestIncreasingRun(int[] values)
+    {
+        var tails = new List<int>(); // per run length, the index of the smallest value that ends such a run
+        var previous = new int[values.Length];
+        var byValue = Comparer<int>.Create((left, right) => values[left].CompareTo(values[right]));
+        for (int index = 0; index < values.Length; index++)
+        {
+            int length = tails.BinarySearch(index, byValue);
+            if (length < 0) length = ~length;
+            previous[index] = length == 0 ? -1 : tails[length - 1];
+            if (length == tails.Count) tails.Add(index);
+            else tails[length] = index;
+        }
+        var run = new HashSet<int>(tails.Count);
+        for (int index = tails.Count == 0 ? -1 : tails[^1]; index >= 0; index = previous[index]) run.Add(values[index]);
+        return run;
     }
 
     private void AddRow(MessageRow row)

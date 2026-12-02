@@ -149,7 +149,7 @@ public sealed class InvestigationWatchNotificationRenderTests
 
     private static MessageRow Row(string name, bool deadLetter, string? topic = null)
     {
-        var message = new ExplorerMessage("notification-proof", 42, "{}", "{}", 2, DateTimeOffset.UtcNow,
+        var message = new ExplorerMessage("notification-proof", 42, "{}", 2, DateTimeOffset.UtcNow,
             null, 1, "application/json", null, null, "Checkout", new Dictionary<string, object?>(), new Dictionary<string, object?>());
         return new MessageRow(new MessageDelivery(new DeliveryIdentity(1,
             new EntityAddress(topic is null ? EntityKind.Queue : EntityKind.Subscription, name, topic),

@@ -47,6 +47,27 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task A_read_saves_only_changed_preferences_and_retries_a_failed_save()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var workspace = fixture.Workspace;
+        await workspace.RunReadAsync(workspace.Browse.RefreshAsync);
+        int saves = 0;
+        fixture.Store.BeforeSave = () => { saves++; return Task.CompletedTask; };
+
+        await workspace.RunReadAsync(workspace.Browse.RefreshAsync);
+        Assert.Equal(0, saves);
+        await workspace.RunReadAsync(() => workspace.Browse.SelectAsync(fixture.Topic, deadLetter: false));
+        Assert.Equal((1, fixture.Topic.Path), (saves, fixture.Store.Saved.SelectedEntityPath));
+
+        fixture.Store.BeforeSave = () => throw new InvalidOperationException();
+        await workspace.RunReadAsync(() => workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true));
+        fixture.Store.BeforeSave = () => { saves++; return Task.CompletedTask; };
+        await workspace.RunReadAsync(workspace.Browse.RefreshAsync);
+        Assert.Equal((2, fixture.Queue.Path), (saves, fixture.Store.Saved.SelectedEntityPath));
+    }
+
+    [Fact]
     public async Task The_bucket_tabs_browse_the_selected_entity_but_not_while_searching()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

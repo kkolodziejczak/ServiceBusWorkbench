@@ -368,7 +368,7 @@ public sealed class InvestigationWatchWorkflowTests
             }
             return values.GetValueOrDefault(address.Name, [])
                 .Where(sequence => sequence >= (fromSequenceNumber ?? 0)).Take(take)
-                .Select(sequence => new ExplorerMessage($"message-{sequence}", sequence, "{}", "{}", 2,
+                .Select(sequence => new ExplorerMessage($"message-{sequence}", sequence, "{}", 2,
                     null, null, 0, null, null, null, null, new Dictionary<string, object?>(),
                     new Dictionary<string, object?>())).ToArray();
         }

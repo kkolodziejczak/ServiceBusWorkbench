@@ -149,7 +149,7 @@ public sealed class InspectorEditabilityStatusTests
     private static MessageRow CreateRow(EntityAddress source, MessageBucket bucket, string id)
     {
         var message = new ExplorerMessage(
-            id, 1, "{\"body\":true}", "{\"body\":true}", 1, BaselineClock.Instance.GetUtcNow(), null, 0,
+            id, 1, "{\"body\":true}", 1, BaselineClock.Instance.GetUtcNow(), null, 0,
             "application/json", "correlation-" + id, null, null, new Dictionary<string, object?>(),
             new Dictionary<string, object?>());
         return new MessageRow(new MessageDelivery(

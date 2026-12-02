@@ -461,7 +461,7 @@ public sealed class InvestigationScopeColumnsRenderTests
             int take, long? fromSequenceNumber, CancellationToken cancellationToken)
         {
             if (bucket != MessageBucket.Active) return Task.FromResult<IReadOnlyList<ExplorerMessage>>([]);
-            ExplorerMessage message = new("billing-1", 1, "{}", "{}", 2, BaselineClock.Instance.GetUtcNow(), null, 0,
+            ExplorerMessage message = new("billing-1", 1, "{}", 2, BaselineClock.Instance.GetUtcNow(), null, 0,
                 "application/json", "order-1", null, "OrderCreated", new Dictionary<string, object?>(), new Dictionary<string, object?>());
             return Task.FromResult<IReadOnlyList<ExplorerMessage>>([message]);
         }

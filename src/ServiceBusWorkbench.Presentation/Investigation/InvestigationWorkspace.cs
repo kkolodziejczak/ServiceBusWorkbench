@@ -358,7 +358,7 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
                 SelectedEntityPath = Browse.SelectedEntity?.Path ?? "",
                 DeadLetter = Browse.IsDeadLetter
             };
-            await SaveCurrentAsync();
+            if (preferences != saved) await SaveCurrentAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { ReportFailure(exception); }
@@ -386,7 +386,7 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
     /// </summary>
     private async Task SaveChangeAsync(Func<WorkspacePreferences, WorkspacePreferences> change, CancellationToken cancellationToken)
     {
-        await store.SaveAsync(change(preferences), cancellationToken);
+        await StoreAsync(change(preferences), cancellationToken);
         preferences = change(preferences);
     }
 
@@ -395,9 +395,19 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
         // Shutdown can precede the initial load; never replace saved profiles with startup defaults.
         if (!initialized) return;
         await saveGate.WaitAsync();
-        try { await store.SaveAsync(preferences, CancellationToken.None); }
+        try { await StoreAsync(preferences, CancellationToken.None); }
         catch (Exception) { Log("Preferences could not be saved. Session changes remain available.", true); }
         finally { saveGate.Release(); }
+    }
+
+    private WorkspacePreferences? saved;
+
+    // Every save goes through here, so a read that changed nothing can tell that its preferences are already saved.
+    private async Task StoreAsync(WorkspacePreferences value, CancellationToken cancellationToken)
+    {
+        saved = null;
+        await store.SaveAsync(value, cancellationToken);
+        saved = value;
     }
 
     private void NotifyConnection()

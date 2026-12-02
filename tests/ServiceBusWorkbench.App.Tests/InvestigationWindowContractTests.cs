@@ -196,7 +196,7 @@ public sealed class InvestigationWindowContractTests
     }
 
     private static ExplorerMessage CreateMessage(string id, string? correlationId = null, string body = "{}") =>
-        new(id, 1, body, body, body.Length, BaselineClock.Instance.GetUtcNow(), null, 0, "application/json", correlationId,
+        new(id, 1, body, body.Length, BaselineClock.Instance.GetUtcNow(), null, 0, "application/json", correlationId,
             null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>());
 
     private static void PumpFor(TimeSpan duration)

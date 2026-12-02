@@ -76,7 +76,6 @@ public sealed class MessageProjectionTests
         Assert.Equal("message-1", message.MessageId);
         Assert.Equal(42, message.SequenceNumber);
         Assert.Equal("Hi", message.Body);
-        Assert.Equal("Hi", message.BodyPreview);
         Assert.Equal(2, message.BodySizeBytes);
         Assert.Equal("subject-1", message.Subject);
         Assert.Equal(TimeSpan.Zero, message.EnqueuedTime?.Offset);

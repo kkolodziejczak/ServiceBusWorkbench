@@ -176,7 +176,7 @@ public sealed class ReplayReviewViewModelTests
 
     private static PreparedReplay Prepared(int sequence, EntityAddress? source = null, string? messageId = null, string? editedBody = null)
     {
-        var message = new ExplorerMessage(messageId ?? $"message-{sequence}", sequence, "{}", "{}", 2, null, null, 0, "application/json",
+        var message = new ExplorerMessage(messageId ?? $"message-{sequence}", sequence, "{}", 2, null, null, 0, "application/json",
             null, null, null, new Dictionary<string, object?>(), new Dictionary<string, object?>());
         MessageDelivery delivery = new(new(1, source ?? Queue, MessageBucket.DeadLetter, sequence), message);
         return new PreparedReplay("local", "namespace", delivery, ReplayLineage.Reserve(delivery, []), editedBody);

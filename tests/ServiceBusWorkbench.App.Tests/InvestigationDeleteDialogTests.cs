@@ -129,7 +129,7 @@ public sealed class InvestigationDeleteDialogTests
     private static MessageDelivery Delivery(int sequence)
     {
         string longText = new('W', 300);
-        var message = new ExplorerMessage(longText, sequence, longText, longText, 300, null, null, 0, "text/plain", null, null, null,
+        var message = new ExplorerMessage(longText, sequence, longText, 300, null, null, 0, "text/plain", null, null, null,
             new Dictionary<string, object?>(), new Dictionary<string, object?>());
         return new(new(1, new(EntityKind.Queue, longText + sequence), MessageBucket.DeadLetter, sequence), message);
     }
