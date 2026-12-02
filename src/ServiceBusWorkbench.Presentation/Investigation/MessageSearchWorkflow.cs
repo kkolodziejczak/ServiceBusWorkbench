@@ -331,14 +331,18 @@ public sealed class MessageSearchWorkflow : ObservableObject
         scannedDeliveries += result.ScannedDeliveries;
 
         var known = accumulated.Select(item => item.Identity).ToHashSet();
+        var added = new List<MessageDelivery>();
         foreach (MessageDelivery delivery in result.Matches)
         {
-            if (!deleted.Contains(delivery.Identity) && known.Add(delivery.Identity)) accumulated.Add(delivery);
+            if (deleted.Contains(delivery.Identity) || !known.Add(delivery.Identity)) continue;
+            accumulated.Add(delivery);
+            added.Add(delivery);
         }
 
         complete = result.IsComplete && discoveryComplete && discoveryIssues.Count == 0;
         discoveredScanComplete = result.IsComplete;
-        RebuildPresentation();
+        AppendMessages(added);
+        RebuildRoots();
         Status = totalBudget?.IsCancellationRequested == true
             && operation?.IsCancellationRequested != true
             && !result.IsComplete
@@ -382,26 +386,33 @@ public sealed class MessageSearchWorkflow : ObservableObject
         var visible = accumulated.Where(IsInScope).ToList();
         MessageRow? previousFocus = FocusedMessage;
         Messages.Clear();
-        foreach (MessageDelivery delivery in visible)
-        {
-            if (rows.TryGetValue(delivery.Identity, out MessageRow? row))
-            {
-                row.UpdateDelivery(delivery);
-            }
-            else
-            {
-                row = new MessageRow(delivery, preferences.TimestampDisplay, preferences.DateFormat);
-                rows.Add(delivery.Identity, row);
-                row.PropertyChanged += MessageRow_PropertyChanged;
-            }
-
-            Messages.Add(row);
-        }
+        foreach (MessageDelivery delivery in visible) Messages.Add(RowFor(delivery));
 
         FocusedMessage = previousFocus is not null && Messages.Contains(previousFocus)
             ? previousFocus
             : Messages.FirstOrDefault();
         CountSummary = $"{Messages.Count:N0} matches · {scannedDeliveries:N0} scanned";
+    }
+
+    // Each search slice only adds matches, so it appends them instead of rebuilding the whole list.
+    private void AppendMessages(IReadOnlyList<MessageDelivery> added)
+    {
+        foreach (MessageDelivery delivery in added.Where(IsInScope)) Messages.Add(RowFor(delivery));
+        FocusedMessage ??= Messages.FirstOrDefault();
+        CountSummary = $"{Messages.Count:N0} matches · {scannedDeliveries:N0} scanned";
+    }
+
+    private MessageRow RowFor(MessageDelivery delivery)
+    {
+        if (rows.TryGetValue(delivery.Identity, out MessageRow? row))
+        {
+            row.UpdateDelivery(delivery);
+            return row;
+        }
+        row = new MessageRow(delivery, preferences.TimestampDisplay, preferences.DateFormat);
+        rows.Add(delivery.Identity, row);
+        row.PropertyChanged += MessageRow_PropertyChanged;
+        return row;
     }
 
     private void RebuildRoots()

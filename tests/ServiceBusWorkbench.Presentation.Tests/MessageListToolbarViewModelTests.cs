@@ -78,6 +78,24 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Continuing_a_search_adds_the_new_matches_without_rebuilding_the_list()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        await fixture.Workspace.ApplyPreferencesAsync(fixture.Workspace.Preferences with { SearchDeliveryBudget = 1 });
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        await fixture.Workspace.Search.StartAsync("checkout*", defaultMessageId: true);
+        var first = fixture.Workspace.Search.Messages.ToArray();
+        var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        fixture.Workspace.Search.Messages.CollectionChanged += (_, e) => changes.Add(e.Action);
+
+        while (!fixture.Workspace.Search.IsComplete) await toolbar.LoadMoreAsync();
+
+        Assert.Equal(3, fixture.Workspace.Search.Messages.Count);
+        Assert.Equal(first, fixture.Workspace.Search.Messages.Take(first.Length));
+        Assert.All(changes, action => Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Add, action));
+    }
+
+    [Fact]
     public async Task Load_more_continues_a_stopped_search()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

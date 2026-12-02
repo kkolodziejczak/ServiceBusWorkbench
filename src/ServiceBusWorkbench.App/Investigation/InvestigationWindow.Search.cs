@@ -14,7 +14,8 @@ public partial class InvestigationWindow
     private double browseScrollOffset;
     private long? suggestionGeneration;
 
-    private void UpdateSearchSurface()
+    /// <param name="listChanged">The message list may have new rows, so the suggestions track it again.</param>
+    private void UpdateSearchSurface(bool listChanged = true)
     {
         if (!workspace.IsConnected)
         {
@@ -31,7 +32,7 @@ public partial class InvestigationWindow
             SuggestionsPopup.IsOpen = false;
             MessageLibraryPrototype.CloseLibrarySearchSuggestions();
         }
-        suggestions.Track(workspace.Surface.Messages);
+        if (listChanged) suggestions.Track(workspace.Surface.Messages);
         var state = searchSurface.StateFor(ActualWidth >= 1200, SearchBox.Text,
             MessageLibraryPrototype.Visibility == Visibility.Visible);
         SearchStatusPanel.Visibility = state.IsSearching ? Visibility.Visible : Visibility.Collapsed;

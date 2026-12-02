@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -174,10 +176,11 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
     private void SurfaceChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (!ready) return;
+        bool listChanged = TakeMessageListChanged();
         if (!workspace.Surface.IsBusy && namespaceTreeReconciliation) ScheduleNamespaceSelectionRestore();
         UpdateWatchSurface();
         SynchronizeBucketTabs();
-        UpdateMessageColumns();
+        if (listChanged) UpdateMessageColumns();
         if (MessageGrid.SelectedItem != workspace.Surface.FocusedMessage)
             MessageGrid.SelectedItem = workspace.Surface.FocusedMessage;
         EmptyResults.Visibility = workspace.Surface.Messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -194,9 +197,31 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         ScheduleNamespaceSelectionRestore();
         if (MessageLibraryPrototype.Visibility == Visibility.Visible)
             FilterWorkbenchNamespaces(SearchBox.Text);
-        UpdateSearchSurface();
+        UpdateSearchSurface(listChanged);
         UpdateInspector();
     }
+
+    private ObservableCollection<MessageRow>? watchedMessages;
+    private bool messageListChanged = true;
+
+    // Column discovery and search suggestions read every row, so the surface handler runs them only when the list
+    // itself changed (or the surface switched lists), not when a row is checked or the status changes.
+    private bool TakeMessageListChanged()
+    {
+        var current = workspace.Surface.Messages;
+        if (!ReferenceEquals(current, watchedMessages))
+        {
+            if (watchedMessages is not null) watchedMessages.CollectionChanged -= MessageListChanged;
+            watchedMessages = current;
+            current.CollectionChanged += MessageListChanged;
+            messageListChanged = true;
+        }
+        bool changed = messageListChanged;
+        messageListChanged = false;
+        return changed;
+    }
+
+    private void MessageListChanged(object? sender, NotifyCollectionChangedEventArgs e) => messageListChanged = true;
 
     private void InspectorChanged(object? sender, PropertyChangedEventArgs e) => UpdateInspector();
 
