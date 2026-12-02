@@ -11,40 +11,72 @@ public sealed class ReplayObserver(IInvestigationEntityBrowser browser, IService
     {
         ArgumentNullException.ThrowIfNull(ids);
         if (maxDeliveries < 1 || timeBudget <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(maxDeliveries));
-        string[] exactIds = ids.Distinct(StringComparer.Ordinal).ToArray();
-        if (exactIds.Length == 0) return new(new Dictionary<string, ReplayObservation>());
-        string queryText = string.Join(" OR ", exactIds.Select(id => "message:" + MessageSearchQuery.QuoteLiteral(id)));
-        if (!MessageSearchQuery.TryParse(queryText, out var query, out var problem)) throw new ArgumentException(problem);
+        var exactIds = ids.ToHashSet(StringComparer.Ordinal);
+        if (exactIds.Count == 0) return new(new Dictionary<string, ReplayObservation>());
+        if (exactIds.Contains(null!)) throw new ArgumentNullException(nameof(ids), "Replay IDs cannot be null.");
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeBudget);
         int sourceCount = 0;
-        int scanned = 0;
-        bool complete = false;
-        string? limitation = null;
-        IReadOnlyList<MessageDelivery> matches = [];
+        var scan = new ObservationScan();
+        string? limitation;
         try
         {
             var snapshot = await browser.DiscoverAsync(deadline.Token);
             var sources = snapshot.Entities.Where(entity => entity.Entity.Kind != EntityKind.Topic)
                 .Select(entity => new EntityAddress(entity.Entity.Kind, entity.Entity.Name, entity.Entity.TopicName)).Distinct().ToArray();
             sourceCount = sources.Length;
-            var search = new DeliverySearch(messages);
-            search.Reset(generation, sources, query!, defaultMessageId: true);
-            var result = await search.ScanNextAsync(maxDeliveries, timeBudget, deadline.Token);
-            scanned = result.ScannedDeliveries;
-            matches = result.Matches;
-            complete = snapshot.IsComplete && snapshot.Issues.Count == 0 && result.IsComplete && !deadline.IsCancellationRequested;
-            if (!complete) limitation = !snapshot.IsComplete || snapshot.Issues.Count > 0
-                ? "Namespace discovery was incomplete." : $"Scan incomplete: {result.StopReason}.";
+            await ScanBucketsAsync(scan, exactIds, sources, generation, maxDeliveries, timeBudget, deadline.Token);
+            limitation = GetLimitation(snapshot, scan, deadline.Token);
         }
         catch (OperationCanceledException) { limitation = "The scan was canceled or reached its time limit."; }
         catch (Exception) { limitation = "The namespace or a receiving source was unavailable."; }
 
         var checkedAt = (timeProvider ?? TimeProvider.System).GetUtcNow();
-        return new(exactIds.ToDictionary(id => id, id => new ReplayObservation(checkedAt, complete, sourceCount, scanned,
-            matches.Where(delivery => delivery.Message.MessageId == id)
-                .Select(delivery => new ReplayLocation(delivery.Identity.Source, delivery.Identity.Bucket,
-                    delivery.Identity.Bucket == MessageBucket.DeadLetter ? "Dead letter" : delivery.Message.BrokerState?.ToString() ?? "Main queue"))
-                .Distinct().ToArray(), limitation), StringComparer.Ordinal));
+        var locations = scan.Matches.ToLookup(
+            delivery => delivery.Message.MessageId, ToReplayLocation, StringComparer.Ordinal);
+        return new(exactIds.ToDictionary(id => id, id => new ReplayObservation(checkedAt, limitation is null,
+            sourceCount, scan.ScannedDeliveries, locations[id].Distinct().ToArray(), limitation), StringComparer.Ordinal));
+    }
+
+    private async Task ScanBucketsAsync(ObservationScan scan, HashSet<string> ids, EntityAddress[] sources,
+        long generation, int maxDeliveries, TimeSpan timeBudget, CancellationToken cancellationToken)
+    {
+        var search = new DeliverySearch(messages);
+        // Finish Active before starting any DLQ peek, so a copy moved before its Active page can still be found.
+        foreach (MessageBucket bucket in new[] { MessageBucket.Active, MessageBucket.DeadLetter })
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int remaining = maxDeliveries - scan.ScannedDeliveries;
+            if (remaining == 0)
+            {
+                scan.IncompleteReason ??= DeliverySearchStopReason.MaxDeliveries;
+                return;
+            }
+
+            search.ResetBucket(generation, sources, bucket, delivery => ids.Contains(delivery.Message.MessageId));
+            var result = await search.ScanNextAsync(remaining, timeBudget, cancellationToken);
+            scan.ScannedDeliveries += result.ScannedDeliveries;
+            scan.Matches.AddRange(result.Matches);
+            if (!result.IsComplete) scan.IncompleteReason ??= result.StopReason;
+        }
+    }
+
+    private static string? GetLimitation(EntityDiscoverySnapshot snapshot, ObservationScan scan, CancellationToken token)
+    {
+        if (!snapshot.IsComplete || snapshot.Issues.Count > 0) return "Namespace discovery was incomplete.";
+        if (token.IsCancellationRequested) return "The scan was canceled or reached its time limit.";
+        return scan.IncompleteReason is { } reason ? $"Scan incomplete: {reason}." : null;
+    }
+
+    private static ReplayLocation ToReplayLocation(MessageDelivery delivery) =>
+        new(delivery.Identity.Source, delivery.Identity.Bucket,
+            delivery.Identity.Bucket == MessageBucket.DeadLetter ? "Dead letter" : delivery.Message.BrokerState?.ToString() ?? "Main queue");
+
+    private sealed class ObservationScan
+    {
+        public List<MessageDelivery> Matches { get; } = [];
+        public int ScannedDeliveries { get; set; }
+        public DeliverySearchStopReason? IncompleteReason { get; set; }
     }
 }

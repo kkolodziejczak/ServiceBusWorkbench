@@ -40,8 +40,7 @@ public sealed class DeliverySearch
     private int _nextSourceIndex;
     private long _configurationVersion;
     private ScanOperation? _activeScan;
-    private MessageSearchQuery? _query;
-    private bool _defaultMessageId;
+    private Func<MessageDelivery, bool>? _matches;
 
     public DeliverySearch(IServiceBusMessageService messageService, TimeProvider? timeProvider = null)
     {
@@ -58,24 +57,29 @@ public sealed class DeliverySearch
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(query);
 
-        List<SourceState> nextSources = sources
+        EntityAddress[] receivingSources = sources
             .Where(source => source is not null && source.Kind != EntityKind.Topic)
-            .Distinct()
-            .Select(source => new SourceState(source, generation, MessageBucket.Active))
-            .Concat(sources
-                .Where(source => source is not null && source.Kind != EntityKind.Topic)
-                .Distinct()
-                .Select(source => new SourceState(source, generation, MessageBucket.DeadLetter)))
-            .ToList();
+            .Distinct().ToArray();
+        ResetSources(
+            receivingSources.Select(source => new SourceState(source, generation, MessageBucket.Active))
+                .Concat(receivingSources.Select(source => new SourceState(source, generation, MessageBucket.DeadLetter)))
+                .ToList(),
+            delivery => query.Matches(delivery.Message.MessageId, delivery.Message.CorrelationId, defaultMessageId));
+    }
 
+    internal void ResetBucket(long generation, IReadOnlyList<EntityAddress> receivingSources, MessageBucket bucket,
+        Func<MessageDelivery, bool> matches) =>
+        ResetSources(receivingSources.Select(source => new SourceState(source, generation, bucket)).ToList(), matches);
+
+    private void ResetSources(List<SourceState> sources, Func<MessageDelivery, bool> matches)
+    {
         lock (_gate)
         {
             _activeScan?.Cancel();
             _configurationVersion++;
-            _sources = nextSources;
+            _sources = sources;
             _nextSourceIndex = 0;
-            _query = query;
-            _defaultMessageId = defaultMessageId;
+            _matches = matches;
         }
     }
 
@@ -90,7 +94,7 @@ public sealed class DeliverySearch
         ScanOperation operation;
         lock (_gate)
         {
-            if (_query is null)
+            if (_matches is null)
             {
                 throw new InvalidOperationException("Reset must be called before scanning.");
             }
@@ -100,8 +104,7 @@ public sealed class DeliverySearch
                 _configurationVersion,
                 SnapshotSources(_sources),
                 _nextSourceIndex,
-                _query,
-                _defaultMessageId,
+                _matches,
                 cancellationToken);
             _activeScan = operation;
         }
@@ -186,10 +189,7 @@ public sealed class DeliverySearch
                     madeProgress = true;
                     operation.NextSourceIndex = (sourceIndex + 1) % operation.Sources.Count;
 
-                    if (operation.Query.Matches(
-                        delivery.Message.MessageId,
-                        delivery.Message.CorrelationId,
-                        operation.DefaultMessageId))
+                    if (operation.Matches(delivery))
                     {
                         matches.Add(delivery);
                     }
@@ -467,23 +467,20 @@ public sealed class DeliverySearch
             long configurationVersion,
             List<SourceState> sources,
             int nextSourceIndex,
-            MessageSearchQuery query,
-            bool defaultMessageId,
+            Func<MessageDelivery, bool> matches,
             CancellationToken cancellationToken)
         {
             ConfigurationVersion = configurationVersion;
             Sources = sources;
             NextSourceIndex = nextSourceIndex;
-            Query = query;
-            DefaultMessageId = defaultMessageId;
+            Matches = matches;
             _cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         }
 
         public long ConfigurationVersion { get; }
         public List<SourceState> Sources { get; }
         public int NextSourceIndex { get; set; }
-        public MessageSearchQuery Query { get; }
-        public bool DefaultMessageId { get; }
+        public Func<MessageDelivery, bool> Matches { get; }
         public CancellationToken CancellationToken => _cancellationSource.Token;
 
         public void Cancel() => _cancellationSource.Cancel();
