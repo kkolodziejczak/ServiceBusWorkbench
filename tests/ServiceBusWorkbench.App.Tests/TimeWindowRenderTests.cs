@@ -94,6 +94,14 @@ public sealed class TimeWindowRenderTests
             window.UpdateLayout();
             Assert.Contains(workspace.Browse.Messages, row => RowVisible(window, row));
             VisualBaseline.AssertMatches(window, $"time-windows-pill-{width}x{height}");
+
+            // Moved apart, each handle carries its own time tag.
+            popup.IsOpen = true;
+            var strip = (TimeStrip)window.FindName("TimeWindowStrip");
+            ((TimeWindowPicker)strip.DataContext).MoveEnd(0.75);
+            popup.Child.UpdateLayout();
+            Assert.NotEqual("10:21", strip.EndLabel);
+            VisualBaseline.AssertMatches(window, $"time-windows-strip-apart-{width}x{height}", popup);
         }
         finally
         {

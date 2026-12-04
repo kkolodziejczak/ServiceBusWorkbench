@@ -8,12 +8,17 @@ using ServiceBusWorkbench.Presentation.Investigation;
 namespace ServiceBusWorkbench.App.Investigation;
 
 /// <summary>
-/// The time strip of Time windows 1: message bars over a time axis, the window shaded between two lines that can be
-/// dragged, or moved with the arrow keys (Shift moves the start line). It only draws and reports; the view model decides.
+/// The time strip of Time windows 1: message bars over a time axis, the window shaded between two lines. Each line runs
+/// below the axis to an upward handle with its time in a tag under it (v5, as App Insights draws them). A line, its
+/// handle or its tag can be dragged, with a resize pointer on hover, or moved with the arrow keys (Shift moves the start
+/// line). It only draws and reports; the view model decides.
 /// </summary>
 public sealed class TimeStrip : FrameworkElement
 {
     private const double BarArea = 28, AxisGap = 4, MetaSize = 12;
+    // Below the axis: the tick labels, then each line's handle (an upward triangle) and its time tag.
+    private const double HandleTip = BarArea + 22, HandleSize = 8, HandleHalfWidth = 6, TagTop = HandleTip + HandleSize + 2,
+        TagHeight = 18, TagPadding = 6, GrabDistance = 6;
 
     public static readonly DependencyProperty BarsProperty = Register<IReadOnlyList<TimeStripBar>>(nameof(Bars), []);
     public static readonly DependencyProperty TicksProperty = Register<IReadOnlyList<TimeStripTick>>(nameof(Ticks), []);
@@ -24,11 +29,12 @@ public sealed class TimeStrip : FrameworkElement
     public static readonly DependencyProperty HasWindowProperty = Register(nameof(HasWindow), false);
 
     private bool? draggingStart;
+    private TimeStripHandle hovered;
 
     public TimeStrip()
     {
         Focusable = true;
-        Height = BarArea + AxisGap + 2 * MetaSize + 12;
+        Height = TagTop + TagHeight + 2;
         FocusVisualStyle = null;
     }
 
@@ -68,27 +74,62 @@ public sealed class TimeStrip : FrameworkElement
                 new Rect(index * slot + 1, BarArea - height, Math.Max(1, slot - 2), height));
         }
         drawing.DrawLine(new Pen(muted, 1), new Point(0, BarArea + 0.5), new Point(width, BarArea + 0.5));
-        foreach (var tick in Ticks) DrawText(drawing, tick.Label, tick.Fraction * width, BarArea + AxisGap, secondary, FontWeights.Normal);
+        foreach (var tick in Ticks) DrawText(drawing, tick.Label, tick.Fraction * width, BarArea + AxisGap, secondary);
         if (!HasWindow) return;
-        var pen = new Pen(primary, 2);
-        double start = StartFraction * width, end = EndFraction * width, labels = BarArea + AxisGap + MetaSize + 4;
-        drawing.DrawLine(pen, new Point(start, 0), new Point(start, BarArea));
-        drawing.DrawLine(pen, new Point(end, 0), new Point(end, BarArea));
-        // Lines too close for two labels share one, centred between them.
-        if (end - start < Measure(StartLabel).Width / 2 + Measure(EndLabel).Width / 2 + 8)
-            DrawText(drawing, $"{StartLabel}–{EndLabel}", (start + end) / 2, labels, primary, FontWeights.SemiBold);
-        else
+        Brush darker = BrushOf("PrimaryPressedBrush");
+        Brush Shade(TimeStripHandle handle) => hovered == handle ? darker : primary;
+        DrawHandle(drawing, StartFraction * width, Shade(TimeStripHandle.Start));
+        DrawHandle(drawing, EndFraction * width, Shade(TimeStripHandle.End));
+        foreach (var tag in Tags())
         {
-            DrawText(drawing, StartLabel, start, labels, primary, FontWeights.SemiBold);
-            DrawText(drawing, EndLabel, end, labels, primary, FontWeights.SemiBold);
+            drawing.DrawRoundedRectangle(Shade(tag.Handle), null, tag.Bounds, 3, 3);
+            drawing.DrawText(tag.Text, new Point(tag.Bounds.Left + TagPadding, tag.Bounds.Top + (TagHeight - tag.Text.Height) / 2));
         }
     }
 
-    private void DrawText(DrawingContext drawing, string text, double centre, double top, Brush brush, FontWeight weight)
+    private void DrawText(DrawingContext drawing, string text, double centre, double top, Brush brush)
     {
-        var formatted = Measure(text, brush, weight);
+        var formatted = Measure(text, brush, FontWeights.Normal);
         double left = Math.Clamp(centre - formatted.Width / 2, 0, Math.Max(0, ActualWidth - formatted.Width));
         drawing.DrawText(formatted, new Point(left, top));
+    }
+
+    private static void DrawHandle(DrawingContext drawing, double x, Brush brush)
+    {
+        drawing.DrawLine(new Pen(brush, 2), new Point(x, 0), new Point(x, HandleTip + 1));
+        var triangle = new StreamGeometry();
+        using (var figure = triangle.Open())
+        {
+            figure.BeginFigure(new Point(x, HandleTip), true, true);
+            figure.LineTo(new Point(x + HandleHalfWidth, HandleTip + HandleSize), false, false);
+            figure.LineTo(new Point(x - HandleHalfWidth, HandleTip + HandleSize), false, false);
+        }
+        triangle.Freeze();
+        drawing.DrawGeometry(brush, null, triangle);
+    }
+
+    private sealed record Tag(TimeStripHandle Handle, FormattedText Text, Rect Bounds);
+
+    /// <summary>A time tag under each handle; handles too close for two tags share one, centred between them.</summary>
+    private IEnumerable<Tag> Tags()
+    {
+        double start = StartFraction * ActualWidth, end = EndFraction * ActualWidth;
+        if (end - start < Measure(StartLabel).Width / 2 + Measure(EndLabel).Width / 2 + 2 * TagPadding + 4)
+        {
+            yield return TagAt(hovered == TimeStripHandle.End ? TimeStripHandle.End : TimeStripHandle.Start,
+                $"{StartLabel}–{EndLabel}", (start + end) / 2);
+            yield break;
+        }
+        yield return TagAt(TimeStripHandle.Start, StartLabel, start);
+        yield return TagAt(TimeStripHandle.End, EndLabel, end);
+    }
+
+    private Tag TagAt(TimeStripHandle handle, string label, double centre)
+    {
+        var text = Measure(label, Brushes.White);
+        double width = text.Width + 2 * TagPadding;
+        double left = Math.Clamp(centre - width / 2, 0, Math.Max(0, ActualWidth - width));
+        return new Tag(handle, text, new Rect(left, TagTop, width, TagHeight));
     }
 
     private FormattedText Measure(string text, Brush? brush = null, FontWeight? weight = null)
@@ -100,6 +141,16 @@ public sealed class TimeStrip : FrameworkElement
     }
 
     private Brush BrushOf(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
+
+    /// <summary>The line a pointer at <paramref name="point"/> would grab: near a line or its handle, or on its tag.</summary>
+    public TimeStripHandle HandleAt(Point point)
+    {
+        if (!HasWindow) return TimeStripHandle.None;
+        double toStart = Math.Abs(point.X - StartFraction * ActualWidth), toEnd = Math.Abs(point.X - EndFraction * ActualWidth);
+        bool grabbed = Math.Min(toStart, toEnd) <= GrabDistance || Tags().Any(tag => tag.Bounds.Contains(point));
+        if (!grabbed) return TimeStripHandle.None;
+        return toStart <= toEnd ? TimeStripHandle.Start : TimeStripHandle.End;
+    }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -116,13 +167,33 @@ public sealed class TimeStrip : FrameworkElement
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (draggingStart is not null && IsMouseCaptured) Move(e.GetPosition(this).X);
+        if (draggingStart is not null && IsMouseCaptured)
+        {
+            Hover(draggingStart == true ? TimeStripHandle.Start : TimeStripHandle.End);
+            Move(e.GetPosition(this).X);
+        }
+        else Hover(HandleAt(e.GetPosition(this)));
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         draggingStart = null;
         ReleaseMouseCapture();
+        Hover(HandleAt(e.GetPosition(this)));
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        if (draggingStart is null) Hover(TimeStripHandle.None);
+    }
+
+    // A line the pointer can grab shows the resize pointer and a darker handle.
+    private void Hover(TimeStripHandle handle)
+    {
+        Cursor = handle == TimeStripHandle.None ? null : Cursors.SizeWE;
+        if (hovered == handle) return;
+        hovered = handle;
+        InvalidateVisual();
     }
 
     private void Move(double x)
@@ -141,3 +212,6 @@ public sealed class TimeStrip : FrameworkElement
         e.Handled = true;
     }
 }
+
+/// <summary>Which line of the time strip a pointer is over.</summary>
+public enum TimeStripHandle { None, Start, End }
