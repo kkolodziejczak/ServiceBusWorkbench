@@ -17,7 +17,7 @@ public sealed class TimeWindowViewModel : ObservableObject
     private CancellationTokenSource? loading;
     private TimeWindow? applied;
     private string? appliedPreset;
-    private (EntityNode? Entity, bool DeadLetter, long Connection, bool Connected) scope;
+    private (EntityNode? Entity, bool DeadLetter, long Connection) scope;
     private bool cancelled;
     private bool isAvailable;
     private int loaded;
@@ -167,9 +167,9 @@ public sealed class TimeWindowViewModel : ObservableObject
         IsAvailable = Times().Count > 0;
     }
 
-    // The list's entity, bucket and connection; a profile switch disconnects first.
-    private (EntityNode? Entity, bool DeadLetter, long Connection, bool Connected) ListScope() =>
-        (Browse.SelectedEntity, Browse.IsDeadLetter, Browse.DiscoveryGeneration, Browse.IsConnected);
+    // The list's entity, bucket and connection; disconnecting, also to switch profile, leaves no entity.
+    private (EntityNode? Entity, bool DeadLetter, long Connection) ListScope() =>
+        (Browse.SelectedEntity, Browse.IsDeadLetter, Browse.DiscoveryGeneration);
 
     /// <summary>Another list forgets the window applied to the last one and its preview.</summary>
     private void ForgetWindowOfOtherList()

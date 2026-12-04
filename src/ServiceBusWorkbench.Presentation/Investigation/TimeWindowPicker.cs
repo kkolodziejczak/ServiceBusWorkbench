@@ -123,7 +123,7 @@ public sealed class TimeWindowPicker : ObservableObject
     public void ChoosePreset(string label) => Choose(PresetsNow().Single(preset => preset.Label == label).Window, label);
 
     /// <summary>The preset the window was chosen as, while the display zone is the one its window was worked out in.</summary>
-    public string? Preset => chosenPreset is { } chosen && chosen.Local == Local ? chosen.Label : null;
+    public string? Preset => chosenPreset is { } remembered && remembered.Local == Local ? remembered.Label : null;
 
     private IReadOnlyList<TimeWindowPreset> PresetsNow() => TimeWindows.Presets(clock.GetUtcNow(), DisplayZone);
 
