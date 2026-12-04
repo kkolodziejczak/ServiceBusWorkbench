@@ -425,10 +425,13 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     }
 
     /// <summary>Checks or unchecks every message and announces the new count once, not once per row.</summary>
-    public void SetAllChecked(bool value)
+    public void SetAllChecked(bool value) => SetChecked(_ => value);
+
+    /// <summary>Checks the messages <paramref name="isChecked"/> accepts, unchecks the rest, and announces the count once.</summary>
+    public void SetChecked(Func<MessageRow, bool> isChecked)
     {
         checkingAll = true;
-        try { foreach (var row in Messages) row.IsSelected = value; }
+        try { foreach (var row in Messages) row.IsSelected = isChecked(row); }
         finally { checkingAll = false; }
         OnPropertyChanged(nameof(SelectedCount));
     }

@@ -15,7 +15,8 @@ public sealed class GeneralPreferencesViewModelTests
         TopicPageSize = 100,
         SubscriptionPageSize = 200,
         SearchTimeBudgetSeconds = 60,
-        SearchDeliveryBudget = 50000
+        SearchDeliveryBudget = 50000,
+        TimeWindowGapMinutes = 30
     };
 
     [Fact]
@@ -25,8 +26,8 @@ public sealed class GeneralPreferencesViewModelTests
         var general = new GeneralPreferencesViewModel(new SettingsPersistence(Start, saves.SaveAsync), trayAvailable: true);
 
         Assert.Equal((true, false, true, DateDisplayFormat.Iso), (general.CloseToTray, general.NotificationsEnabled, general.AutoConnectOnSwitch, general.DateFormat));
-        Assert.Equal((25, 100, 200, 60, 50000), (general.QueuePageSize, general.TopicPageSize, general.SubscriptionPageSize,
-            general.SearchTimeBudgetSeconds, general.SearchDeliveryBudget));
+        Assert.Equal((25, 100, 200, 60, 50000, 30), (general.QueuePageSize, general.TopicPageSize, general.SubscriptionPageSize,
+            general.SearchTimeBudgetSeconds, general.SearchDeliveryBudget, general.TimeWindowGapMinutes));
         Assert.True(general.IsEditable);
         Assert.Equal(string.Empty, general.Status);
         Assert.Empty(saves.Requested);
@@ -36,12 +37,12 @@ public sealed class GeneralPreferencesViewModelTests
     public void Saved_values_outside_the_choices_show_the_default_choice_without_saving_it()
     {
         var saves = new SaveScript();
-        var odd = Start with { QueuePageSize = 37, TopicPageSize = 1, SubscriptionPageSize = 999, SearchTimeBudgetSeconds = 5, SearchDeliveryBudget = 7 };
+        var odd = Start with { QueuePageSize = 37, TopicPageSize = 1, SubscriptionPageSize = 999, SearchTimeBudgetSeconds = 5, SearchDeliveryBudget = 7, TimeWindowGapMinutes = 2 };
 
         var general = new GeneralPreferencesViewModel(new SettingsPersistence(odd, saves.SaveAsync), trayAvailable: true);
 
-        Assert.Equal((50, 50, 50, 30, 10000), (general.QueuePageSize, general.TopicPageSize, general.SubscriptionPageSize,
-            general.SearchTimeBudgetSeconds, general.SearchDeliveryBudget));
+        Assert.Equal((50, 50, 50, 30, 10000, 15), (general.QueuePageSize, general.TopicPageSize, general.SubscriptionPageSize,
+            general.SearchTimeBudgetSeconds, general.SearchDeliveryBudget, general.TimeWindowGapMinutes));
         Assert.Empty(saves.Requested);
     }
 
@@ -56,6 +57,7 @@ public sealed class GeneralPreferencesViewModelTests
         { general => general.SubscriptionPageSize = 50, start => start with { SubscriptionPageSize = 50 } },
         { general => general.SearchTimeBudgetSeconds = 10, start => start with { SearchTimeBudgetSeconds = 10 } },
         { general => general.SearchDeliveryBudget = 1000, start => start with { SearchDeliveryBudget = 1000 } },
+        { general => general.TimeWindowGapMinutes = 60, start => start with { TimeWindowGapMinutes = 60 } },
     };
 
     [Theory]

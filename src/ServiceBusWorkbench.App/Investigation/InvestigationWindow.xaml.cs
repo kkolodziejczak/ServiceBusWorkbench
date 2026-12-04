@@ -29,6 +29,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
     private readonly ConnectionBarViewModel connectionBar;
     private readonly ActivityLogViewModel activityLog;
     private readonly MessageListToolbarViewModel listToolbar;
+    private readonly TimeWindowViewModel timeWindows;
     private readonly WindowCloseViewModel windowClose;
     private readonly AutoRefreshTimer refreshTimer;
     private readonly Action<string> copyText;
@@ -66,6 +67,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         connectionBar = new ConnectionBarViewModel(workspace);
         activityLog = new ActivityLogViewModel(workspace);
         listToolbar = new MessageListToolbarViewModel(workspace);
+        timeWindows = new TimeWindowViewModel(workspace);
         windowClose = new WindowCloseViewModel(workspace);
         refreshTimer = new(workspace.Clock, tick => Dispatcher.BeginInvoke(DispatcherPriority.Background, tick));
         InitializeComponent();
@@ -91,6 +93,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         refreshTimer.Tick += RefreshTimerTick;
         MessageGrid.GotKeyboardFocus += MessageGrid_FocusChanged;
         MessageGrid.LostKeyboardFocus += MessageGrid_FocusChanged;
+        InitializeTimeWindows();
         Loaded += WindowLoaded;
         Closing += WindowClosing;
     }

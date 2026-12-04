@@ -22,6 +22,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     private const int DefaultPageSize = 50;
     private const int DefaultSearchTimeBudgetSeconds = 30;
     private const int DefaultSearchDeliveryBudget = 10_000;
+    private const int DefaultTimeWindowGapMinutes = 15;
     private const double DefaultWindowWidth = 1200;
     private const double DefaultWindowHeight = 800;
     private const string DefaultColor = "#0069FA";
@@ -341,6 +342,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
             SearchDeliveryBudget = ValidSearchDeliveryBudget(settings.SearchDeliveryBudget)
                 ? settings.SearchDeliveryBudget
                 : DefaultSearchDeliveryBudget,
+            TimeWindowGapMinutes = ValidTimeWindowGap(settings.TimeWindowGapMinutes) ? settings.TimeWindowGapMinutes : DefaultTimeWindowGapMinutes,
             AutoRefreshSeconds = settings.AutoRefreshSeconds >= 0 ? settings.AutoRefreshSeconds : 0,
             SelectedEntityPath = settings.SelectedEntityPath ?? string.Empty,
             DeadLetter = settings.DeadLetter,
@@ -421,7 +423,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
                 Enum.IsDefined(preferences.DateFormat) ? preferences.DateFormat : DateDisplayFormat.Windows,
                 WriteReplayAttempts(preferences.ReplayAttempts, profileIds),
                 preferences.MessageColumns is null ? null : MessageColumnCatalog.Normalize(preferences.MessageColumns),
-                preferences.MessageColumnOrder is null ? null : MessageColumnCatalog.NormalizeOrder(preferences.MessageColumnOrder, preferences.MessageColumns)));
+                preferences.MessageColumnOrder is null ? null : MessageColumnCatalog.NormalizeOrder(preferences.MessageColumnOrder, preferences.MessageColumns),
+                ValidTimeWindowGap(preferences.TimeWindowGapMinutes) ? preferences.TimeWindowGapMinutes : DefaultTimeWindowGapMinutes));
     }
 
     private static Dictionary<string, IReadOnlyList<ReplayFamilyState>> ReadReplayFamilies(string? protectedValue, HashSet<string> profileIds)
@@ -523,6 +526,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     private static bool ValidSearchTimeBudgetSeconds(int value) => value is 10 or 30 or 60 or 120;
 
     private static bool ValidSearchDeliveryBudget(int value) => value is 1_000 or 10_000 or 50_000 or 100_000;
+    private static bool ValidTimeWindowGap(int value) => value is 5 or 15 or 30 or 60;
 
     private static bool ValidTimestamp(TimestampDisplay value) => value is TimestampDisplay.Utc or TimestampDisplay.Local;
 
@@ -571,7 +575,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
         DateDisplayFormat DateFormat = DateDisplayFormat.Windows,
         string? ReplayAttempts = null,
         IReadOnlyList<string>? MessageColumns = null,
-        IReadOnlyList<string>? MessageColumnOrder = null);
+        IReadOnlyList<string>? MessageColumnOrder = null,
+        int TimeWindowGapMinutes = 15);
 
     private sealed record StoredWatch(string ScopeKey, bool? Active, bool? DeadLetter, bool? Included = null);
 

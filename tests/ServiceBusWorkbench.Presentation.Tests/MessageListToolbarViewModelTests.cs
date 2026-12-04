@@ -30,6 +30,24 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Shift_click_checks_everything_between_two_rows_in_view_order_and_ctrl_click_toggles_one()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var viewOrder = fixture.Rows.Reverse().ToArray();
+        fixture.Rows[0].IsSelected = true;
+
+        toolbar.CheckRange(viewOrder, viewOrder[0], viewOrder[1]);
+        Assert.Equal([false, true, true], fixture.Rows.Select(row => row.IsSelected));
+
+        toolbar.CheckRange(viewOrder, viewOrder[2], viewOrder[1]);
+        Assert.Equal([true, true, false], fixture.Rows.Select(row => row.IsSelected));
+
+        toolbar.ToggleChecked(fixture.Rows[1]);
+        Assert.Equal([true, false, false], fixture.Rows.Select(row => row.IsSelected));
+    }
+
+    [Fact]
     public async Task Checking_all_messages_announces_one_change_for_the_whole_list()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

@@ -22,6 +22,7 @@ public sealed class GeneralPreferencesViewModel : ObservableObject
     private int subscriptionPageSize;
     private int searchTimeBudgetSeconds;
     private int searchDeliveryBudget;
+    private int timeWindowGapMinutes;
     private bool isEditable = true;
     private string status = string.Empty;
     private bool savePending;
@@ -40,6 +41,8 @@ public sealed class GeneralPreferencesViewModel : ObservableObject
     public IReadOnlyList<int> SearchTimeBudgetChoices { get; } = [10, 30, 60, 120];
 
     public IReadOnlyList<int> SearchDeliveryBudgetChoices { get; } = [1000, 10000, 50000, 100000];
+
+    public IReadOnlyList<int> TimeWindowGapChoices { get; } = [5, 15, 30, 60];
 
     public bool TrayAvailable { get; }
 
@@ -99,6 +102,12 @@ public sealed class GeneralPreferencesViewModel : ObservableObject
     {
         get => searchDeliveryBudget;
         set => ChangeUnlessSaved(ref searchDeliveryBudget, value, persistence.Saved.SearchDeliveryBudget, current => current with { SearchDeliveryBudget = value });
+    }
+
+    public int TimeWindowGapMinutes
+    {
+        get => timeWindowGapMinutes;
+        set => ChangeUnlessSaved(ref timeWindowGapMinutes, value, persistence.Saved.TimeWindowGapMinutes, current => current with { TimeWindowGapMinutes = value });
     }
 
     /// <summary>False while a general save runs, so the controls cannot queue a second one.</summary>
@@ -172,6 +181,7 @@ public sealed class GeneralPreferencesViewModel : ObservableObject
             SubscriptionPageSize = OneOf(PageSizeChoices, saved.SubscriptionPageSize, 50);
             SearchTimeBudgetSeconds = OneOf(SearchTimeBudgetChoices, saved.SearchTimeBudgetSeconds, 30);
             SearchDeliveryBudget = OneOf(SearchDeliveryBudgetChoices, saved.SearchDeliveryBudget, 10000);
+            TimeWindowGapMinutes = OneOf(TimeWindowGapChoices, saved.TimeWindowGapMinutes, 15);
         }
         finally
         {

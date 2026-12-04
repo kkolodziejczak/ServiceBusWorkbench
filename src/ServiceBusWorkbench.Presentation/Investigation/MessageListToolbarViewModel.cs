@@ -33,6 +33,32 @@ public sealed class MessageListToolbarViewModel
     public void ToggleAll() => workspace.Surface.SetAllChecked(workspace.Surface.SelectedCount < workspace.Surface.Messages.Count);
 
     /// <summary>
+    /// Shift+click: checks the rows from <paramref name="anchor"/> to <paramref name="target"/> as the list shows them,
+    /// and unchecks the rest (Time windows 1).
+    /// </summary>
+    public void CheckRange(IReadOnlyList<MessageRow> viewOrder, MessageRow anchor, MessageRow target)
+    {
+        ArgumentNullException.ThrowIfNull(viewOrder);
+        int from = IndexOf(viewOrder, anchor), to = IndexOf(viewOrder, target);
+        if (from < 0 || to < 0) return;
+        var range = viewOrder.Skip(Math.Min(from, to)).Take(Math.Abs(to - from) + 1).ToHashSet();
+        workspace.Surface.SetChecked(range.Contains);
+    }
+
+    /// <summary>Ctrl+click: checks or unchecks one row and leaves the others.</summary>
+    public void ToggleChecked(MessageRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        row.IsSelected = !row.IsSelected;
+    }
+
+    private static int IndexOf(IReadOnlyList<MessageRow> rows, MessageRow row)
+    {
+        for (int index = 0; index < rows.Count; index++) if (ReferenceEquals(rows[index], row)) return index;
+        return -1;
+    }
+
+    /// <summary>
     /// Browses the selected entity's Active or dead-letter messages. Returns <c>false</c> while searching or without a
     /// browsed entity; the tabs should then show the current bucket again.
     /// </summary>

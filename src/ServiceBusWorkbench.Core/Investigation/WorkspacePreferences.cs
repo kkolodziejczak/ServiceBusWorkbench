@@ -33,6 +33,8 @@ public sealed record WorkspacePreferences
     public int SubscriptionPageSize { get; init; } = 50;
     public int SearchTimeBudgetSeconds { get; init; } = 30;
     public int SearchDeliveryBudget { get; init; } = 10_000;
+    /// <summary>Messages further apart than this start a new found time window (Time windows 1).</summary>
+    public int TimeWindowGapMinutes { get; init; } = 15;
     public int AutoRefreshSeconds { get; init; }
     public string SelectedEntityPath { get; init; } = "";
     public bool DeadLetter { get; init; }

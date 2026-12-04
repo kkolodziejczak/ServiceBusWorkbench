@@ -88,6 +88,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-069 | accepted | DLQ | Delete runs in rounds with progress and Stop, and releases other locks in parallel |
 | DEC-070 | accepted | Replay | Deleting a replay copy hides its history row unless other copies were seen |
 | DEC-071 | accepted | Replay | Check status reads only the replay destinations and continues where the last press stopped |
+| DEC-072 | accepted | DLQ | A time window checks the loaded dead letters inside it; found windows split at a 15 min gap |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -586,3 +587,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: Check status reads only the queues and topic subscriptions the listed replays were sent to. Each press reads up to the Search delivery and time limits; when it stops there, the rows keep what was found and the next press continues from the same position, while the replays and the connection are the same. The history notice shows "Checking status · n messages read in d replay destinations so far." and, when paused, that Check status continues from there.
 - Because: replay copies can only be in their destination, and restarting from the first message on every press meant a namespace larger than the limits could never be checked completely.
 - Consequences: a copy auto-forwarded out of its destination is not found, as copies forwarded outside the namespace already were not; discovery does not report forwarding. A paused check that covered copies early may show a copy that has since moved until the check completes. Replaying new messages, reconnecting or a completed check starts the next press from the beginning. The Settings limits keep applying per press.
+
+## DEC-072 - A time window checks the loaded dead letters inside it; found windows split at a 15 min gap
+
+- Status: accepted, 2026-12-04; the user wanted to act on everything from an import run, for example 10:00 to 12:00, approved [Time windows 1 v3](specs/message-library/design/proposed/time-windows-1-v3.png) with a time axis and two draggable lines, and chose a 15 minute gap that Settings > Search can change (plan answer 2b).
+- Decision: above a dead-letter list, found windows are runs of loaded messages whose enqueue times are no more than the gap apart (the newest three), next to the presets Last 1 h, Last 4 h, Today and Yesterday, From and To, and a strip of message bars whose two lines set the window. A window checks exactly the loaded messages inside it and unchecks the rest; To includes its whole minute. Select all in window loads pages until one has no message at or before the window's end, then checks the window again; while it loads it reads "Stop loading (n loaded)". Shift+click checks the rows from the last clicked row as the list shows them, and Ctrl+click checks or unchecks one.
+- Because: the list loads 50 messages a page, so selecting a period by hand meant paging and ticking hundreds of rows; the enqueue times already show where an import started and stopped.
+- Consequences: found windows and the strip describe loaded messages only, until Select all in window loads more. Select all in window sits in the panel beside From and To instead of the list footer, where a third button squeezed the count text at narrow widths. The approved Custom… button is left out because From and To already take any period. Times use the app's date format and the UTC or Local display; the summary uses an en dash because the bundled font has no arrow.
