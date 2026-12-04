@@ -490,6 +490,62 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task DeletingTheOnlyReplayCopyHidesItsHistoryRowAndKeepsItsLineage()
+    {
+        var original = OriginalDelivery();
+        var attempt = Attempt(original, Family(original), 1, "replay-one") with { Observation = DlqCopyObservation() };
+        var store = new Store(attempt);
+        var copy = CopyReceived("replay-one", 30);
+        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
+
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        var saved = Assert.Single(store.Saved.ReplayAttempts);
+        Assert.True(saved.HiddenFromHistory);
+        Assert.Equal(ReplayOriginalStatus.Retained, saved.OriginalStatus);
+        Assert.Equal(attempt.Reservation, saved.Reservation);
+        Assert.Empty(workspace.CurrentReplayHistory);
+    }
+
+    [Fact]
+    public async Task DeletingOneOfSeveralSeenCopiesKeepsTheRowAndDropsOnlyThatCopy()
+    {
+        var original = OriginalDelivery();
+        var active = new ReplayLocation(Source, MessageBucket.Active, "Main queue");
+        var attempt = Attempt(original, Family(original), 1, "replay-one") with
+        {
+            Observation = DlqCopyObservation() with { Locations = [active, DlqCopyObservation().Locations[0]] }
+        };
+        var store = new Store(attempt);
+        var copy = CopyReceived("replay-one", 30);
+        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
+
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        var saved = Assert.Single(store.Saved.ReplayAttempts);
+        Assert.False(saved.HiddenFromHistory);
+        Assert.Equal([active], saved.Observation!.Locations);
+        Assert.Single(workspace.CurrentReplayHistory);
+    }
+
+    [Theory]
+    [InlineData(true, "replay-one")]
+    [InlineData(false, "unrelated")]
+    public async Task AnUncertainOrUnrelatedDeleteKeepsTheHistoryRow(bool failComplete, string deletedId)
+    {
+        var original = OriginalDelivery();
+        var attempt = Attempt(original, Family(original), 1, "replay-one") with { Observation = DlqCopyObservation() };
+        var store = new Store(attempt);
+        var copy = CopyReceived(deletedId, 30);
+        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy, FailComplete = failComplete });
+
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        Assert.False(Assert.Single(store.Saved.ReplayAttempts).HiddenFromHistory);
+        Assert.Single(workspace.CurrentReplayHistory);
+    }
+
+    [Fact]
     public async Task RemovingUnusedReplayCounterPreservesAttemptHistory()
     {
         var delivery = OriginalDelivery();
@@ -511,6 +567,16 @@ public sealed class ReplayHistoryCleanupTests
         Explorer(OriginalReceived));
 
     private static ExplorerMessage Explorer(ServiceBusReceivedMessage message) => MessageProjection.Create(message);
+
+    private static ServiceBusReceivedMessage CopyReceived(string id, long sequence) => ServiceBusModelFactory.ServiceBusReceivedMessage(
+        body: BinaryData.FromString("original body"), messageId: id, sequenceNumber: sequence,
+        enqueuedTime: new DateTimeOffset(2026, 9, 1, 1, 0, 0, TimeSpan.Zero));
+
+    private static MessageDelivery Delivery(ServiceBusReceivedMessage message) => new(
+        new DeliveryIdentity(1, Source, MessageBucket.DeadLetter, message.SequenceNumber), Explorer(message));
+
+    private static ReplayObservation DlqCopyObservation() => new(DateTimeOffset.UtcNow, true, 1, 1,
+        [new ReplayLocation(Source, MessageBucket.DeadLetter, "DLQ")]);
 
     private static ExplorerMessage Message(string id, long sequence) => new(
         id, sequence, id, id.Length, null, null, 0, "application/json", null, null, null,
@@ -618,6 +684,7 @@ public sealed class ReplayHistoryCleanupTests
         public int ReceiveCalls { get; private set; }
         public bool FailComplete { get; init; }
         public Func<Task>? OnComplete { get; init; }
+        public ServiceBusReceivedMessage Deliver { get; init; } = OriginalReceived;
         public List<long> CompletedSequences { get; } = [];
 
         public Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveAsync(int take, CancellationToken cancellationToken)
@@ -625,7 +692,7 @@ public sealed class ReplayHistoryCleanupTests
             ReceiveCalls++;
             bool returnMessage = !returned;
             returned = true;
-            return Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(returnMessage ? [OriginalReceived] : []);
+            return Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(returnMessage ? [Deliver] : []);
         }
 
         public async Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)

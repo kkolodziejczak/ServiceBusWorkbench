@@ -69,7 +69,8 @@ public sealed partial class InvestigationWorkspace
             var families = preferences.ReplayFamilies.GetValueOrDefault(profileId) ?? [];
             var updated = families.Select(family => confirmed.Include(family)
                 ? family with { CleanupNamespace = broker } : family).ToArray();
-            var attempts = OriginalDeletionOutcomes(profileId, broker, targets, result);
+            var attempts = HideDeletedCopies(OriginalDeletionOutcomes(profileId, broker, targets, result), profileId, broker,
+                targets.Where(target => confirmedIds.Contains(target.Identity)));
             if (updated.SequenceEqual(families) && attempts.SequenceEqual(preferences.ReplayAttempts)) return false;
             var map = preferences.ReplayFamilies.ToDictionary(pair => pair.Key, pair => pair.Value);
             if (updated.Length > 0) map[profileId] = updated;

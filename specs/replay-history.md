@@ -47,6 +47,11 @@ Implemented contract: DEC-031 through the applicable later replay decisions in
 - Removal hides the entry durably, retaining internal identities, numbering, uncertain-send
   evidence and hidden siblings needed to block unsafe original cleanup. It never touches broker
   deliveries and is not secure erasure of stored replay lineage.
+- Deleting a replay copy from the message list hides its row automatically (DEC-070): a confirmed
+  delete of a DLQ delivery whose message ID is the attempt's replay ID, in the attempt's
+  destination, hides the row when the latest check saw no other copy, or when there was no check.
+  When the check saw other copies, the row stays and lists only those. Uncertain or failed
+  deletes change nothing. Hiding keeps the lineage, as Remove from history does.
 - Delete original is separate and never automatic. Require confirmed sends and fresh checks of
   every relevant attempt, current generation, exact source/sequence/fingerprint reacquisition
   and typed DELETE confirmation. Preserve uncertainty if settlement cannot be established.

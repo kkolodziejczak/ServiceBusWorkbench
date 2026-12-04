@@ -86,6 +86,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-067 | accepted | Search | Search reads up to four sources at a time |
 | DEC-068 | accepted; delete part superseded by DEC-069 | Refresh and replay | Each refresh page has its own 30 s limit; delete limits and the history file stay |
 | DEC-069 | accepted | DLQ | Delete runs in rounds with progress and Stop, and releases other locks in parallel |
+| DEC-070 | accepted | Replay | Deleting a replay copy hides its history row unless other copies were seen |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -570,3 +571,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: `DlqDeliveryDeleter` keeps 10,000 read messages and 30 seconds per round, not per delete, and starts another round while the last one deleted something and some targets were cut short. When locks held by other messages hide targets, it waits for those locks once (up to 1 minute) and tries again. Messages it does not delete are released 16 at a time. A banner above the list shows "Deleting n of N · round r", a bar and Stop while it runs, and the result, rounds, duration and read count when it ends, with Close.
 - Because: one 30 second, 10,000-message pass could not reach every target in a deep DLQ, gave no feedback during the wait, and the lock warning did not say that nothing was changed or when the messages return.
 - Consequences: a delete over a deep DLQ can take minutes and stays stoppable; it stops by itself when a round deletes nothing, so targets beyond the first 10,000 other messages are still reported as not deleted. Each deleted row leaves the list as soon as it is confirmed. The lock warning now reads "Some other DLQ messages stay locked until their lock expires, usually within 1 min. Nothing was changed; they become available again by themselves."
+
+## DEC-070 - Deleting a replay copy hides its history row unless other copies were seen
+
+- Status: accepted, 2026-12-04; the user deleted about 300 replay copies and still found them in Replay history, and chose automatic removal (3b) over row-by-row Remove from history.
+- Decision: after a delete, every confirmed DLQ delivery whose message ID is a sent or uncertain attempt's replay ID, in that attempt's destination, hides the attempt's row, as Remove from history does. When the attempt's latest check saw other copies, the row stays and its locations drop the deleted copy.
+- Because: the delete already proves the copy is gone, so asking the user to check and remove each row again added hundreds of clicks without new information.
+- Consequences: a topic replay whose other subscriptions were never checked hides with its first deleted copy. Uncertain, unavailable and stopped deletes change no row. Rows of copies deleted before this change still need Check status and Remove from history. The lineage stays, so Delete original still sees every sibling.

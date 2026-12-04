@@ -144,6 +144,29 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
         }).ToArray();
     }
 
+    /// <summary>
+    /// A replay whose deleted copy was the last one its latest check saw leaves the history; one whose check saw other
+    /// copies stays and stops listing the deleted one. The attempt is only hidden, so its lineage still guards cleanup.
+    /// </summary>
+    private static ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string profileId, string broker,
+        IEnumerable<MessageDelivery> deleted)
+    {
+        var copies = deleted.ToLookup(delivery => delivery.Message.MessageId, StringComparer.Ordinal);
+        return attempts.Select(attempt =>
+        {
+            if (attempt.ProfileId != profileId || attempt.NamespaceFingerprint != broker || attempt.HiddenFromHistory
+                || attempt.SendStatus == ReplaySendStatus.NotSent) return attempt;
+            var destination = ReplayLineage.Destination(attempt.OriginalSource);
+            var sources = copies[attempt.Reservation.MessageId].Select(copy => copy.Identity.Source)
+                .Where(source => ReplayLineage.Destination(source) == destination).ToHashSet();
+            if (sources.Count == 0) return attempt;
+            var remaining = attempt.Observation?.Locations
+                .Where(location => location.Bucket != MessageBucket.DeadLetter || !sources.Contains(location.Source)).ToArray() ?? [];
+            return remaining.Length == 0 ? attempt with { HiddenFromHistory = true }
+                : attempt with { Observation = attempt.Observation! with { Locations = remaining } };
+        }).ToArray();
+    }
+
     private static ReplayOriginalStatus OriginalStatusAfterDelete(DlqDeleteStatus status) => status switch
     {
         DlqDeleteStatus.Confirmed => ReplayOriginalStatus.Deleted,
