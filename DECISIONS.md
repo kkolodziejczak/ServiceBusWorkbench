@@ -92,6 +92,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-073 | accepted | Replay | Replay history selects replays by time window and finds or checks only those |
 | DEC-074 | accepted | DLQ | Lists filter loaded items by any property; hidden rows are unchecked; Load all reads every page |
 | DEC-075 | accepted | dialogs | Enter runs a dialog's action and Esc cancels; the delete dialog still needs DELETE typed first |
+| DEC-076 | accepted | DLQ | The delete banner shows counts only; a lock note closes itself after a minute and the list refreshes |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -618,3 +619,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: in every dialog the action button is the default (Enter) and Cancel only answers Esc. Initial focus goes to what is used first: the DELETE field in Delete messages, otherwise the action button. This covers Delete messages, the profile warning (production profiles, Remove from history), Replay review, Settings (Done), Watch settings (Done) and the Workbench's cancel scheduled messages; Save changes, Template location and the filter editor already worked this way.
 - Because: Enter after typing the confirmation is how people finish a dialog; landing on Cancel throws the typed confirmation away.
 - Consequences: supersedes the earlier unrecorded rule that Cancel was the default in Delete messages and the profile warning. The typed DELETE stays the guard for deleting, because Delete is disabled until it matches exactly. A dialog with a multi-line field keeps Enter in that field.
+
+## DEC-076 - The delete banner shows counts only; a lock note closes itself after a minute and the list refreshes
+
+- Status: accepted, 2026-12-04; reviewing screenshots, the user struck out the explanations under the delete progress and the summary ("we don't need this text explaining stuff") and asked that the yellow lock note say messages will be available in about a minute, then close, and that the list refresh.
+- Decision: the running banner shows its title and progress bar only; the summary shows its title only. When locks the delete could not release remain, the summary carries the note "Some messages are still locked. They will be available again in about a minute." and, one minute later, closes by itself and the list is read again, unless it was closed or replaced first.
+- Because: the counts are what people act on; how rounds read the queue is an implementation detail.
+- Consequences: supersedes the round explanation and the "read to find these" detail of DEC-069. The Activity log still lists every delivery not deleted. The title keeps "round N" without a total, because the number of rounds is not known in advance.

@@ -28,7 +28,6 @@ public partial class InvestigationWindow
         if (banner is null) return;
         bool running = banner.Kind == DeleteBannerKind.Running;
         DeleteBannerTitle.Text = banner.Title;
-        DeleteBannerDetail.Text = banner.Detail;
         DeleteBannerDone.Width = new GridLength(banner.Fraction, GridUnitType.Star);
         DeleteBannerLeft.Width = new GridLength(1 - banner.Fraction, GridUnitType.Star);
         DeleteBannerBar.Visibility = running ? Visibility.Visible : Visibility.Collapsed;

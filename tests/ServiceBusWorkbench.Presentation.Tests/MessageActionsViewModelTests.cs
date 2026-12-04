@@ -720,8 +720,48 @@ public sealed class MessageActionsViewModelTests
 
         AssertWarning(fixture, "DLQ orders / sequence 1: outcome uncertain; retained in view until verified.");
         AssertWarning(fixture, "Delete: 0 confirmed, 1 not confirmed.");
-        AssertWarning(fixture, "Some other DLQ messages stay locked until their lock expires, usually within 1 min. Nothing was changed; "
-            + "they become available again by themselves.");
+        AssertWarning(fixture, DeleteBanner.LockWarning);
+    });
+
+    [Fact]
+    public Task Locks_left_close_the_summary_and_refresh_the_list_once_they_expire() => OneThread.RunAsync(async () =>
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var waits = new List<TimeSpan>();
+        var expired = new TaskCompletionSource();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(), wait: span => { waits.Add(span); return expired.Task; });
+        fixture.Receiver.Abandon = _ => throw new TimeoutException();
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal(DeleteBanner.LockWarning, actions.DeleteBanner!.Warning);
+        Assert.Equal([TimeSpan.FromMinutes(1)], waits);
+        int peeks = fixture.Peeks.Count["orders"];
+        expired.SetResult();
+        for (int tries = 0; tries < 200 && (actions.DeleteBanner is not null || fixture.Peeks.Count["orders"] == peeks); tries++)
+            await Task.Delay(10);
+        Assert.Null(actions.DeleteBanner);
+        Assert.True(fixture.Peeks.Count["orders"] > peeks, "The list should be read again after the locks expire.");
+    });
+
+    [Fact]
+    public Task A_summary_closed_before_the_locks_expire_stays_closed() => OneThread.RunAsync(async () =>
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var expired = new TaskCompletionSource();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(), wait: _ => expired.Task);
+        fixture.Receiver.Abandon = _ => throw new TimeoutException();
+        fixture.Check(0);
+        await actions.DeleteAsync();
+        actions.CloseDeleteBanner();
+        int peeks = fixture.Peeks.Count["orders"];
+
+        expired.SetResult();
+        await Task.Delay(50);
+
+        Assert.Null(actions.DeleteBanner);
+        Assert.Equal(peeks, fixture.Peeks.Count["orders"]);
     });
 
     [Fact]

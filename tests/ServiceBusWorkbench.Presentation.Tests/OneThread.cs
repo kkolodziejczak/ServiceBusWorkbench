@@ -32,7 +32,12 @@ internal static class OneThread
     {
         private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> work = [];
 
-        public override void Post(SendOrPostCallback callback, object? state) => work.Add((callback, state));
+        // Work posted after the test ended, such as a background wait's continuation, is dropped like on a closed window.
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            try { work.Add((callback, state)); }
+            catch (InvalidOperationException) { }
+        }
 
         public override void Send(SendOrPostCallback callback, object? state) => throw new NotSupportedException();
 

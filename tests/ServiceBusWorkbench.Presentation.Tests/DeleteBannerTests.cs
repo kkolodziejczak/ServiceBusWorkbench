@@ -15,7 +15,6 @@ public sealed class DeleteBannerTests
 
         Assert.Equal(DeleteBannerKind.Running, banner.Kind);
         Assert.Equal("Deleting 270 of 318 · round 3 · order-events / fulfillment DLQ", banner.Title);
-        Assert.Equal("Each round reads up to 10,000 messages for 30 s, then continues by itself.", banner.Detail);
         Assert.Equal(270 / 318.0, banner.Fraction, 3);
         Assert.Null(banner.Warning);
     }
@@ -29,13 +28,12 @@ public sealed class DeleteBannerTests
     }
 
     [Fact]
-    public void When_done_it_sums_up_rounds_time_and_what_else_was_read()
+    public void When_done_it_sums_up_the_count_rounds_and_time()
     {
         var banner = DeleteBanner.Finished(Result(318, 318, rounds: 4, scanned: 1_524), TimeSpan.FromSeconds(130), stopped: false);
 
         Assert.Equal(DeleteBannerKind.Finished, banner.Kind);
         Assert.Equal("Deleted 318 of 318 in 4 rounds · 2 min 10 s", banner.Title);
-        Assert.Equal("1,524 DLQ messages were read to find these; the others were released unchanged.", banner.Detail);
         Assert.Null(banner.Warning);
     }
 
@@ -45,8 +43,7 @@ public sealed class DeleteBannerTests
         var banner = DeleteBanner.Finished(Result(270, 318, rounds: 1, scanned: 400), TimeSpan.FromSeconds(31), stopped: true);
 
         Assert.Equal("Stopped: deleted 270 of 318 in 1 round · 31 s", banner.Title);
-        Assert.Equal("48 not deleted; the Activity log lists each one. 400 DLQ messages were read to find these; the others were released unchanged.",
-            banner.Detail);
+        Assert.Null(banner.Warning);
     }
 
     [Fact]
@@ -54,8 +51,7 @@ public sealed class DeleteBannerTests
     {
         var banner = DeleteBanner.Finished(Result(2, 2, rounds: 1, scanned: 9, cleanupIncomplete: true), TimeSpan.FromSeconds(3), stopped: false);
 
-        Assert.Equal("Some other DLQ messages stay locked until their lock expires, usually within 1 min. Nothing was changed; "
-            + "they become available again by themselves.", banner.Warning);
+        Assert.Equal("Some messages are still locked. They will be available again in about a minute.", banner.Warning);
     }
 
     private static DlqDeleteResult Result(int confirmed, int total, int rounds, int scanned, bool cleanupIncomplete = false) =>

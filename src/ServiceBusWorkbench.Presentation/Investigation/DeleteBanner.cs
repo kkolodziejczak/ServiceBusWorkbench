@@ -1,4 +1,3 @@
-using System.Globalization;
 using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Core.ServiceBus;
 
@@ -6,12 +5,16 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 
 public enum DeleteBannerKind { Running, Finished }
 
-/// <summary>The banner above the message list while a delete runs and after it ends (Delete rounds 1).</summary>
-public sealed record DeleteBanner(DeleteBannerKind Kind, string Title, string Detail, double Fraction, string? Warning)
+/// <summary>
+/// The banner above the message list while a delete runs and after it ends (Delete rounds 1): a title, the progress
+/// bar while it runs, and a note when other messages are still locked. The user asked for no explanatory text.
+/// </summary>
+public sealed record DeleteBanner(DeleteBannerKind Kind, string Title, double Fraction, string? Warning)
 {
-    public const string LockWarning = "Some other DLQ messages stay locked until their lock expires, usually within 1 min. "
-        + "Nothing was changed; they become available again by themselves.";
-    private const string RoundDetail = "Each round reads up to 10,000 messages for 30 s, then continues by itself.";
+    public const string LockWarning = "Some messages are still locked. They will be available again in about a minute.";
+
+    /// <summary>How long a lock the delete could not release lasts at most; the summary closes after it.</summary>
+    public static readonly TimeSpan LockExpiry = TimeSpan.FromMinutes(1);
 
     public static DeleteBanner Running(DlqDeleteProgress progress)
     {
@@ -19,7 +22,7 @@ public sealed record DeleteBanner(DeleteBannerKind Kind, string Title, string De
             ? $"Waiting up to 1 min for locked messages · {progress.Deleted} of {progress.Total} deleted"
             : $"Deleting {progress.Deleted} of {progress.Total} · round {progress.Round}"
                 + (progress.Source is { } source ? $" · {Path(source)} DLQ" : "");
-        return new(DeleteBannerKind.Running, title, RoundDetail, Share(progress.Deleted, progress.Total), null);
+        return new(DeleteBannerKind.Running, title, Share(progress.Deleted, progress.Total), null);
     }
 
     public static DeleteBanner Finished(DlqDeleteResult result, TimeSpan elapsed, bool stopped)
@@ -28,11 +31,7 @@ public sealed record DeleteBanner(DeleteBannerKind Kind, string Title, string De
         int deleted = result.Outcomes.Count(outcome => outcome.Status == DlqDeleteStatus.Confirmed);
         string rounds = result.Rounds == 1 ? "1 round" : $"{result.Rounds} rounds";
         string title = $"{(stopped ? "Stopped: deleted" : "Deleted")} {deleted} of {total} in {rounds} · {Duration(elapsed)}";
-        string left = deleted < total ? $"{total - deleted} not deleted; the Activity log lists each one. " : "";
-        string read = $"{result.ScannedDeliveries.ToString("N0", CultureInfo.InvariantCulture)} DLQ messages were read to find these; "
-            + "the others were released unchanged.";
-        return new(DeleteBannerKind.Finished, title, left + read, Share(deleted, total),
-            result.CleanupIncomplete ? LockWarning : null);
+        return new(DeleteBannerKind.Finished, title, Share(deleted, total), result.CleanupIncomplete ? LockWarning : null);
     }
 
     private static string Path(EntityAddress source) =>

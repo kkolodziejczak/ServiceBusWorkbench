@@ -28,19 +28,23 @@ public sealed class MessageActionsViewModel : ObservableObject
     private readonly InvestigationWorkspace workspace;
     private readonly IMessageActionsHost host;
     private readonly TimeProvider timeProvider;
+    private readonly Func<TimeSpan, Task> wait;
     private CancellationTokenSource? deleteCancellation;
     private DeleteBanner? deleteBanner;
     private bool isReplayPending;
     private CancellationTokenSource? batchStop;
     private int batchDone, batchSent, batchTotal;
 
-    public MessageActionsViewModel(InvestigationWorkspace workspace, IMessageActionsHost host, TimeProvider? timeProvider = null)
+    /// <param name="wait">Waits for a time span; tests pass one they complete themselves.</param>
+    public MessageActionsViewModel(InvestigationWorkspace workspace, IMessageActionsHost host, TimeProvider? timeProvider = null,
+        Func<TimeSpan, Task>? wait = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(host);
         this.workspace = workspace;
         this.host = host;
         this.timeProvider = timeProvider ?? TimeProvider.System;
+        this.wait = wait ?? (span => Task.Delay(span, this.timeProvider));
     }
 
     public bool IsDeletePending => deleteCancellation is not null;
@@ -157,6 +161,20 @@ public sealed class MessageActionsViewModel : ObservableObject
             SetDeleteCancellation(null);
         }
         if (deletedAny && !host.IsClosing) await workspace.RefreshAfterDeleteAsync(generation);
+        if (DeleteBanner is { Warning: not null } locked) _ = CloseWhenLocksExpireAsync(locked, generation);
+    }
+
+    // Locks the delete could not release expire by themselves; then the summary closes and the list shows the result.
+    private async Task CloseWhenLocksExpireAsync(DeleteBanner summary, long generation)
+    {
+        try
+        {
+            await wait(DeleteBanner.LockExpiry);
+            if (!ReferenceEquals(DeleteBanner, summary) || host.IsClosing) return;
+            DeleteBanner = null;
+            await workspace.RefreshAfterDeleteAsync(generation);
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException) { }
     }
 
     /// <summary>
