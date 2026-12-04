@@ -151,7 +151,7 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
-    public async Task Typing_from_and_to_previews_that_period_and_text_that_is_not_a_time_changes_nothing()
+    public async Task Typing_from_and_to_previews_that_period_and_text_that_is_not_a_time_changes_nothing_and_cannot_be_applied()
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
@@ -162,7 +162,13 @@ public sealed class TimeWindowViewModelTests
 
         Assert.NotNull(windows.Picker.InputError);
         Assert.Equal(new TimeWindow(At(10, 10), At(10, 20).AddTicks(-1)), windows.Picker.Window); // To keeps its whole minute.
+        Assert.False(windows.CanApply);
+        Assert.False(await windows.ApplyAsync());
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
 
+        windows.Picker.FromText = Text(At(10, 10));
+        Assert.True(windows.CanApply);
         await windows.ApplyAsync();
         Assert.Equal(Enumerable.Range(11, 10).Select(sequence => (long)sequence), Checked(fixture));
     }

@@ -29,7 +29,8 @@ public sealed class TimeWindowViewModel : ObservableObject
         Picker = new TimeWindowPicker(Times, () => workspace.Preferences, workspace.Clock, _ => { });
         Picker.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(TimeWindowPicker.Window)) OnPropertyChanged(nameof(CanApply));
+            if (e.PropertyName is nameof(TimeWindowPicker.Window) or nameof(TimeWindowPicker.HasInputError))
+                OnPropertyChanged(nameof(CanApply));
         };
         Browse.PropertyChanged += BrowseChanged;
         workspace.PropertyChanged += WorkspaceChanged;
@@ -88,8 +89,8 @@ public sealed class TimeWindowViewModel : ObservableObject
         Picker.Choose(times.Count == 0 || times.Any(today.Contains) ? today : Picker.DayOf(times.Max()));
     }
 
-    /// <summary>Apply is offered for a window while no other read of the list runs.</summary>
-    public bool CanApply => loading is null && Picker.Window is not null && !Browse.IsBusy;
+    /// <summary>Apply is offered for a window while From and To are times and no other read of the list runs.</summary>
+    public bool CanApply => loading is null && Picker.Window is not null && !Picker.HasInputError && !Browse.IsBusy;
 
     /// <summary>
     /// Loads pages until one has no message at or before the window's end, then checks the window's messages and makes
@@ -121,7 +122,7 @@ public sealed class TimeWindowViewModel : ObservableObject
             loading = null;
             AnnounceLoading();
         }
-        if (cancelled || end == PagesLoaded.Interrupted || Picker.Window is not { } window) return false;
+        if (cancelled || end == PagesLoaded.Interrupted || Picker.Window is not { } window || Picker.HasInputError) return false;
         Apply(window);
         return true;
     }
