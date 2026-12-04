@@ -63,10 +63,12 @@ public static class MessageColumnCatalog
     /// </summary>
     public const int MaxDiscoveredProperties = 256;
 
-    public static IReadOnlyList<MessageColumnDefinition> Discover(IEnumerable<MessageRow> rows, IReadOnlyList<string> selected)
+    /// <param name="limit">The most application properties found on the rows to offer; filters offer them all.</param>
+    public static IReadOnlyList<MessageColumnDefinition> Discover(IEnumerable<MessageRow> rows, IReadOnlyList<string> selected,
+        int limit = MaxDiscoveredProperties)
     {
         var discovered = rows.SelectMany(row => row.Delivery.Message.ApplicationProperties.Keys)
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxDiscoveredProperties);
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(limit);
         var keys = discovered
             .Concat(selected.Where(id => id.StartsWith(ApplicationPrefix, StringComparison.Ordinal))
                 .Select(id => id[ApplicationPrefix.Length..]))

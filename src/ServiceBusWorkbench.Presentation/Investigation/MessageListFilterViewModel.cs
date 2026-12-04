@@ -35,10 +35,10 @@ public sealed class MessageListFilterViewModel : ObservableObject
     private InvestigationSurface Surface => workspace.Surface;
 
     /// <summary>
-    /// The standard properties and the application properties loaded rows have; Event shows Subject again, and the
-    /// enqueue time has the time window.
+    /// The standard properties and every application property loaded rows have, also beyond the column limit; Event
+    /// shows Subject again, and the enqueue time has the time window.
     /// </summary>
-    private IReadOnlyList<FilterProperty> Properties() => MessageColumnCatalog.Discover(Surface.Messages, [])
+    private IReadOnlyList<FilterProperty> Properties() => MessageColumnCatalog.Discover(Surface.Messages, [], int.MaxValue)
         .Where(column => column.Id is not (MessageColumnCatalog.Event or MessageColumnCatalog.Enqueued))
         .Select(column => new FilterProperty(column.Id, column.Label, column.Section)).ToArray();
 
