@@ -112,7 +112,7 @@ public sealed class ReplayHistoryBrokerTests
                 Assert.Equal(ReplaySendStatus.Confirmed, savedAttempt.SendStatus);
                 Assert.Equal(seed.MessageId, (await PeekRequiredAsync(originalDlq, seed.MessageId, token)).MessageId);
 
-                await workspace.CheckReplayStatusAsync(token);
+                await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory, token);
                 ReplayAttempt activeObservation = Assert.Single(workspace.CurrentReplayHistory);
                 Assert.NotNull(activeObservation.Observation);
                 Assert.Equal(topic ? 2 : 1, activeObservation.Observation!.Locations.Count);
@@ -138,7 +138,7 @@ public sealed class ReplayHistoryBrokerTests
                     await copyReceiver.DeadLetterMessageAsync(copy, "proof-replayed-copy", "Exercise DLQ observation", cancellationToken: token);
                 }
 
-                await workspace.CheckReplayStatusAsync(token);
+                await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory, token);
                 ReplayAttempt observed = Assert.Single(workspace.CurrentReplayHistory);
                 Assert.NotNull(observed.Observation);
                 EntityAddress expectedDlqSource = topic
@@ -155,7 +155,7 @@ public sealed class ReplayHistoryBrokerTests
                 ServiceBusReceivedMessage dlqCopy = await ReceiveByIdAsync(replayDlq, reviewedId, token);
                 await replayDlq.CompleteMessageAsync(dlqCopy, token);
 
-                await workspace.CheckReplayStatusAsync(token);
+                await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory, token);
                 ReplayAttempt absent = Assert.Single(workspace.CurrentReplayHistory);
                 Assert.NotNull(absent.Observation);
                 Assert.True(absent.Observation!.IsAbsent, absent.Observation.Limitation ?? "The latest complete scan still found the replay.");

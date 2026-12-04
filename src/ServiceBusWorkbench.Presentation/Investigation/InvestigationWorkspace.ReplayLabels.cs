@@ -22,7 +22,7 @@ public sealed partial class InvestigationWorkspace
     {
         var attempts = ReplayLabelLookup();
         foreach (var row in rows)
-            row.SetReplay(attempts.GetValueOrDefault(row.MessageId), preferences);
+            row.SetReplay(row.MessageId is { } id ? attempts.GetValueOrDefault(id) : null, preferences); // A message may have no ID.
     }
 
     private (WorkspacePreferences Preferences, InvestigationProfile Profile, Dictionary<string, ReplayAttempt> Lookup)? replayLabels;

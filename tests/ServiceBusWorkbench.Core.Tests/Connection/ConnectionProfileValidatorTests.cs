@@ -38,6 +38,29 @@ public sealed class ConnectionProfileValidatorTests
         Assert.Contains("Administration connection string must include an Endpoint=sb:// value.", result.Errors);
     }
 
+    [Fact]
+    public void Validate_rejects_an_administration_endpoint_of_another_namespace()
+    {
+        var profile = new ConnectionProfile("Azure",
+            "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=secret",
+            "Endpoint=sb://billing.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=secret");
+
+        ValidationResult result = ConnectionProfileValidator.Validate(profile);
+
+        Assert.Equal(["Administration connection string must use the runtime connection string's namespace, "
+            + "orders.servicebus.windows.net; it names billing.servicebus.windows.net."], result.Errors);
+    }
+
+    [Fact]
+    public void Validate_accepts_an_administration_endpoint_on_another_port_or_in_other_letter_case()
+    {
+        var profile = new ConnectionProfile("Azure",
+            "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=secret",
+            "Endpoint=sb://ORDERS.servicebus.windows.net:5300/;SharedAccessKeyName=Root;SharedAccessKey=secret");
+
+        Assert.True(ConnectionProfileValidator.Validate(profile).IsValid);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("https://orders.servicebus.windows.net")]

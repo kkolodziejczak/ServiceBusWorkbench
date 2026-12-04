@@ -77,6 +77,46 @@ public sealed class InvestigationReplayPersistenceTests
     }
 
     [Fact]
+    public async Task Protected_round_trip_remembers_a_seen_copy_and_older_files_count_only_a_saved_location_as_seen()
+    {
+        using var fixture = new PreferencesFile();
+        var family = Family("first", "private-order-123", EntityKind.Queue);
+        var orders = new EntityAddress(EntityKind.Queue, "orders");
+        var gone = Attempt("first", family, "first-replay-1", ReplaySendStatus.Confirmed) with
+        {
+            CopySeen = true, Observation = new(DateTimeOffset.UtcNow, true, 1, 0, [])
+        };
+        var located = Attempt("first", family, "first-replay-2", ReplaySendStatus.Confirmed) with
+        {
+            Observation = new(DateTimeOffset.UtcNow, true, 1, 1, [new ReplayLocation(orders, MessageBucket.Active, "Main queue", 4)])
+        };
+        var neverSeen = Attempt("first", family, "first-replay-3", ReplaySendStatus.Confirmed) with
+        {
+            Observation = new(DateTimeOffset.UtcNow, true, 1, 0, [])
+        };
+        var preferences = Preferences(new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["first"] = [family] })
+            with { ReplayAttempts = [gone, located, neverSeen] };
+        await new ProtectedWorkspacePreferencesStore(fixture.Path).SaveAsync(preferences, CancellationToken.None);
+
+        var saved = (await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None)).Preferences.ReplayAttempts;
+        Assert.Equal([true, true, false], saved.Select(attempt => attempt.CopySeen));
+        Assert.Equal(4, saved[1].Observation!.Locations[0].SequenceNumber);
+
+        // A file written before the app recorded sightings has no copySeen and no sequence numbers.
+        var envelope = JsonNode.Parse(await File.ReadAllTextAsync(fixture.Path))!;
+        var attempts = JsonNode.Parse(ProtectedText("Unprotect", envelope["settings"]!["replayAttempts"]!.GetValue<string>()))!;
+        foreach (var attempt in attempts.AsArray()) attempt!.AsObject().Remove("copySeen");
+        attempts[1]!["observation"]!["locations"]![0]!.AsObject().Remove("sequenceNumber");
+        envelope["settings"]!["replayAttempts"] = ProtectedText("Protect", attempts.ToJsonString());
+        await File.WriteAllTextAsync(fixture.Path, envelope.ToJsonString());
+
+        var older = (await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None)).Preferences.ReplayAttempts;
+
+        Assert.Equal([false, true, false], older.Select(attempt => attempt.CopySeen));
+        Assert.Null(older[1].Observation!.Locations[0].SequenceNumber);
+    }
+
+    [Fact]
     public async Task Protected_attempt_without_hidden_flag_loads_as_visible()
     {
         using var fixture = new PreferencesFile();

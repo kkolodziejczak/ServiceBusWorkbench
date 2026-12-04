@@ -137,6 +137,8 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
             UpdateReplaySurface();
             return;
         }
+        // Status-check progress arrives every hundred messages and only the Replay history window shows it.
+        if (e.PropertyName == nameof(InvestigationWorkspace.StatusCheck)) return;
         UpdateWorkspace();
     }
 

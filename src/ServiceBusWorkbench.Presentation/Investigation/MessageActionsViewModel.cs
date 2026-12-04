@@ -245,7 +245,14 @@ public sealed class MessageActionsViewModel : ObservableObject
         IsReplayPending = true;
         try
         {
-            var candidates = workspace.PrepareReplays(selection.Targets, selection.EditedBody);
+            IReadOnlyList<PreparedReplay> candidates;
+            // A message that cannot be replayed, such as one without a message ID, says why.
+            try { candidates = workspace.PrepareReplays(selection.Targets, selection.EditedBody); }
+            catch (ArgumentException exception)
+            {
+                if (currentSession()) workspace.Log($"Replay review could not be prepared: {exception.Message}", true);
+                return;
+            }
             var reviewedIds = host.ReviewReplays(candidates);
             if (reviewedIds is null) return;
             if (candidates.Count > 1) StartBatch(candidates.Count);

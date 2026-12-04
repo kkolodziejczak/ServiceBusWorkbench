@@ -101,6 +101,52 @@ public sealed class ReplayReviewViewModelTests
     }
 
     [Fact]
+    public void An_id_must_not_be_the_originals_and_reset_clears_the_problem()
+    {
+        var review = new ReplayReviewViewModel("Local", [Prepared(1, messageId: "order-1")]);
+        ReplayReviewRow row = review.Rows[0];
+
+        row.MessageId = "order-1";
+
+        Assert.StartsWith("This is the original message's ID", row.Problem);
+        Assert.EndsWith("Enter a new ID, or reset to the generated one.", row.Problem);
+        Assert.False(review.ConfirmCommand.CanExecute(null));
+        row.ResetCommand.Execute(null);
+        Assert.Null(row.Problem);
+        Assert.True(review.ConfirmCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void An_id_must_not_be_one_an_earlier_replay_used()
+    {
+        var review = new ReplayReviewViewModel("Local", [Prepared(1)], new HashSet<string> { "order-1-replay-1" });
+
+        review.Rows[0].MessageId = "order-1-replay-1";
+
+        Assert.StartsWith("An earlier replay in Replay history uses this ID.", review.Rows[0].Problem);
+        Assert.False(review.ConfirmCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Two_rows_with_one_id_both_show_the_problem_until_one_changes()
+    {
+        var review = new ReplayReviewViewModel("Local", [Prepared(1), Prepared(2)]);
+        ReplayReviewRow first = review.Rows[0], second = review.Rows[1];
+        var changed = new List<string?>();
+        ((INotifyPropertyChanged)first).PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        second.MessageId = first.MessageId;
+
+        Assert.StartsWith("Another copy in this replay uses this ID.", first.Problem);
+        Assert.StartsWith("Another copy in this replay uses this ID.", second.Problem);
+        Assert.Contains(nameof(first.HasProblem), changed);
+        Assert.False(review.ConfirmCommand.CanExecute(null));
+        second.MessageId = "order-2-reviewed";
+        Assert.Null(first.Problem);
+        Assert.True(review.ConfirmCommand.CanExecute(null));
+    }
+
+    [Fact]
     public void Editing_an_id_updates_its_problem_and_confirm_availability_at_once()
     {
         var review = new ReplayReviewViewModel("Local", [Prepared(1)]);

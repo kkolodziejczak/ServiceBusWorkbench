@@ -149,6 +149,17 @@ public sealed class InvestigationReplayLineageTests
     }
 
     [Fact]
+    public void A_message_without_a_message_id_cannot_be_replayed_and_says_why()
+    {
+        MessageDelivery original = Delivery();
+        var withoutId = new MessageDelivery(original.Identity, original.Message with { MessageId = null! });
+
+        var problem = Assert.Throws<ArgumentException>(() => ReplayLineage.Reserve(withoutId, []));
+
+        Assert.Equal("This message has no message ID, so a replay copy could not be told apart from other messages.", problem.Message);
+    }
+
+    [Fact]
     public void Forged_attempt_beyond_the_bound_is_refused_and_leaves_the_original_replayable()
     {
         MessageDelivery original = Delivery();

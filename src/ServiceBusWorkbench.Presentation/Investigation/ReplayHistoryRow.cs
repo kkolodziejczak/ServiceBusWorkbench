@@ -43,7 +43,8 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
         {
             if (Attempt.Observation is not { } observation) return [new("Not checked")];
             if (observation.Locations.Count == 0)
-                return [new(observation.IsAbsent ? "Not found" : "Incomplete / unavailable", IsProblem: !observation.IsAbsent)];
+                return [AbsentNeverSeen ? new(NeverSeen, IsProblem: true)
+                    : new(observation.IsAbsent ? "Not found" : "Incomplete / unavailable", IsProblem: !observation.IsAbsent)];
             var states = observation.Locations
                 .GroupBy(location => location.Bucket == MessageBucket.DeadLetter ? "DLQ" : location.State)
                 .OrderByDescending(group => group.Key == "DLQ")
@@ -65,6 +66,7 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
             if (diagnostic.Length > 0) return diagnostic;
             if (Attempt.Observation is not { } observation) return "";
             return !observation.IsComplete ? "Scan incomplete. " + (observation.Limitation ?? "Absence has not been established.")
+                : AbsentNeverSeen ? NeverSeenReason
                 : "";
         }
     }
@@ -83,7 +85,10 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
             string diagnostic = Describe(Attempt.SendFailure);
             string send = SendSummary + ". " + (diagnostic.Length == 0 ? "" : diagnostic + "\n");
             if (Attempt.Observation is not { } observation) return send + "Active/DLQ status has not been checked. Check before manually retrying.";
-            string result = observation.IsAbsent ? "Not found in active messages or DLQ during the last complete scan. API processing is not verified."
+            string result = AbsentNeverSeen
+                    ? "Not found in active messages or DLQ during the last complete scan. " + NeverSeenReason
+                        + " It may never have arrived, so Delete original stays unavailable."
+                : observation.IsAbsent ? "Not found in active messages or DLQ during the last complete scan. API processing is not verified."
                 : observation.Locations.Count > 0 ? "Last observed in: " + string.Join("; ", observation.Locations.Select(location =>
                     (location.Source.TopicName is null ? location.Source.Name : location.Source.TopicName + " / " + location.Source.Name)
                     + " \u00b7 " + location.State)) + "."
@@ -94,6 +99,11 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
                 + "\nLast observation only; pending topic schedules and forwarding outside this namespace are not covered.";
         }
     }
+    /// <summary>A complete check finds no copy, but no check ever saw one, so it may never have arrived (decision 4a).</summary>
+    private bool AbsentNeverSeen => Attempt.Observation is { IsAbsent: true } && !Attempt.CopySeen;
+    private const string NeverSeen = "Never seen";
+    private const string NeverSeenReason = "The replay was never seen in its destination.";
+
     /// <summary>User-facing text for the allowlisted failure category saved with an attempt; never exception text.</summary>
     private static string Describe(ReplaySendFailure failure) => failure switch
     {

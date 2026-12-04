@@ -12,6 +12,24 @@ public sealed record ReplayAttempt(Guid AttemptId, string ProfileId, string Name
     ReplaySendStatus SendStatus, DateTimeOffset? SentAtUtc = null)
 {
     public ReplayObservation? Observation { get; init; }
+
+    private readonly bool copySeen;
+
+    /// <summary>
+    /// Whether a check, or a delete of the copy, has seen the replay copy at least once. Histories saved before this was
+    /// recorded count an observation that lists a location.
+    /// </summary>
+    public bool CopySeen { get => copySeen || Observation is { Locations.Count: > 0 }; init => copySeen = value; }
+
+    /// <summary>
+    /// The copy was seen once and the latest complete check no longer finds it, so it left its destination. Only this
+    /// absence counts: a copy never seen may never have arrived, such as a topic replay no subscription took.
+    /// </summary>
+    public bool CopyGone => CopySeen && Observation is { IsAbsent: true };
+
+    /// <summary>This attempt with a new observation, remembering that its copy was seen.</summary>
+    public ReplayAttempt Observed(ReplayObservation observation) => this with { CopySeen = CopySeen, Observation = observation };
+
     public ReplayOriginalStatus OriginalStatus { get; init; }
     public bool HiddenFromHistory { get; init; }
     public ReplaySendFailure SendFailure { get; init; }

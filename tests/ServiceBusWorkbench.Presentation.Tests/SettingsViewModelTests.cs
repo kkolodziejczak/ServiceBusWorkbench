@@ -10,7 +10,7 @@ public sealed class SettingsViewModelTests
     {
         Profiles = [new InvestigationProfile("primary", new ConnectionProfile("Primary",
             "Endpoint=sb://runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=secret",
-            "Endpoint=sb://admin.example/;SharedAccessKeyName=Root;SharedAccessKey=secret"), "#0069FA")],
+            "Endpoint=sb://runtime.example:5300/;SharedAccessKeyName=Root;SharedAccessKey=secret"), "#0069FA")],
         SelectedProfileId = "primary",
         QueuePageSize = 25
     };

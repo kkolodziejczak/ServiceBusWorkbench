@@ -375,7 +375,7 @@ public sealed class ReplayHistoryViewModelTests
         return new FakeHistory(
             Attempt(1) with { SentAtUtc = At(10, 5), Observation = Seen(new ReplayLocation(source, MessageBucket.DeadLetter, "DLQ")) },
             Attempt(2) with { SentAtUtc = At(10, 20), Observation = Seen(new ReplayLocation(source, MessageBucket.Active, "Main queue")) },
-            Attempt(3) with { SentAtUtc = At(10, 30), Observation = Seen() },
+            Attempt(3) with { SentAtUtc = At(10, 30), CopySeen = true, Observation = Seen() },
             Attempt(4) with { SentAtUtc = At(14, 12) },
             Attempt(5) with { SentAtUtc = At(14, 14) });
     }
@@ -396,6 +396,18 @@ public sealed class ReplayHistoryViewModelTests
 
         viewModel.TimeWindow.Choose(new(At(14, 12), At(14, 14)));
         Assert.Equal("2 replays · 2 not checked", viewModel.WindowSummary);
+    }
+
+    [Fact]
+    public void A_window_counts_a_replay_never_seen_in_its_destination_apart_from_one_not_found()
+    {
+        var history = SentYesterday();
+        history.Attempts[2] = history.Attempts[2] with { CopySeen = false };
+        var viewModel = Open(history);
+
+        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
+
+        Assert.Equal("3 replays · 1 back in DLQ · 1 still active · 1 never seen · checked 09:00 UTC", viewModel.WindowSummary);
     }
 
     [Fact]

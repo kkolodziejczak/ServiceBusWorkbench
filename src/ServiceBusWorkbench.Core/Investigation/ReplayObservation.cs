@@ -2,7 +2,8 @@ using ServiceBusWorkbench.Core.ServiceBus;
 
 namespace ServiceBusWorkbench.Core.Investigation;
 
-public sealed record ReplayLocation(EntityAddress Source, MessageBucket Bucket, string State);
+/// <param name="SequenceNumber">The copy's sequence number; <c>null</c> in histories saved before it was recorded.</param>
+public sealed record ReplayLocation(EntityAddress Source, MessageBucket Bucket, string State, long? SequenceNumber = null);
 public sealed record ReplayObservation(DateTimeOffset CheckedAtUtc, bool IsComplete, int SourceCount,
     int ScannedDeliveries, IReadOnlyList<ReplayLocation> Locations, string? Limitation = null)
 {
@@ -15,7 +16,7 @@ public sealed record ReplayObservation(DateTimeOffset CheckedAtUtc, bool IsCompl
             throw new ArgumentException("Invalid saved replay observation.");
         foreach (var location in Locations)
         {
-            if (location is null || !Enum.IsDefined(location.Bucket) || string.IsNullOrWhiteSpace(location.State))
+            if (location is null || !Enum.IsDefined(location.Bucket) || string.IsNullOrWhiteSpace(location.State) || location.SequenceNumber < 0)
                 throw new ArgumentException("Invalid saved replay location.");
             _ = ReplayLineage.Destination(location.Source);
         }

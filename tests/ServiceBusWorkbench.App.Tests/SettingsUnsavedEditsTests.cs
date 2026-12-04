@@ -20,7 +20,7 @@ namespace ServiceBusWorkbench.App.Tests;
 public sealed class SettingsUnsavedEditsTests
 {
     private const string Runtime = "Endpoint=sb://primary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
-    private const string Administration = "Endpoint=sb://primary-admin.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
+    private const string Administration = "Endpoint=sb://primary-runtime.example:5300/;SharedAccessKeyName=Root;SharedAccessKey=secret";
 
     [Fact]
     [Trait("TestCategory", "UiRender")]
@@ -175,7 +175,7 @@ public sealed class SettingsUnsavedEditsTests
                 new InvestigationProfile("primary", new ConnectionProfile("Primary workspace", Runtime, Administration), "#0069FA"),
                 new InvestigationProfile("secondary", new ConnectionProfile("Secondary workspace",
                     "Endpoint=sb://secondary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=secret",
-                    "Endpoint=sb://secondary-admin.example/;SharedAccessKeyName=Root;SharedAccessKey=secret"), "#7540BF")
+                    "Endpoint=sb://secondary-runtime.example:5300/;SharedAccessKeyName=Root;SharedAccessKey=secret"), "#7540BF")
             ],
             SelectedProfileId = "primary"
         };

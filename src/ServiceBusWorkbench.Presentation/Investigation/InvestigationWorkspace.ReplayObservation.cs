@@ -10,13 +10,6 @@ public sealed record ReplayStatusCheck(int ScannedDeliveries, int SourceCount, b
 
 public sealed partial class InvestigationWorkspace
 {
-    public Task CheckReplayStatusAsync(CancellationToken cancellationToken = default) =>
-        WithReplayHistoryGateAsync(async token =>
-        {
-            await ObserveReplayAttemptsAsync(CurrentReplayHistory, token);
-            return true;
-        }, cancellationToken);
-
     /// <summary>Checks the given attempts that are still in the history, such as one time window's (Time windows 2).</summary>
     public Task CheckReplayStatusAsync(IReadOnlyList<ReplayAttempt> attempts, CancellationToken cancellationToken = default) =>
         WithReplayHistoryGateAsync(async token =>
@@ -30,8 +23,18 @@ public sealed partial class InvestigationWorkspace
     private ReplayStatusScan? statusScan;
     private (ReplayStatusCheck Check, long Generation)? statusCheck;
 
-    /// <summary>The status check that is running, or that stopped at its limits and continues on the next press.</summary>
-    public ReplayStatusCheck? StatusCheck => statusCheck is { } check && check.Generation == generation ? check.Check : null;
+    /// <summary>
+    /// The status check that is running, or that stopped at its limits while the next press can still continue it for the
+    /// replays in history: new replays, an emptied history or a reconnect end the paused notice.
+    /// </summary>
+    public ReplayStatusCheck? StatusCheck => statusCheck is { } check && check.Generation == generation
+        && (check.Check.IsRunning || CanContinueStatusCheck()) ? check.Check : null;
+
+    private bool CanContinueStatusCheck()
+    {
+        var targets = StatusTargets(CurrentReplayHistory);
+        return targets.Length > 0 && statusScan?.CanContinue(targets, generation) == true;
+    }
 
     private void ShowStatusCheck(ReplayStatusCheck? check, long checkGeneration)
     {
@@ -39,24 +42,33 @@ public sealed partial class InvestigationWorkspace
         OnPropertyChanged(nameof(StatusCheck));
     }
 
-    // Each press continues the last check while it covers the same replays on the same connection (DEC-071).
+    // What a check reads: each sent replay's message ID in its destination.
+    private static (string MessageId, EntityAddress Destination)[] StatusTargets(IEnumerable<ReplayAttempt> attempts) => attempts
+        .Where(attempt => attempt.SendStatus != ReplaySendStatus.NotSent)
+        .Select(attempt => (attempt.Reservation.MessageId, ReplayLineage.Destination(attempt.OriginalSource))).Distinct().ToArray();
+
+    // Each press continues the last check while it covers the same replays in the same destinations on the same
+    // connection (DEC-071).
     private async Task ObserveReplayAttemptsAsync(IReadOnlyList<ReplayAttempt> attempts, CancellationToken token)
     {
         var currentSession = session ?? throw new InvalidOperationException("Connect before checking replay status.");
         long observedGeneration = generation;
-        var sent = attempts.Where(attempt => attempt.SendStatus != ReplaySendStatus.NotSent).ToArray();
-        var ids = sent.Select(attempt => attempt.Reservation.MessageId).Distinct(StringComparer.Ordinal).ToArray();
-        if (statusScan is null || !statusScan.CanContinue(ids, observedGeneration))
-            statusScan = new ReplayStatusScan(currentSession.Browser, currentSession.Messages, ids,
-                sent.Select(attempt => ReplayLineage.Destination(attempt.OriginalSource)), observedGeneration, clock);
+        var targets = StatusTargets(attempts);
+        if (targets.Length == 0) return;
+        if (statusScan is null || !statusScan.CanContinue(targets, observedGeneration))
+            statusScan = new ReplayStatusScan(currentSession.Browser, currentSession.Messages, targets, observedGeneration, clock);
         var scan = statusScan;
         ShowStatusCheck(new(scan.ScannedDeliveries, scan.SourceCount, true), observedGeneration);
+        var context = SynchronizationContext.Current;
         ReplayObservationBatch observation;
         try
         {
             observation = await scan.ContinueAsync(preferences.SearchDeliveryBudget,
                 TimeSpan.FromSeconds(preferences.SearchTimeBudgetSeconds),
-                new ReportNow<int>(read => ShowStatusCheck(new(read, scan.SourceCount, true), observedGeneration)), token);
+                new ReportNow<int>(read => OnContext(context, () =>
+                {
+                    if (statusCheck?.Check.IsRunning == true) ShowStatusCheck(new(read, scan.SourceCount, true), observedGeneration);
+                })), token);
         }
         finally
         {
@@ -68,7 +80,15 @@ public sealed partial class InvestigationWorkspace
         var attemptIds = attempts.Select(attempt => attempt.AttemptId).ToHashSet();
         await SaveReplayHistoryAsync(existing => attemptIds.Contains(existing.AttemptId)
             && observation.Observations.TryGetValue(existing.Reservation.MessageId, out var result)
-                ? existing with { Observation = result } : existing, CancellationToken.None);
+                ? existing.Observed(result) : existing, CancellationToken.None);
+    }
+
+    // Progress arrives on the scan's pool threads; like Progress<T>, it is handed to the context the check started on, so
+    // views bound to StatusCheck hear it on the UI thread.
+    private static void OnContext(SynchronizationContext? context, Action action)
+    {
+        if (context is null || SynchronizationContext.Current == context) action();
+        else context.Post(_ => action(), null);
     }
 
     private sealed class ReportNow<T>(Action<T> report) : IProgress<T>
