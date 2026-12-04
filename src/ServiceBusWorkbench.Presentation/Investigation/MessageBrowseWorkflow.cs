@@ -270,7 +270,8 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         readCancellation = cancellation;
         IsBusy = true;
-        NotifyScope();
+        // Only reading changes until the page arrives; announcing the whole list would filter and redraw it for nothing.
+        OnPropertyChanged(nameof(CanLoadMore));
         try
         {
             var deliveries = await pager.LoadNextAsync(take ?? PageSize(), cancellation.Token);

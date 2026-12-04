@@ -344,6 +344,27 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task A_page_filters_the_list_and_draws_the_strip_once()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync();
+        await using var _ = fixture;
+        fixture.Peeks.DeadLetters = Runs(10, 13, 15, 16);
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        var filters = new MessageListFilterViewModel(fixture.Workspace);
+        var windows = new TimeWindowViewModel(fixture.Workspace, filters);
+        int filtered = 0, drawn = 0;
+        filters.Applied += () => filtered++;
+        windows.Picker.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TimeWindowPicker.Bars)) drawn++; };
+
+        await fixture.Workspace.Browse.LoadMoreAsync();
+        Assert.Equal((1, 1), (filtered, drawn));
+
+        await fixture.Workspace.Browse.LoadPagesAsync(_ => true, CancellationToken.None);
+        Assert.Equal(160, fixture.Rows.Count);
+        Assert.Equal((3, 3), (filtered, drawn)); // Two more pages: 100 to 150, then the last 10.
+    }
+
+    [Fact]
     public async Task Time_windows_are_offered_only_for_a_dead_letter_list_with_messages()
     {
         var (fixture, windows) = await OpenAsync();
