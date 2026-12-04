@@ -114,8 +114,6 @@ public sealed class TimeWindowPicker : ObservableObject
         chosenPreset = (preset ?? PresetsNow().FirstOrDefault(choice => choice.Window == window)?.Label) is { } label
             ? (label, Local) : null;
         InputError = null;
-        SetProperty(ref fromText, Typeable(window.Start), nameof(FromText));
-        SetProperty(ref toText, Typeable(window.End), nameof(ToText));
         chosen(window);
         Recompute();
     }
@@ -162,6 +160,12 @@ public sealed class TimeWindowPicker : ObservableObject
     /// <summary>Reads the list's times and the preferences again.</summary>
     public void Recompute()
     {
+        // From and To show the window in the current zone and date format; text with an error stays to be corrected.
+        if (window is not null && inputError is null)
+        {
+            SetProperty(ref fromText, Typeable(window.Start), nameof(FromText));
+            SetProperty(ref toText, Typeable(window.End), nameof(ToText));
+        }
         var current = times();
         Presets = PresetsNow()
             .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Label == Preset)).ToArray();

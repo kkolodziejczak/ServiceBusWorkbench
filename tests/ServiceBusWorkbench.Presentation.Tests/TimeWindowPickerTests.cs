@@ -48,6 +48,27 @@ public sealed class TimeWindowPickerTests
         Assert.Equal("Last 4 h", Current(picker));
     }
 
+    [Fact]
+    public void From_and_to_follow_a_change_of_display_zone_or_date_format()
+    {
+        var clock = new MovingClock(At(15, 0)) { Zone = TimeWindowsTests.Central };
+        var preferences = new WorkspacePreferences { DateFormat = DateDisplayFormat.Iso };
+        var picker = new TimeWindowPicker(() => [], () => preferences, clock, _ => { });
+        picker.Choose(new(At(10, 0), At(10, 39)));
+        Assert.Equal(("2026-07-21 10:00", "2026-07-21 10:39"), (picker.FromText, picker.ToText));
+
+        preferences = preferences with { TimestampDisplay = TimestampDisplay.Local };
+        picker.Recompute();
+        Assert.Equal(("2026-07-21 12:00", "2026-07-21 12:39"), (picker.FromText, picker.ToText)); // Summer time, UTC+2.
+
+        preferences = preferences with { DateFormat = DateDisplayFormat.Windows };
+        picker.Recompute();
+        Assert.Equal((DateDisplay.Timestamp(At(10, 0).ToOffset(TimeSpan.FromHours(2)), DateDisplayFormat.Windows, seconds: false),
+            DateDisplay.Timestamp(At(10, 39).ToOffset(TimeSpan.FromHours(2)), DateDisplayFormat.Windows, seconds: false)),
+            (picker.FromText, picker.ToText));
+        Assert.Equal(new TimeWindow(At(10, 0), At(10, 39)), picker.Window);
+    }
+
     /// <summary>A clock the test moves; its local zone is UTC unless set.</summary>
     internal sealed class MovingClock(DateTimeOffset now) : TimeProvider
     {
