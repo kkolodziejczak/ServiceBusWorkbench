@@ -11,6 +11,9 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
 
     public IReadOnlyList<ReplayAttempt> CurrentReplayHistory => ReplayHistory().Visible;
 
+    /// <summary>The message IDs of every replay sent in this namespace, from any profile; a reviewed ID must not reuse one.</summary>
+    public IReadOnlySet<string> ReplayIdsInUse => ReplayHistory().ReplayIds;
+
     private ReplayHistorySnapshot? replayHistory;
 
     // Replay history asks several questions about every attempt, so the lookups are built once per saved history.
@@ -19,22 +22,29 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
         var current = preferences;
         if (replayHistory is { } cached && ReferenceEquals(cached.Preferences, current)) return cached;
         var profile = current.Profiles.First(candidate => candidate.Id == current.SelectedProfileId);
-        ReplayAttempt[] attempts;
+        ReplayAttempt[] attempts, namespaceAttempts;
         try
         {
             string broker = ReplayNamespace.Fingerprint(profile.Connection);
-            attempts = current.ReplayAttempts.Where(attempt => attempt.ProfileId == profile.Id
-                && attempt.NamespaceFingerprint == broker).OrderByDescending(attempt => attempt.RequestedAtUtc).ToArray();
+            namespaceAttempts = current.ReplayAttempts.Where(attempt => attempt.NamespaceFingerprint == broker).ToArray();
+            attempts = namespaceAttempts.Where(attempt => attempt.ProfileId == profile.Id)
+                .OrderByDescending(attempt => attempt.RequestedAtUtc).ToArray();
         }
-        catch (Exception exception) when (exception is ArgumentException or FormatException) { attempts = []; }
-        return replayHistory = new(current, attempts);
+        catch (Exception exception) when (exception is ArgumentException or FormatException) { attempts = namespaceAttempts = []; }
+        return replayHistory = new(current, attempts, namespaceAttempts);
     }
 
-    private sealed record ReplayHistorySnapshot(WorkspacePreferences Preferences, IReadOnlyList<ReplayAttempt> Attempts)
+    /// <param name="Attempts">The selected profile's attempts in its namespace.</param>
+    /// <param name="NamespaceAttempts">Every profile's attempts in that namespace: a replay sent from another profile of
+    /// the same namespace still guards the original's cleanup and still owns its message ID.</param>
+    private sealed record ReplayHistorySnapshot(WorkspacePreferences Preferences, IReadOnlyList<ReplayAttempt> Attempts,
+        IReadOnlyList<ReplayAttempt> NamespaceAttempts)
     {
         public IReadOnlyList<ReplayAttempt> Visible { get; } = Attempts.Where(attempt => !attempt.HiddenFromHistory).ToArray();
         public ILookup<Guid, ReplayAttempt> ById { get; } = Attempts.ToLookup(attempt => attempt.AttemptId);
-        public ILookup<(string, EntityAddress, long), ReplayAttempt> ByOriginal { get; } = Attempts.ToLookup(Original);
+        public ILookup<(string, EntityAddress, long), ReplayAttempt> ByOriginal { get; } = NamespaceAttempts.ToLookup(Original);
+        public IReadOnlySet<string> ReplayIds { get; } =
+            NamespaceAttempts.Select(attempt => attempt.Reservation.MessageId).ToHashSet(StringComparer.Ordinal);
 
         public static (string, EntityAddress, long) Original(ReplayAttempt attempt) =>
             (attempt.OriginalFingerprint, attempt.OriginalSource, attempt.OriginalSequenceNumber);
@@ -147,25 +157,34 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
     /// <summary>
     /// A replay whose deleted copy was the last one its latest check saw leaves the history; one whose check saw other
     /// copies stays and stops listing the deleted one. The attempt is only hidden, so its lineage still guards cleanup.
+    /// Deleting a copy also proves it was seen, and a paused status check forgets it, so continuing does not list it again.
     /// </summary>
-    private static ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string profileId, string broker,
+    private ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string profileId, string broker,
         IEnumerable<MessageDelivery> deleted)
     {
-        var copies = deleted.ToLookup(delivery => delivery.Message.MessageId, StringComparer.Ordinal);
+        var deletedCopies = deleted.ToArray();
+        statusScan?.ForgetDeleted(deletedCopies);
+        var copies = deletedCopies.ToLookup(delivery => delivery.Message.MessageId, StringComparer.Ordinal);
         return attempts.Select(attempt =>
         {
             if (attempt.ProfileId != profileId || attempt.NamespaceFingerprint != broker || attempt.HiddenFromHistory
                 || attempt.SendStatus == ReplaySendStatus.NotSent) return attempt;
             var destination = ReplayLineage.Destination(attempt.OriginalSource);
-            var sources = copies[attempt.Reservation.MessageId].Select(copy => copy.Identity.Source)
-                .Where(source => ReplayLineage.Destination(source) == destination).ToHashSet();
-            if (sources.Count == 0) return attempt;
+            var gone = copies[attempt.Reservation.MessageId]
+                .Where(copy => ReplayLineage.Destination(copy.Identity.Source) == destination).ToArray();
+            if (gone.Length == 0) return attempt;
             var remaining = attempt.Observation?.Locations
-                .Where(location => location.Bucket != MessageBucket.DeadLetter || !sources.Contains(location.Source)).ToArray() ?? [];
-            return remaining.Length == 0 ? attempt with { HiddenFromHistory = true }
-                : attempt with { Observation = attempt.Observation! with { Locations = remaining } };
+                .Where(location => !gone.Any(copy => IsDeletedCopy(location, copy))).ToArray() ?? [];
+            var seen = attempt with { CopySeen = true };
+            return remaining.Length == 0 ? seen with { HiddenFromHistory = true }
+                : seen with { Observation = attempt.Observation! with { Locations = remaining } };
         }).ToArray();
     }
+
+    // A location is the deleted copy when it has its sequence number in its source, in either bucket: a copy seen active
+    // may have been dead-lettered since. A location saved without a sequence number is matched by its DLQ source.
+    private static bool IsDeletedCopy(ReplayLocation location, MessageDelivery copy) => location.Source == copy.Identity.Source
+        && (location.SequenceNumber is { } sequence ? sequence == copy.Identity.SequenceNumber : location.Bucket == MessageBucket.DeadLetter);
 
     private static ReplayOriginalStatus OriginalStatusAfterDelete(DlqDeleteStatus status) => status switch
     {

@@ -23,6 +23,26 @@ namespace ServiceBusWorkbench.App.Tests;
 
 public sealed partial class ReplayWindowsTests
 {
+    [Theory]
+    [InlineData(true, "Not found", false)]
+    [InlineData(false, "Never seen", true)]
+    public void Replay_history_projection_tells_a_copy_gone_from_one_never_seen(bool seen, string state, bool problem)
+    {
+        WorkspacePreferences preferences = CreateStatusStatePreferences();
+        ReplayAttempt attempt = preferences.ReplayAttempts[0] with
+        {
+            SendStatus = ReplaySendStatus.Confirmed, SentAtUtc = DateTimeOffset.UtcNow, SendFailure = ReplaySendFailure.None,
+            CopySeen = seen, Observation = new ReplayObservation(DateTimeOffset.UtcNow, true, 1, 4, [])
+        };
+
+        ReplayHistoryRow row = new(attempt, preferences);
+
+        Assert.Equal(state, row.Observation);
+        Assert.Equal(problem, row.ObservedStates[0].IsProblem);
+        Assert.Equal(problem, row.ObservationReason.Contains("never seen in its destination", StringComparison.Ordinal));
+        Assert.Equal(problem, row.Detail.Contains("Delete original stays unavailable", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Replay_history_projection_counts_mixed_locations_DLQ_first_and_keeps_full_checked_timestamp()
     {
@@ -712,7 +732,7 @@ public sealed partial class ReplayWindowsTests
             ReplayFamilies = new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["replay-windows"] = [family, topicFamily] },
             ReplayAttempts =
             [
-                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, uncertainObservation) with { SendFailure = ReplaySendFailure.Timeout },
+                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, uncertainObservation) with { SendFailure = ReplaySendFailure.Timeout, CopySeen = true },
                 Create("replay-not-sent", 2, ReplaySendStatus.NotSent, null),
                 Create("replay-incomplete", 1, ReplaySendStatus.Confirmed, incompleteObservation),
                 Create("replay-mixed", 4, ReplaySendStatus.Confirmed, mixedObservation),

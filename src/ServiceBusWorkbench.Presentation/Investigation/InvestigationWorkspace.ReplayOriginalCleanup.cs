@@ -10,7 +10,7 @@ public sealed partial class InvestigationWorkspace
         return attempt is not null && attempt.SendStatus == ReplaySendStatus.Confirmed
             && attempt.OriginalStatus != ReplayOriginalStatus.Deleted
             && RelatedReplayAttempts(attempt).All(item => item.SendStatus == ReplaySendStatus.NotSent
-                || (item.SendStatus == ReplaySendStatus.Confirmed && item.Observation?.IsAbsent == true));
+                || (item.SendStatus == ReplaySendStatus.Confirmed && item.CopyGone));
     }
 
     public Task<PreparedReplayCleanup?> PrepareReplayCleanupAsync(ReplayAttempt attempt, CancellationToken cancellationToken = default) =>
@@ -32,9 +32,12 @@ public sealed partial class InvestigationWorkspace
         }
         await ObserveReplayAttemptsAsync(related, token);
         token.ThrowIfCancellationRequested();
-        if (RelatedReplayAttempts(attempt).Any(item => item.SendStatus != ReplaySendStatus.NotSent && item.Observation?.IsAbsent != true))
+        var blocking = RelatedReplayAttempts(attempt).Where(item => item.SendStatus != ReplaySendStatus.NotSent && !item.CopyGone).ToArray();
+        if (blocking.Length > 0)
         {
-            Log("Keep the original: a replay is still present, or the Active/DLQ scan is incomplete.", true);
+            Log(blocking.All(item => item.Observation?.IsAbsent == true)
+                ? "Keep the original: the replay was never seen in its destination, so it may never have arrived."
+                : "Keep the original: a replay is still present, or the Active/DLQ scan is incomplete.", true);
             return null;
         }
         var original = await FindReplayOriginalCoreAsync(attempt, token);

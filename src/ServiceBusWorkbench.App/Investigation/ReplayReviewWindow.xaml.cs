@@ -13,9 +13,10 @@ public partial class ReplayReviewWindow : Window
 {
     private readonly ReplayReviewViewModel viewModel;
 
-    public ReplayReviewWindow(InvestigationProfile profile, IReadOnlyList<PreparedReplay> candidates)
+    public ReplayReviewWindow(InvestigationProfile profile, IReadOnlyList<PreparedReplay> candidates,
+        IReadOnlySet<string>? replayIdsInUse = null)
     {
-        viewModel = new ReplayReviewViewModel(profile.Connection.Name, candidates);
+        viewModel = new ReplayReviewViewModel(profile.Connection.Name, candidates, replayIdsInUse);
         DataContext = viewModel;
         InitializeComponent();
         ProfileTheme.Apply(this, profile.ColorHex);

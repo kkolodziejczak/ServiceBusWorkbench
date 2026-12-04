@@ -69,7 +69,7 @@ public partial class InvestigationWindow
 
     IReadOnlyList<string>? IMessageActionsHost.ReviewReplays(IReadOnlyList<PreparedReplay> candidates)
     {
-        var review = new ReplayReviewWindow(workspace.SelectedProfile, candidates) { Owner = this };
+        var review = new ReplayReviewWindow(workspace.SelectedProfile, candidates, workspace.ReplayIdsInUse) { Owner = this };
         return review.ShowDialog() == true ? review.ReviewedIds : null;
     }
 

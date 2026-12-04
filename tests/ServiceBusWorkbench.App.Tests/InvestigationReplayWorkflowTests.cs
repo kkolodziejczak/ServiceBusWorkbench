@@ -179,6 +179,38 @@ public sealed class InvestigationReplayWorkflowTests
         Assert.Single(store.Saved.ReplayAttempts);
     }
 
+    [Fact]
+    public async Task SendReplay_ReviewedIdOfTheOriginalOrOfAnEarlierReplayDoesNotSaveOrSend()
+    {
+        var store = new Store();
+        var sender = new Sender();
+        await using var workspace = await OpenAsync(store, sender);
+        await workspace.SendReplayAsync(workspace.PrepareReplay(Delivery()), "reviewed-1");
+        int savesBeforeSend = store.SaveCount;
+
+        foreach (string reused in new[] { "reviewed-1", Delivery().Message.MessageId })
+            await Assert.ThrowsAsync<ArgumentException>(() => workspace.SendReplayAsync(workspace.PrepareReplay(Delivery()), reused));
+
+        Assert.Equal(savesBeforeSend, store.SaveCount);
+        Assert.Single(sender.Sends);
+        Assert.Single(store.Saved.ReplayAttempts);
+    }
+
+    [Fact]
+    public async Task SendReplays_OneReviewedIdForTwoCopiesSendsOnlyTheFirst()
+    {
+        var store = new Store();
+        var sender = new Sender();
+        await using var workspace = await OpenAsync(store, sender);
+        var reports = new List<ReplaySendReport>();
+
+        await workspace.SendReplaysAsync([workspace.PrepareReplay(Delivery()), workspace.PrepareReplay(Delivery())],
+            ["reviewed-1", "reviewed-1"], () => false, reports.Add);
+
+        Assert.Single(sender.Sends);
+        Assert.IsType<ArgumentException>(Assert.Single(reports, report => report.Index == 1).Failure);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
