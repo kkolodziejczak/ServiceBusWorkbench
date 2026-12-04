@@ -29,25 +29,32 @@ public static class TimeWindows
         .. new[] { 1, 2, 7, 14, 28, 91, 182, 364 }.Select(days => TimeSpan.FromDays(days))
     ];
 
-    /// <param name="offset">The display zone's offset from UTC, which decides where today and yesterday start.</param>
-    public static IReadOnlyList<TimeWindowPreset> Presets(DateTimeOffset now, TimeSpan offset)
+    /// <param name="zone">The display zone, which decides where today and yesterday start.</param>
+    public static IReadOnlyList<TimeWindowPreset> Presets(DateTimeOffset now, TimeZoneInfo zone)
     {
-        var today = Today(now, offset);
+        var today = DayOf(now, zone);
         return
         [
             new("Last 1 h", new(now.AddHours(-1), now)),
             new("Last 4 h", new(now.AddHours(-4), now)),
             new("Today", today),
-            new("Yesterday", new(today.Start.AddDays(-1), today.Start.AddTicks(-1)))
+            new("Yesterday", DayOf(today.Start.AddTicks(-1), zone))
         ];
     }
 
-    /// <summary>Today in the display zone, from midnight to midnight.</summary>
-    public static TimeWindow Today(DateTimeOffset now, TimeSpan offset)
+    /// <summary>
+    /// The day of <paramref name="instant"/> in <paramref name="zone"/>, from its midnight to the last moment before the
+    /// next one, so a day the clocks change has 23 or 25 hours.
+    /// </summary>
+    public static TimeWindow DayOf(DateTimeOffset instant, TimeZoneInfo zone)
     {
-        var midnight = new DateTimeOffset(now.ToOffset(offset).Date, offset);
-        return new(midnight, midnight.AddDays(1).AddTicks(-1));
+        ArgumentNullException.ThrowIfNull(zone);
+        var date = TimeZoneInfo.ConvertTime(instant, zone).Date;
+        return new(Midnight(date, zone), Midnight(date.AddDays(1), zone).AddTicks(-1));
     }
+
+    // The date is a wall-clock time of the zone; where the clocks skip its midnight, the zone's standard offset is used.
+    private static DateTimeOffset Midnight(DateTime date, TimeZoneInfo zone) => new(date, zone.GetUtcOffset(date));
 
     /// <summary>Counts the times in each of <paramref name="bins"/> equal parts of <paramref name="range"/>; others are left out.</summary>
     public static int[] Histogram(IEnumerable<DateTimeOffset> times, TimeWindow range, int bins)
@@ -61,23 +68,33 @@ public static class TimeWindows
     }
 
     /// <summary>The round times inside <paramref name="range"/> on the smallest step that gives at most <paramref name="maxTicks"/>.</summary>
+    /// <remarks>A range longer than the steps reach gets whole multiples of the longest step.</remarks>
     public static IReadOnlyList<DateTimeOffset> Ticks(TimeWindow range, int maxTicks, TimeSpan offset)
     {
-        foreach (var step in TickSteps)
+        var step = TickSteps.FirstOrDefault(step => CountOf(range, step, offset) <= maxTicks);
+        if (step == TimeSpan.Zero)
         {
-            var ticks = TicksOf(range, step, offset);
-            if (ticks.Count <= maxTicks) return ticks;
+            long longest = TickSteps[^1].Ticks;
+            step = TimeSpan.FromTicks(longest * (long)Math.Ceiling(
+                (range.End - range.Start).Ticks / (double)(longest * Math.Max(1, maxTicks - 1))));
         }
-        return TicksOf(range, TickSteps[^1], offset);
+        var ticks = new List<DateTimeOffset>();
+        for (var tick = FirstTick(range, step, offset); tick <= range.End; tick += step) ticks.Add(tick);
+        return ticks;
     }
 
-    private static List<DateTimeOffset> TicksOf(TimeWindow range, TimeSpan step, TimeSpan offset)
+    // Worked out instead of listed, so a minute step over years costs nothing.
+    private static long CountOf(TimeWindow range, TimeSpan step, TimeSpan offset)
+    {
+        var first = FirstTick(range, step, offset);
+        return first > range.End ? 0 : (range.End - first).Ticks / step.Ticks + 1;
+    }
+
+    // The first round time of the step at or after the range's start, counted from midnight in the display zone.
+    private static DateTimeOffset FirstTick(TimeWindow range, TimeSpan step, TimeSpan offset)
     {
         var start = range.Start.ToOffset(offset);
         var midnight = new DateTimeOffset(start.Date, offset);
-        var tick = midnight.AddTicks((long)Math.Ceiling((start - midnight).Ticks / (double)step.Ticks) * step.Ticks);
-        var ticks = new List<DateTimeOffset>();
-        for (; tick <= range.End; tick += step) ticks.Add(tick);
-        return ticks;
+        return midnight.AddTicks((long)Math.Ceiling((start - midnight).Ticks / (double)step.Ticks) * step.Ticks);
     }
 }

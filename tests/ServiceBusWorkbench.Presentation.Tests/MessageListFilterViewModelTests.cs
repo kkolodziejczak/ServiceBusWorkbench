@@ -51,6 +51,23 @@ public sealed class MessageListFilterViewModelTests
     }
 
     [Fact]
+    public async Task Every_application_property_can_be_filtered_beyond_the_column_limit()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync();
+        await using var _ = fixture;
+        fixture.Peeks.DeadLetters = [ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{}"),
+            messageId: "many", sequenceNumber: 1,
+            properties: Enumerable.Range(0, 300).ToDictionary(index => $"k-{index:000}", index => (object)index))];
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        var filters = new MessageListFilterViewModel(fixture.Workspace);
+
+        filters.Bar.BeginAdd();
+
+        Assert.Equal(300, filters.Bar.Properties.Count(property => property.Section == "Application properties"));
+        Assert.Contains(filters.Bar.Properties, property => property.Id == "application:k-299");
+    }
+
+    [Fact]
     public async Task A_filter_hides_rows_that_do_not_match_unchecks_them_and_counts_loaded_and_matching()
     {
         var (fixture, filters) = await OpenAsync();

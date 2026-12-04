@@ -28,6 +28,21 @@ public sealed class TimeStripTests
         Assert.Equal(TimeStripHandle.None, strip.HandleAt(new Point(100, 10)));
     });
 
+    [Theory]
+    [InlineData(90, TimeStripHandle.Start)] // Left of both lines.
+    [InlineData(110, TimeStripHandle.End)] // Right of both lines, so they can be pulled apart to the right.
+    [InlineData(100, TimeStripHandle.None)] // On both lines: the first move decides.
+    public void A_press_at_lines_that_coincide_drags_the_one_on_its_side(double x, TimeStripHandle expected) =>
+        Assert.Equal(expected, TimeStrip.Dragged(x, 100, 100));
+
+    [Theory]
+    [InlineData(40, TimeStripHandle.Start)]
+    [InlineData(160, TimeStripHandle.End)]
+    [InlineData(120, TimeStripHandle.End)]
+    [InlineData(100, TimeStripHandle.None)] // Halfway between: the first move decides.
+    public void A_press_elsewhere_drags_the_nearer_line(double x, TimeStripHandle expected) =>
+        Assert.Equal(expected, TimeStrip.Dragged(x, 50, 150));
+
     private static void OnSta(Action action)
     {
         Exception? failure = null;

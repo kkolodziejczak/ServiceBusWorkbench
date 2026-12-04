@@ -137,6 +137,21 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task Cancel_puts_back_an_applied_preset_as_that_preset_after_time_passed()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.ChoosePreset("Last 1 h");
+        await windows.ApplyAsync();
+
+        windows.Picker.Choose(new(At(10, 20), At(10, 39)));
+        windows.Cancel();
+
+        Assert.Equal("Last 1 h", windows.Picker.Preset);
+        Assert.False(windows.Picker.Custom.IsCurrent);
+    }
+
+    [Fact]
     public async Task Cancel_without_an_applied_window_clears_the_preview()
     {
         var (fixture, windows) = await OpenAsync();
@@ -151,7 +166,7 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
-    public async Task Typing_from_and_to_previews_that_period_and_text_that_is_not_a_time_changes_nothing()
+    public async Task Typing_from_and_to_previews_that_period_and_text_that_is_not_a_time_changes_nothing_and_cannot_be_applied()
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
@@ -162,13 +177,19 @@ public sealed class TimeWindowViewModelTests
 
         Assert.NotNull(windows.Picker.InputError);
         Assert.Equal(new TimeWindow(At(10, 10), At(10, 20).AddTicks(-1)), windows.Picker.Window); // To keeps its whole minute.
+        Assert.False(windows.CanApply);
+        Assert.False(await windows.ApplyAsync());
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
 
+        windows.Picker.FromText = Text(At(10, 10));
+        Assert.True(windows.CanApply);
         await windows.ApplyAsync();
         Assert.Equal(Enumerable.Range(11, 10).Select(sequence => (long)sequence), Checked(fixture));
     }
 
     [Fact]
-    public async Task Dragging_a_line_moves_that_end_to_the_nearest_minute()
+    public async Task Dragging_a_line_moves_that_end_to_its_minute()
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
@@ -179,7 +200,7 @@ public sealed class TimeWindowViewModelTests
         windows.Picker.MoveStart((At(10, 5) - windows.Picker.Range.Start).Ticks / span);
         await windows.ApplyAsync();
 
-        Assert.Equal(new TimeWindow(At(10, 5), At(10, 20)), windows.Picker.Window);
+        Assert.Equal(new TimeWindow(At(10, 5), At(10, 21).AddTicks(-1)), windows.Picker.Window); // The end keeps its whole minute.
         Assert.Equal(Enumerable.Range(6, 16).Select(sequence => (long)sequence), Checked(fixture));
         Assert.InRange(windows.Picker.StartFraction, 0, windows.Picker.EndFraction);
         Assert.InRange(windows.Picker.EndFraction, windows.Picker.StartFraction, 1);
@@ -217,7 +238,7 @@ public sealed class TimeWindowViewModelTests
         // Stop, pressed while the second page is read, ends after that page.
         Assert.Equal(100, fixture.Rows.Count);
         Assert.Equal(100, Checked(fixture).Length);
-        Assert.Equal([100], loading);
+        Assert.Equal([50, 100], loading); // The count starts at what was loaded before Apply.
         Assert.True(windows.HasWindow);
     }
 
@@ -235,6 +256,112 @@ public sealed class TimeWindowViewModelTests
         Assert.Empty(Checked(fixture));
         Assert.False(windows.HasWindow);
         Assert.Null(windows.Picker.Window);
+    }
+
+    [Fact]
+    public async Task Apply_stops_and_applies_nothing_when_the_list_is_opened_again_between_pages()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        Task? reopened = null;
+        windows.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(windows.Loaded) && windows.Loaded == 100 && reopened is null)
+                reopened = fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        };
+
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+        await reopened!;
+
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+    }
+
+    [Fact]
+    public async Task Another_bucket_or_connection_drops_the_applied_window_and_the_preview()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: false);
+
+        Assert.False(windows.HasWindow);
+        Assert.Equal("Enqueued (UTC) : Any time", windows.PillLabel);
+        Assert.Equal("", windows.Summary);
+        Assert.Null(windows.Picker.Window);
+
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        windows.Open();
+        Assert.Equal(new TimeWindow(Day, Day.AddDays(1).AddTicks(-1)), windows.Picker.Window); // Not the old window.
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+
+        await fixture.Workspace.DisconnectAsync();
+
+        Assert.False(windows.HasWindow);
+        Assert.Null(windows.Picker.Window);
+    }
+
+    [Fact]
+    public async Task Apply_applies_nothing_when_a_page_fails()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        fixture.Peeks.BeforePeek = () => throw new TimeoutException("The broker did not answer.");
+
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+        Assert.False(windows.IsLoading);
+    }
+
+    [Fact]
+    public async Task Apply_while_another_read_runs_applies_nothing_and_is_not_offered()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        Assert.True(windows.CanApply);
+        var gate = fixture.Gate();
+        fixture.Peeks.BeforePeek = () => gate.Task;
+        var reading = fixture.Workspace.Browse.LoadMoreAsync();
+
+        Assert.False(windows.CanApply);
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+        gate.SetResult();
+        await reading;
+        Assert.True(windows.CanApply);
+    }
+
+    [Fact]
+    public async Task A_page_filters_the_list_and_draws_the_strip_once()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync();
+        await using var _ = fixture;
+        fixture.Peeks.DeadLetters = Runs(10, 13, 15, 16);
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        var filters = new MessageListFilterViewModel(fixture.Workspace);
+        var windows = new TimeWindowViewModel(fixture.Workspace, filters);
+        int filtered = 0, drawn = 0;
+        filters.Applied += () => filtered++;
+        windows.Picker.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TimeWindowPicker.Bars)) drawn++; };
+
+        await fixture.Workspace.Browse.LoadMoreAsync();
+        Assert.Equal((1, 1), (filtered, drawn));
+
+        await fixture.Workspace.Browse.LoadPagesAsync(_ => true, CancellationToken.None);
+        Assert.Equal(160, fixture.Rows.Count);
+        Assert.Equal((3, 3), (filtered, drawn)); // Two more pages: 100 to 150, then the last 10.
     }
 
     [Fact]
@@ -263,6 +390,20 @@ public sealed class TimeWindowViewModelTests
         await fixture.Workspace.Browse.LoadPagesAsync(_ => true, CancellationToken.None);
         Assert.Equal(160, fixture.Rows.Count);
         Assert.Null(windows.LoadedNote);
+    }
+
+    [Fact]
+    public async Task On_the_emulator_the_note_uses_the_counted_dead_letters()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync(deadLetterCount: 3, runtimeCounts: false);
+        await using var _ = fixture;
+        fixture.Peeks.DeadLetters = Runs(10, 13, 15, 16);
+        await fixture.Workspace.Browse.RefreshAsync(); // Counts the emulator's dead letters again.
+        var windows = new TimeWindowViewModel(fixture.Workspace, new MessageListFilterViewModel(fixture.Workspace));
+
+        for (var waited = 0; windows.LoadedNote?.Contains(" of ") != true && waited < 5_000; waited += 20) await Task.Delay(20);
+
+        Assert.Equal("50 of 160 messages loaded, so this window may be missing some. Apply loads them.", windows.LoadedNote);
     }
 
     [Fact]

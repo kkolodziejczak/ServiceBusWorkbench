@@ -28,6 +28,25 @@ public sealed class FilterBarViewModelTests
         Items.Where(item => bar.Matches(id => Read(item, id))).Select(item => $"{item.Tenant}/{item.Region}").ToArray();
 
     [Fact]
+    public void Editing_a_pill_whose_property_no_item_has_now_still_offers_that_property()
+    {
+        var gone = new FilterProperty("application:batch", "batch", "Application properties");
+        var properties = new List<FilterProperty> { Tenant, gone };
+        var bar = new FilterBarViewModel(() => properties.ToArray(), id => Items.Select(item => Read(item, id)));
+        bar.BeginAdd();
+        bar.EditProperty = gone;
+        bar.CustomValue = "7";
+        bar.Apply();
+        properties.Remove(gone); // The rows with a batch were replaced by others.
+
+        bar.BeginEdit(bar.Filters.Single());
+
+        Assert.Contains(gone, bar.Properties);
+        Assert.Equal(gone, bar.EditProperty);
+        Assert.True(bar.CanApply);
+    }
+
+    [Fact]
     public void Adding_a_filter_offers_the_properties_and_the_values_seen_with_their_counts()
     {
         var (bar, _) = Open();
@@ -86,6 +105,16 @@ public sealed class FilterBarViewModelTests
         Assert.False(new PropertyFilter(Region, FilterOperator.Equals, ["west"]).Matches(null));
         Assert.True(new PropertyFilter(Region, FilterOperator.NotEquals, ["west"]).Matches(null));
         Assert.False(new PropertyFilter(Region, FilterOperator.Contains, ["w"]).Matches(null));
+    }
+
+    [Fact]
+    public void Contains_with_the_offered_none_value_matches_a_missing_value_like_equal_does()
+    {
+        var filter = new PropertyFilter(Region, FilterOperator.Contains, ["we", PropertyFilter.None]);
+
+        Assert.True(filter.Matches(null));
+        Assert.True(filter.Matches("west"));
+        Assert.False(filter.Matches("east"));
     }
 
     [Fact]

@@ -16,6 +16,8 @@ public sealed class TimeWindowViewModel : ObservableObject
     private MessageBrowseWorkflow Browse => workspace.Browse;
     private CancellationTokenSource? loading;
     private TimeWindow? applied;
+    private string? appliedPreset;
+    private (EntityNode? Entity, bool DeadLetter, long Connection) scope;
     private bool cancelled;
     private bool isAvailable;
     private int loaded;
@@ -26,9 +28,15 @@ public sealed class TimeWindowViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(filters);
         // Choosing in the picker is a preview; the list changes only on Apply.
         Picker = new TimeWindowPicker(Times, () => workspace.Preferences, workspace.Clock, _ => { });
+        Picker.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(TimeWindowPicker.Window) or nameof(TimeWindowPicker.HasInputError))
+                OnPropertyChanged(nameof(CanApply));
+        };
         Browse.PropertyChanged += BrowseChanged;
         workspace.PropertyChanged += WorkspaceChanged;
         filters.Applied += Recompute;
+        scope = ListScope();
         IsAvailable = Times().Count > 0;
     }
 
@@ -59,7 +67,7 @@ public sealed class TimeWindowViewModel : ObservableObject
         {
             if (!Browse.HasMore) return null;
             int count = Browse.Messages.Count;
-            string total = Browse.SelectedEntity?.Observation?.Counts.DeadLetter.Value is { } dlq && dlq > count
+            string total = Browse.DeadLetterTotal is { } dlq && dlq > count
                 ? $" of {dlq.ToString("N0", CultureInfo.CurrentCulture)}" : "";
             return $"{count.ToString("N0", CultureInfo.CurrentCulture)}{total} messages loaded, so this window may be missing some. Apply loads them.";
         }
@@ -82,32 +90,48 @@ public sealed class TimeWindowViewModel : ObservableObject
         Picker.Choose(times.Count == 0 || times.Any(today.Contains) ? today : Picker.DayOf(times.Max()));
     }
 
+    /// <summary>Apply is offered for a window while From and To are times and no other read of the list runs.</summary>
+    public bool CanApply => loading is null && Picker.Window is not null && !Picker.HasInputError && !Browse.IsBusy;
+
     /// <summary>
     /// Loads pages until one has no message at or before the window's end, then checks the window's messages and makes
     /// it the list's window. A DLQ is in dead-letter order, not enqueue order, so one later message does not prove the
-    /// window complete; a whole page after it does. Stopped, it applies the window to what is loaded.
+    /// window complete; a whole page after it does. Stopped, it applies the window to what is loaded. It applies
+    /// nothing when cancelled, when a page fails or when the list changes while it loads, and it does not start while
+    /// another read runs. The window is read after each page, so the one shown when loading ends is applied.
     /// </summary>
-    public async Task ApplyAsync()
+    /// <returns>Whether the window was applied.</returns>
+    public async Task<bool> ApplyAsync()
     {
-        if (Picker.Window is not { } window || loading is not null) return;
+        if (!CanApply) return false;
         using var stop = new CancellationTokenSource();
         loading = stop;
         cancelled = false;
-        OnPropertyChanged(nameof(IsLoading));
+        Loaded = Browse.Messages.Count;
+        AnnounceLoading();
+        PagesLoaded end;
         try
         {
-            await Browse.LoadPagesAsync(added =>
+            end = await Browse.LoadPagesAsync(added =>
             {
                 Loaded = Browse.Messages.Count;
-                return added.Any(row => Enqueued(row) <= window.End);
+                return Picker.Window is { } shown && added.Any(row => Enqueued(row) <= shown.End);
             }, stop.Token);
         }
         finally
         {
             loading = null;
-            OnPropertyChanged(nameof(IsLoading));
-            if (!cancelled) Apply(window);
+            AnnounceLoading();
         }
+        if (cancelled || end == PagesLoaded.Interrupted || Picker.Window is not { } window || Picker.HasInputError) return false;
+        Apply(window);
+        return true;
+    }
+
+    private void AnnounceLoading()
+    {
+        OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(CanApply));
     }
 
     /// <summary>Ends Apply after the page being read.</summary>
@@ -119,12 +143,13 @@ public sealed class TimeWindowViewModel : ObservableObject
         cancelled = true;
         StopLoading();
         if (applied is null) Picker.Clear();
-        else Picker.Choose(applied);
+        else Picker.Choose(applied, appliedPreset);
     }
 
     private void Apply(TimeWindow window)
     {
         applied = window;
+        appliedPreset = Picker.Preset;
         Browse.SetChecked(row => Enqueued(row) is { } time && window.Contains(time));
         OnPropertyChanged(nameof(HasWindow));
         OnPropertyChanged(nameof(Summary));
@@ -142,10 +167,30 @@ public sealed class TimeWindowViewModel : ObservableObject
         IsAvailable = Times().Count > 0;
     }
 
+    // The list's entity, bucket and connection; disconnecting, also to switch profile, leaves no entity.
+    private (EntityNode? Entity, bool DeadLetter, long Connection) ListScope() =>
+        (Browse.SelectedEntity, Browse.IsDeadLetter, Browse.DiscoveryGeneration);
+
+    /// <summary>Another list forgets the window applied to the last one and its preview.</summary>
+    private void ForgetWindowOfOtherList()
+    {
+        var current = ListScope();
+        if (current == scope) return;
+        scope = current;
+        if (applied is null && Picker.Window is null) return;
+        applied = null;
+        Picker.Clear();
+        OnPropertyChanged(nameof(HasWindow));
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(PillLabel));
+    }
+
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary)) Recompute();
-        else if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
+        ForgetWindowOfOtherList();
+        // A changed list is filtered first; the strip follows on the filters' Applied, once per page.
+        if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
+        else if (e.PropertyName == nameof(MessageBrowseWorkflow.IsBusy)) OnPropertyChanged(nameof(CanApply));
         if (e.PropertyName is nameof(MessageBrowseWorkflow.CountSummary) or nameof(MessageBrowseWorkflow.CanLoadMore))
             OnPropertyChanged(nameof(LoadedNote));
     }

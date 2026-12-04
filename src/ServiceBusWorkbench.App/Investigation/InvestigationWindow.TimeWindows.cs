@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using ServiceBusWorkbench.Presentation.Investigation;
@@ -35,13 +36,19 @@ public partial class InvestigationWindow
             if (e.PropertyName is "" or nameof(InvestigationSurface.IsSearch)) UpdateTimeWindowSurface();
         };
         MessageGrid.PreviewMouseLeftButtonDown += Messages_PreviewMouseLeftButtonDown;
+        // Popup.Closed comes later from the dispatcher, after an in-flight Apply may have finished, so cancelling
+        // follows IsOpen itself. The descriptor holds the popup until it is removed.
+        var isOpen = DependencyPropertyDescriptor.FromProperty(Popup.IsOpenProperty, typeof(Popup));
+        isOpen.AddValueChanged(TimeWindowPopup, TimeWindowPopup_IsOpenChanged);
+        Closed += (_, _) => isOpen.RemoveValueChanged(TimeWindowPopup, TimeWindowPopup_IsOpenChanged);
         UpdateTimeWindowSurface();
     }
 
     private void TimeWindowsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(TimeWindowViewModel.IsAvailable) or nameof(TimeWindowViewModel.HasWindow)
-            or nameof(TimeWindowViewModel.IsLoading) or nameof(TimeWindowViewModel.Loaded) or nameof(TimeWindowViewModel.Summary)
+            or nameof(TimeWindowViewModel.IsLoading) or nameof(TimeWindowViewModel.CanApply)
+            or nameof(TimeWindowViewModel.Loaded) or nameof(TimeWindowViewModel.Summary)
             or nameof(TimeWindowViewModel.PillLabel) or nameof(TimeWindowViewModel.LoadedNote))
             UpdateTimeWindowSurface();
     }
@@ -59,7 +66,7 @@ public partial class InvestigationWindow
         string label = timeWindows.IsLoading
             ? $"Stop ({timeWindows.Loaded.ToString("N0", CultureInfo.CurrentCulture)} loaded)" : "Apply";
         TimeWindowApplyButton.Content = label;
-        TimeWindowApplyButton.IsEnabled = timeWindows.IsLoading || timeWindows.Picker.HasWindow;
+        TimeWindowApplyButton.IsEnabled = timeWindows.IsLoading || timeWindows.CanApply;
         AutomationProperties.SetName(TimeWindowApplyButton, label);
         TimeWindowLoadedNoteText.Text = timeWindows.LoadedNote ?? "";
         TimeWindowLoadedNote.Visibility = timeWindows.LoadedNote is null ? Visibility.Collapsed : Visibility.Visible;
@@ -78,8 +85,9 @@ public partial class InvestigationWindow
             timeWindows.StopLoading();
             return;
         }
-        await workspace.RunReadAsync(timeWindows.ApplyAsync);
-        if (!timeWindows.HasWindow || !TimeWindowPopup.IsOpen) return;
+        bool applied = false;
+        await workspace.RunReadAsync(async () => applied = await timeWindows.ApplyAsync());
+        if (!applied || !TimeWindowPopup.IsOpen) return;
         closingApplied = true;
         TimeWindowPopup.IsOpen = false;
         closingApplied = false;
@@ -94,10 +102,10 @@ public partial class InvestigationWindow
         e.Handled = true;
     }
 
-    // Closing without Apply, by Cancel, Esc or a click outside, puts back the applied window.
-    private void TimeWindowPopup_Closed(object? sender, EventArgs e)
+    // Closing without Apply, by Cancel, Esc or a click outside, puts back the applied window at once.
+    private void TimeWindowPopup_IsOpenChanged(object? sender, EventArgs e)
     {
-        if (!closingApplied) timeWindows.Cancel();
+        if (!TimeWindowPopup.IsOpen && !closingApplied) timeWindows.Cancel();
     }
 
     /// <summary>A plain click sets the anchor; Shift+click checks the rows from it, Ctrl+click checks or unchecks one.</summary>

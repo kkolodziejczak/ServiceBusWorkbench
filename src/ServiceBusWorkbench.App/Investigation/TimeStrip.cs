@@ -28,7 +28,9 @@ public sealed class TimeStrip : FrameworkElement
     public static readonly DependencyProperty EndLabelProperty = Register(nameof(EndLabel), "");
     public static readonly DependencyProperty HasWindowProperty = Register(nameof(HasWindow), false);
 
-    private bool? draggingStart;
+    // The line being dragged; None while a press between or on both lines waits for the first move; null without a press.
+    private TimeStripHandle? dragging;
+    private double pressedAt;
     private TimeStripHandle hovered;
 
     public TimeStrip()
@@ -152,39 +154,53 @@ public sealed class TimeStrip : FrameworkElement
         return toStart <= toEnd ? TimeStripHandle.Start : TimeStripHandle.End;
     }
 
+    /// <summary>
+    /// The line a press at <paramref name="x"/> drags, so a click anywhere moves one end of the window there: the
+    /// nearer line; where both are as near, the start left of them and the end right of them, and between or on them
+    /// none until the first move says which way.
+    /// </summary>
+    public static TimeStripHandle Dragged(double x, double startX, double endX)
+    {
+        double toStart = Math.Abs(x - startX), toEnd = Math.Abs(x - endX);
+        if (toStart != toEnd) return toStart < toEnd ? TimeStripHandle.Start : TimeStripHandle.End;
+        return x < startX ? TimeStripHandle.Start : x > endX ? TimeStripHandle.End : TimeStripHandle.None;
+    }
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         Focus();
-        double x = e.GetPosition(this).X;
-        double start = StartFraction * ActualWidth, end = EndFraction * ActualWidth;
         if (!HasWindow) return;
-        // The nearer line follows the pointer, so a click anywhere moves one end of the window there.
-        draggingStart = Math.Abs(x - start) <= Math.Abs(x - end);
+        pressedAt = e.GetPosition(this).X;
+        dragging = Dragged(pressedAt, StartFraction * ActualWidth, EndFraction * ActualWidth);
         CaptureMouse();
-        Move(x);
+        if (dragging != TimeStripHandle.None) Move(pressedAt);
         e.Handled = true;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (draggingStart is not null && IsMouseCaptured)
+        double x = e.GetPosition(this).X;
+        if (dragging is null || !IsMouseCaptured)
         {
-            Hover(draggingStart == true ? TimeStripHandle.Start : TimeStripHandle.End);
-            Move(e.GetPosition(this).X);
+            Hover(HandleAt(e.GetPosition(this)));
+            return;
         }
-        else Hover(HandleAt(e.GetPosition(this)));
+        if (dragging == TimeStripHandle.None && x != pressedAt) dragging = x > pressedAt ? TimeStripHandle.End : TimeStripHandle.Start;
+        if (dragging == TimeStripHandle.None) return;
+        Hover(dragging.Value);
+        Move(x);
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
-        draggingStart = null;
+        dragging = null;
         ReleaseMouseCapture();
         Hover(HandleAt(e.GetPosition(this)));
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
-        if (draggingStart is null) Hover(TimeStripHandle.None);
+        if (dragging is null) Hover(TimeStripHandle.None);
     }
 
     // A line the pointer can grab shows the resize pointer and a darker handle.
@@ -199,7 +215,7 @@ public sealed class TimeStrip : FrameworkElement
     private void Move(double x)
     {
         double fraction = ActualWidth <= 0 ? 0 : Math.Clamp(x / ActualWidth, 0, 1);
-        if (draggingStart == true) StartMoved?.Invoke(fraction);
+        if (dragging == TimeStripHandle.Start) StartMoved?.Invoke(fraction);
         else EndMoved?.Invoke(fraction);
     }
 

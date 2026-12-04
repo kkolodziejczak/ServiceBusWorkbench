@@ -118,18 +118,12 @@ public sealed class FilterBarViewModel : ObservableObject
         if (Filters.Remove(filter)) Announce();
     }
 
-    /// <summary>Removes every pill, for a list that now shows other items.</summary>
-    public void Clear()
-    {
-        if (Filters.Count == 0) return;
-        Filters.Clear();
-        Announce();
-    }
-
     private void Open(PropertyFilter? filter)
     {
         editing = filter;
-        Properties = readProperties();
+        // A pill's property stays offered while no item has it, so the pill can still be edited.
+        var offered = readProperties();
+        Properties = filter is null || offered.Contains(filter.Property) ? offered : [.. offered, filter.Property];
         CustomValue = "";
         EditOperator = filter?.Operator ?? FilterOperator.Equals;
         editProperty = filter?.Property;
