@@ -26,6 +26,10 @@ public sealed class TimeWindowViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(filters);
         // Choosing in the picker is a preview; the list changes only on Apply.
         Picker = new TimeWindowPicker(Times, () => workspace.Preferences, workspace.Clock, _ => { });
+        Picker.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TimeWindowPicker.Window)) OnPropertyChanged(nameof(CanApply));
+        };
         Browse.PropertyChanged += BrowseChanged;
         workspace.PropertyChanged += WorkspaceChanged;
         filters.Applied += Recompute;
@@ -82,32 +86,48 @@ public sealed class TimeWindowViewModel : ObservableObject
         Picker.Choose(times.Count == 0 || times.Any(today.Contains) ? today : Picker.DayOf(times.Max()));
     }
 
+    /// <summary>Apply is offered for a window while no other read of the list runs.</summary>
+    public bool CanApply => loading is null && Picker.Window is not null && !Browse.IsBusy;
+
     /// <summary>
     /// Loads pages until one has no message at or before the window's end, then checks the window's messages and makes
     /// it the list's window. A DLQ is in dead-letter order, not enqueue order, so one later message does not prove the
-    /// window complete; a whole page after it does. Stopped, it applies the window to what is loaded.
+    /// window complete; a whole page after it does. Stopped, it applies the window to what is loaded. It applies
+    /// nothing when cancelled, when a page fails or when the list changes while it loads, and it does not start while
+    /// another read runs. The window is read after each page, so the one shown when loading ends is applied.
     /// </summary>
-    public async Task ApplyAsync()
+    /// <returns>Whether the window was applied.</returns>
+    public async Task<bool> ApplyAsync()
     {
-        if (Picker.Window is not { } window || loading is not null) return;
+        if (!CanApply) return false;
         using var stop = new CancellationTokenSource();
         loading = stop;
         cancelled = false;
-        OnPropertyChanged(nameof(IsLoading));
+        Loaded = Browse.Messages.Count;
+        AnnounceLoading();
+        PagesLoaded end;
         try
         {
-            await Browse.LoadPagesAsync(added =>
+            end = await Browse.LoadPagesAsync(added =>
             {
                 Loaded = Browse.Messages.Count;
-                return added.Any(row => Enqueued(row) <= window.End);
+                return Picker.Window is { } shown && added.Any(row => Enqueued(row) <= shown.End);
             }, stop.Token);
         }
         finally
         {
             loading = null;
-            OnPropertyChanged(nameof(IsLoading));
-            if (!cancelled) Apply(window);
+            AnnounceLoading();
         }
+        if (cancelled || end == PagesLoaded.Interrupted || Picker.Window is not { } window) return false;
+        Apply(window);
+        return true;
+    }
+
+    private void AnnounceLoading()
+    {
+        OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(CanApply));
     }
 
     /// <summary>Ends Apply after the page being read.</summary>
@@ -146,6 +166,7 @@ public sealed class TimeWindowViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary)) Recompute();
         else if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
+        else if (e.PropertyName == nameof(MessageBrowseWorkflow.IsBusy)) OnPropertyChanged(nameof(CanApply));
         if (e.PropertyName is nameof(MessageBrowseWorkflow.CountSummary) or nameof(MessageBrowseWorkflow.CanLoadMore))
             OnPropertyChanged(nameof(LoadedNote));
     }

@@ -47,7 +47,8 @@ public partial class InvestigationWindow
     private void TimeWindowsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(TimeWindowViewModel.IsAvailable) or nameof(TimeWindowViewModel.HasWindow)
-            or nameof(TimeWindowViewModel.IsLoading) or nameof(TimeWindowViewModel.Loaded) or nameof(TimeWindowViewModel.Summary)
+            or nameof(TimeWindowViewModel.IsLoading) or nameof(TimeWindowViewModel.CanApply)
+            or nameof(TimeWindowViewModel.Loaded) or nameof(TimeWindowViewModel.Summary)
             or nameof(TimeWindowViewModel.PillLabel) or nameof(TimeWindowViewModel.LoadedNote))
             UpdateTimeWindowSurface();
     }
@@ -65,7 +66,7 @@ public partial class InvestigationWindow
         string label = timeWindows.IsLoading
             ? $"Stop ({timeWindows.Loaded.ToString("N0", CultureInfo.CurrentCulture)} loaded)" : "Apply";
         TimeWindowApplyButton.Content = label;
-        TimeWindowApplyButton.IsEnabled = timeWindows.IsLoading || timeWindows.Picker.HasWindow;
+        TimeWindowApplyButton.IsEnabled = timeWindows.IsLoading || timeWindows.CanApply;
         AutomationProperties.SetName(TimeWindowApplyButton, label);
         TimeWindowLoadedNoteText.Text = timeWindows.LoadedNote ?? "";
         TimeWindowLoadedNote.Visibility = timeWindows.LoadedNote is null ? Visibility.Collapsed : Visibility.Visible;
@@ -84,8 +85,9 @@ public partial class InvestigationWindow
             timeWindows.StopLoading();
             return;
         }
-        await workspace.RunReadAsync(timeWindows.ApplyAsync);
-        if (!timeWindows.HasWindow || !TimeWindowPopup.IsOpen) return;
+        bool applied = false;
+        await workspace.RunReadAsync(async () => applied = await timeWindows.ApplyAsync());
+        if (!applied || !TimeWindowPopup.IsOpen) return;
         closingApplied = true;
         TimeWindowPopup.IsOpen = false;
         closingApplied = false;

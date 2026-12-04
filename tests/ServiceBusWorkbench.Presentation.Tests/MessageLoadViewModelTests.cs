@@ -68,6 +68,26 @@ public sealed class MessageLoadViewModelTests
     }
 
     [Fact]
+    public async Task Load_all_stops_when_the_list_is_opened_again_between_pages()
+    {
+        var (fixture, load) = await OpenAsync(1_500);
+        await using var _ = fixture;
+        Task? reopened = null;
+        // Opening the list again after the first page starts a new list with its own first page.
+        load.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(load.Loaded) && load.Loaded == 250 && reopened is null)
+                reopened = fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        };
+
+        await fixture.Workspace.RunReadAsync(() => load.ChooseAsync(MessageLoadViewModel.All));
+        await reopened!;
+
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.False(load.IsLoading);
+    }
+
+    [Fact]
     public async Task Stop_ends_loading_after_the_page_being_read()
     {
         var (fixture, load) = await OpenAsync(1_500);

@@ -217,7 +217,7 @@ public sealed class TimeWindowViewModelTests
         // Stop, pressed while the second page is read, ends after that page.
         Assert.Equal(100, fixture.Rows.Count);
         Assert.Equal(100, Checked(fixture).Length);
-        Assert.Equal([100], loading);
+        Assert.Equal([50, 100], loading); // The count starts at what was loaded before Apply.
         Assert.True(windows.HasWindow);
     }
 
@@ -235,6 +235,64 @@ public sealed class TimeWindowViewModelTests
         Assert.Empty(Checked(fixture));
         Assert.False(windows.HasWindow);
         Assert.Null(windows.Picker.Window);
+    }
+
+    [Fact]
+    public async Task Apply_stops_and_applies_nothing_when_the_list_is_opened_again_between_pages()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        Task? reopened = null;
+        windows.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(windows.Loaded) && windows.Loaded == 100 && reopened is null)
+                reopened = fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        };
+
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+        await reopened!;
+
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+    }
+
+    [Fact]
+    public async Task Apply_applies_nothing_when_a_page_fails()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        fixture.Peeks.BeforePeek = () => throw new TimeoutException("The broker did not answer.");
+
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+        Assert.False(windows.IsLoading);
+    }
+
+    [Fact]
+    public async Task Apply_while_another_read_runs_applies_nothing_and_is_not_offered()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        Assert.True(windows.CanApply);
+        var gate = fixture.Gate();
+        fixture.Peeks.BeforePeek = () => gate.Task;
+        var reading = fixture.Workspace.Browse.LoadMoreAsync();
+
+        Assert.False(windows.CanApply);
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+        gate.SetResult();
+        await reading;
+        Assert.True(windows.CanApply);
     }
 
     [Fact]

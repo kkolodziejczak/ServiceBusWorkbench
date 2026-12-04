@@ -7,6 +7,9 @@ using ServiceBusWorkbench.Presentation;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
+/// <summary>How loading pages ended: nothing more was wanted or left, the user stopped it, or the list changed under it.</summary>
+public enum PagesLoaded { Finished, Stopped, Interrupted }
+
 public sealed partial class MessageBrowseWorkflow : ObservableObject
 {
     // A broker that stops answering ends a read; a long read that keeps receiving pages does not.
@@ -256,12 +259,13 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         return result;
     }
 
-    public Task LoadMoreAsync() => LoadMoreAsync(null);
+    public Task LoadMoreAsync() => ReadPageAsync(null);
 
     /// <param name="take">How many to read; the entity's page size when not given.</param>
-    public async Task LoadMoreAsync(int? take)
+    /// <returns>The rows the page added, or null when nothing was read or another read replaced this one.</returns>
+    private async Task<IReadOnlyList<MessageRow>?> ReadPageAsync(int? take)
     {
-        if (session is null || pager is null || busy) return;
+        if (session is null || pager is null || busy) return null;
         var operationVersion = ++version;
         using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         readCancellation = cancellation;
@@ -270,8 +274,9 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         try
         {
             var deliveries = await pager.LoadNextAsync(take ?? PageSize(), cancellation.Token);
-            if (operationVersion != version) return;
+            if (operationVersion != version) return null;
             var rowsByKey = Messages.ToDictionary(row => row.Key);
+            var added = new List<MessageRow>();
             bool updated = false;
             foreach (var delivery in deliveries)
             {
@@ -286,11 +291,13 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
                     var row = new MessageRow(delivery, preferences.TimestampDisplay, preferences.DateFormat);
                     rowsByKey.Add(delivery.Identity, row);
                     AddRow(row);
+                    added.Add(row);
                 }
             }
             if (updated) RowsRevision++;
             FocusedMessage ??= Messages.FirstOrDefault();
             RememberWatchedPage();
+            return added;
         }
         finally
         {
@@ -305,17 +312,23 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
 
     /// <summary>
     /// Loads pages while there are more, until <paramref name="another"/> says no after a page or
-    /// <paramref name="stop"/> is cancelled; the page being read always finishes.
+    /// <paramref name="stop"/> is cancelled; the page being read always finishes. It reads only the list it started
+    /// on: another read running, or the list opened again (another entity, bucket or connection, or the same one from
+    /// the start), interrupts it without asking <paramref name="another"/>. A page that fails throws.
     /// </summary>
     /// <param name="another">Given the rows the last page added; returns whether to read the next page.</param>
     /// <param name="pageSize">How many to read in the next page; the entity's page size when not given.</param>
-    public async Task LoadPagesAsync(Func<IReadOnlyList<MessageRow>, bool> another, CancellationToken stop, Func<int>? pageSize = null)
+    public async Task<PagesLoaded> LoadPagesAsync(Func<IReadOnlyList<MessageRow>, bool> another, CancellationToken stop,
+        Func<int>? pageSize = null)
     {
-        while (!stop.IsCancellationRequested && CanLoadMore)
+        var list = pager;
+        while (true)
         {
-            var before = Messages.Select(row => row.Key).ToHashSet();
-            await LoadMoreAsync(pageSize?.Invoke());
-            if (!another(Messages.Where(row => !before.Contains(row.Key)).ToArray())) break;
+            if (busy || pager != list) return PagesLoaded.Interrupted;
+            if (!HasMore) return PagesLoaded.Finished;
+            if (stop.IsCancellationRequested) return PagesLoaded.Stopped;
+            if (await ReadPageAsync(pageSize?.Invoke()) is not { } added || pager != list) return PagesLoaded.Interrupted;
+            if (!another(added)) return PagesLoaded.Finished;
         }
     }
 
