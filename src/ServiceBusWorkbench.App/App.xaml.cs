@@ -13,12 +13,23 @@ public partial class App : Application
     private const string ProfileStorePathOption = "--profile-store-path";
     private const string MessageWorkbenchPrototypeOption = "--message-workbench-prototype";
     private ServiceProvider? _serviceProvider;
+    private SingleInstance? _instance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _serviceProvider = CreateServices(e.Args);
+        var store = CreateStore(e.Args);
+        // A second launch on the same profile store brings the running instance to the front instead (P1-3).
+        _instance = SingleInstance.Acquire(store.FilePath,
+            () => Dispatcher.BeginInvoke(() => (MainWindow as InvestigationWindow)?.BringToFront()));
+        if (_instance is null)
+        {
+            Shutdown();
+            return;
+        }
+
+        _serviceProvider = CreateServices(store);
         var window = _serviceProvider.GetRequiredService<InvestigationWindow>();
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -31,22 +42,24 @@ public partial class App : Application
             window.HideMessageWorkbench();
     }
 
-    private static ServiceProvider CreateServices(string[] args)
+    private static ProtectedWorkspacePreferencesStore CreateStore(string[] args)
+    {
+        var path = FindOptionValue(args, ProfileStorePathOption);
+        return string.IsNullOrWhiteSpace(path) ? ProtectedWorkspacePreferencesStore.CreateDefault()
+            : new ProtectedWorkspacePreferencesStore(path);
+    }
+
+    private static ServiceProvider CreateServices(ProtectedWorkspacePreferencesStore store)
     {
         var services = new ServiceCollection();
-        ConfigureServices(services, args);
+        ConfigureServices(services, store);
 
         return services.BuildServiceProvider();
     }
 
-    private static void ConfigureServices(IServiceCollection services, string[] args)
+    private static void ConfigureServices(IServiceCollection services, ProtectedWorkspacePreferencesStore store)
     {
-        services.AddSingleton<IWorkspacePreferencesStore>(_ =>
-        {
-            var path = FindOptionValue(args, ProfileStorePathOption);
-            return string.IsNullOrWhiteSpace(path) ? ProtectedWorkspacePreferencesStore.CreateDefault()
-                : new ProtectedWorkspacePreferencesStore(path);
-        });
+        services.AddSingleton<IWorkspacePreferencesStore>(store);
         services.AddSingleton(_ => new BrokerConnectionWorkflow(() => new DirectServiceBusClientFactory(),
             factory => new InvestigationEntityBrowser(factory), factory => new ServiceBusMessageService(factory)));
         services.AddSingleton<InvestigationWorkspace>();
@@ -80,6 +93,7 @@ public partial class App : Application
             await _serviceProvider.DisposeAsync();
         }
 
+        _instance?.Dispose();
         base.OnExit(e);
     }
 }

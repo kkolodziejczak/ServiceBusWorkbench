@@ -43,6 +43,9 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
         this.filePath = Path.GetFullPath(filePath);
     }
 
+    /// <summary>The file the preferences are kept in.</summary>
+    public string FilePath => filePath;
+
     public static ProtectedWorkspacePreferencesStore CreateDefault() =>
         CreateDefault(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 

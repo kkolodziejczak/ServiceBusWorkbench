@@ -87,6 +87,8 @@ public sealed class InvestigationWatchRenderTests
                     var empty = (TextBlock)window.FindName("NoEntitiesMatch");
                     var done = (Button)window.FindName("DoneButton");
                     AssertBounds(window, active, dlq, search, tree, done);
+                    Assert.True(done.IsDefault);
+                    Assert.True(done.IsCancel, "Esc closes Watch settings (DEC-075).");
                     Assert.Equal("Search watched entities", AutomationProperties.GetName(search));
                     Assert.Null(Choice(window, topic.Path).IsChecked);
                     Assert.Null(Choice(window, topics.Path).IsChecked);
