@@ -23,6 +23,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     private const int DefaultSearchTimeBudgetSeconds = 30;
     private const int DefaultSearchDeliveryBudget = 10_000;
     private const int DefaultTimeWindowGapMinutes = 15;
+    private const int DefaultLoadAmount = 50;
     private const double DefaultWindowWidth = 1200;
     private const double DefaultWindowHeight = 800;
     private const string DefaultColor = "#0069FA";
@@ -343,6 +344,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
                 ? settings.SearchDeliveryBudget
                 : DefaultSearchDeliveryBudget,
             TimeWindowGapMinutes = ValidTimeWindowGap(settings.TimeWindowGapMinutes) ? settings.TimeWindowGapMinutes : DefaultTimeWindowGapMinutes,
+            LoadAmount = ValidLoadAmount(settings.LoadAmount) ? settings.LoadAmount : DefaultLoadAmount,
             AutoRefreshSeconds = settings.AutoRefreshSeconds >= 0 ? settings.AutoRefreshSeconds : 0,
             SelectedEntityPath = settings.SelectedEntityPath ?? string.Empty,
             DeadLetter = settings.DeadLetter,
@@ -424,7 +426,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
                 WriteReplayAttempts(preferences.ReplayAttempts, profileIds),
                 preferences.MessageColumns is null ? null : MessageColumnCatalog.Normalize(preferences.MessageColumns),
                 preferences.MessageColumnOrder is null ? null : MessageColumnCatalog.NormalizeOrder(preferences.MessageColumnOrder, preferences.MessageColumns),
-                ValidTimeWindowGap(preferences.TimeWindowGapMinutes) ? preferences.TimeWindowGapMinutes : DefaultTimeWindowGapMinutes));
+                ValidTimeWindowGap(preferences.TimeWindowGapMinutes) ? preferences.TimeWindowGapMinutes : DefaultTimeWindowGapMinutes,
+                ValidLoadAmount(preferences.LoadAmount) ? preferences.LoadAmount : DefaultLoadAmount));
     }
 
     private static Dictionary<string, IReadOnlyList<ReplayFamilyState>> ReadReplayFamilies(string? protectedValue, HashSet<string> profileIds)
@@ -528,6 +531,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     private static bool ValidSearchDeliveryBudget(int value) => value is 1_000 or 10_000 or 50_000 or 100_000;
     private static bool ValidTimeWindowGap(int value) => value is 5 or 15 or 30 or 60;
 
+    private static bool ValidLoadAmount(int value) => value is 50 or 100 or 200 or 1_000 or WorkspacePreferences.LoadAllAmount;
+
     private static bool ValidTimestamp(TimestampDisplay value) => value is TimestampDisplay.Utc or TimestampDisplay.Local;
 
     private static bool ValidWindowSize(double value, double minimum) => double.IsFinite(value) && value >= minimum;
@@ -576,7 +581,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
         string? ReplayAttempts = null,
         IReadOnlyList<string>? MessageColumns = null,
         IReadOnlyList<string>? MessageColumnOrder = null,
-        int TimeWindowGapMinutes = 15);
+        int TimeWindowGapMinutes = 15,
+        int LoadAmount = 50);
 
     private sealed record StoredWatch(string ScopeKey, bool? Active, bool? DeadLetter, bool? Included = null);
 

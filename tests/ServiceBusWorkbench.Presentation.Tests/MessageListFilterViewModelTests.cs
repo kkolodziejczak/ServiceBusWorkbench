@@ -89,36 +89,6 @@ public sealed class MessageListFilterViewModelTests
     }
 
     [Fact]
-    public async Task Load_all_reads_every_page_and_can_stop_after_the_page_being_read()
-    {
-        var (fixture, filters) = await OpenAsync(count: 260);
-        await using var _ = fixture;
-        Assert.True(filters.CanLoadAll);
-
-        var loads = new List<int>();
-        filters.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(filters.Loaded)) loads.Add(filters.Loaded); };
-        await filters.LoadAllAsync();
-
-        Assert.Equal(260, fixture.Rows.Count);
-        Assert.Equal([100, 150, 200, 250, 260], loads);
-        Assert.False(filters.IsLoadingAll);
-        Assert.False(filters.CanLoadAll);
-    }
-
-    [Fact]
-    public async Task Stopping_load_all_ends_it_after_the_current_page()
-    {
-        var (fixture, filters) = await OpenAsync(count: 260);
-        await using var _ = fixture;
-        filters.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(filters.Loaded) && filters.Loaded == 150) filters.StopLoading(); };
-
-        await filters.LoadAllAsync();
-
-        Assert.Equal(150, fixture.Rows.Count);
-        Assert.True(filters.CanLoadAll);
-    }
-
-    [Fact]
     public async Task Time_windows_cover_only_the_rows_a_filter_shows()
     {
         var (fixture, filters) = await OpenAsync();

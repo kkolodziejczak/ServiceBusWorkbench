@@ -94,6 +94,7 @@ Startup presentation example: `src/ServiceBusWorkbench.App/Investigation/Investi
 | Filter pills over any list: property, = / ≠ / contains, values seen with counts or typed; pills and, values or | shared | `src/ServiceBusWorkbench.Presentation/Investigation/FilterBarViewModel.cs`, `PropertyFilter.cs` |
 | Filtering the shown message list by any system or application property, unchecking hidden rows, Load all | adapt | `src/ServiceBusWorkbench.Presentation/Investigation/MessageListFilterViewModel.cs`; paging `MessageBrowseWorkflow.LoadPagesAsync` |
 | A timestamp split into its date and time halves for a two-line cell | shared | `DateDisplay.TimestampLines`, `DateDisplay.TwoLineTimestamp`; list cells `MessageColumnCatalog.FormatCell` |
+| Loading a remembered amount of further messages, all of them, with Stop and a live count | adapt | `src/ServiceBusWorkbench.Presentation/Investigation/MessageLoadViewModel.cs`; paging `MessageBrowseWorkflow.LoadPagesAsync` with a per-page size; view `InvestigationWindow.Load.cs` |
 | Filter pills and their editor as a view over any `FilterBarViewModel` | shared | `src/ServiceBusWorkbench.App/Investigation/FilterPills.xaml` |
 | Hiding rows from a grid by a row flag without losing its sort | example | `InvestigationWindow.Filters.cs` (`InitializeMessageFilters`: default view `Filter`, refreshed on `Applied`) |
 | Footer text beside its buttons, or on its own line above them when both do not fit | example | `InvestigationWindow.Filters.cs` (`ArrangeFooter`) |

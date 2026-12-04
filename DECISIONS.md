@@ -93,6 +93,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-074 | accepted | DLQ | Lists filter loaded items by any property; hidden rows are unchecked; Load all reads every page |
 | DEC-075 | accepted | dialogs | Enter runs a dialog's action and Esc cancels; the delete dialog still needs DELETE typed first |
 | DEC-076 | accepted | DLQ | The delete banner shows counts only; a lock note closes itself after a minute and the list refreshes |
+| DEC-077 | accepted | DLQ | One split Load button loads a remembered amount: 50, 100, 200, 1,000 or all |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -626,3 +627,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: the running banner shows its title and progress bar only; the summary shows its title only. When locks the delete could not release remain, the summary carries the note "Some messages are still locked. They will be available again in about a minute." and, one minute later, closes by itself and the list is read again, unless it was closed or replaced first.
 - Because: the counts are what people act on; how rounds read the queue is an implementation detail.
 - Consequences: supersedes the round explanation and the "read to find these" detail of DEC-069. The Activity log still lists every delivery not deleted. The title keeps "round N" without a total, because the number of rounds is not known in advance.
+
+## DEC-077 - One split Load button loads a remembered amount: 50, 100, 200, 1,000 or all
+
+- Status: accepted, 2026-12-04; the user asked for one two-part button instead of Load more and Load all, that shows how many it loads and remembers the choice, and approved [Load 1 v1](specs/message-library/design/proposed/load-1-v1.png).
+- Decision: the footer of a browsed list has one split button. Its left part reads "Load 50" (the default), "Load 100", "Load 200", "Load 1,000" or "Load all" and loads that many further messages; while it reads it says "Stop (1,250 loaded)" and stops after the page being read. Its chevron opens the amounts in the app's menu card with a tick on the current one; picking an amount loads it and remembers it for the whole app, also after a restart. For search results the left part is Continue and the chevron is hidden.
+- Because: one control instead of two, and a large DLQ no longer needs dozens of presses.
+- Consequences: supersedes DEC-074's separate Load all button. Pages are read 200 at a time, the most the pager allows, and the last page reads only what is left of the amount. The amount is one app-wide setting, as the user did not ask for one per entity.

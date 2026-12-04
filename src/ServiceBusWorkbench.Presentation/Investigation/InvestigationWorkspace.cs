@@ -262,6 +262,7 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
                 WasConnected = IsConnected, Watches = current.Watches, ReplayFamilies = current.ReplayFamilies,
                 MessageColumns = current.MessageColumns,
                 MessageColumnOrder = current.MessageColumnOrder,
+                LoadAmount = current.LoadAmount,
                 ReplayAttempts = current.ReplayAttempts.Where(attempt => updated.Profiles.Any(profile => profile.Id == attempt.ProfileId)).ToArray() },
                 CancellationToken.None);
             if (credentialsChanged) await Watch.StopAsync(clearPending: true);
@@ -286,6 +287,18 @@ public sealed partial class InvestigationWorkspace : ObservableObject, IAsyncDis
             await SaveChangeAsync(current => current with { MessageColumns = selection,
                 MessageColumnOrder = MessageColumnCatalog.NormalizeOrder(order ?? current.MessageColumnOrder, selection) },
                 CancellationToken.None);
+            OnPropertyChanged(nameof(Preferences));
+        }
+        finally { saveGate.Release(); }
+    }
+
+    /// <summary>Remembers how many messages the Load button reads (Load 1).</summary>
+    public async Task UpdateLoadAmountAsync(int amount)
+    {
+        await saveGate.WaitAsync();
+        try
+        {
+            await SaveChangeAsync(current => current with { LoadAmount = amount }, CancellationToken.None);
             OnPropertyChanged(nameof(Preferences));
         }
         finally { saveGate.Release(); }

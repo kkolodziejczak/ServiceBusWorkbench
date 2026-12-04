@@ -85,7 +85,7 @@ public sealed class TimeWindowRenderTests
             foreach (var element in new[] { Part(chooser, "TimeWindowFrom"), Part(chooser, "TimeWindowTo"),
                 (FrameworkElement)window.FindName("TimeWindowStrip"), selectWindow })
                 AssertInside((FrameworkElement)popup.Child, element);
-            foreach (string name in new[] { "TimeWindowPill", "MessageFilterPills", "DeleteButton", "LoadAllButton", "LoadMoreButton" })
+            foreach (string name in new[] { "TimeWindowPill", "MessageFilterPills", "DeleteButton", "LoadSplit" })
                 AssertInside(window, (FrameworkElement)window.FindName(name));
             VisualBaseline.AssertMatches(window, $"time-windows-chosen-{width}x{height}", popup);
 
@@ -150,6 +150,55 @@ public sealed class TimeWindowRenderTests
             foreach (string name in new[] { "TimeWindowPill", "MessageFilterPills", "FilterSummary", "DeleteButton", "LoadMoreButton" })
                 AssertInside(window, (FrameworkElement)window.FindName(name));
             VisualBaseline.AssertMatches(window, $"filters-applied-{width}x{height}");
+        }
+        finally
+        {
+            Complete(workspace.DisposeAsync().AsTask());
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(1500, 1000)]
+    [InlineData(980, 640)]
+    [Trait("TestCategory", "UiRender")]
+    public void The_split_load_button_loads_the_chosen_amount_and_keeps_it(int width, int height) => OnSta(() =>
+    {
+        var many = Enumerable.Range(1, 400).Select(sequence => Message(sequence, Day.AddHours(9).AddSeconds(sequence))).ToArray();
+        var workspace = new InvestigationWorkspace(new Store(),
+            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages(many)), null, (_, _) => null!, BaselineClock.Instance);
+        var window = new InvestigationWindow(workspace);
+        window.Show();
+        window.Width = width;
+        window.Height = height;
+        try
+        {
+            Complete(workspace.ConnectAsync());
+            Complete(workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), true));
+            var loadButton = (Button)window.FindName("LoadMoreButton");
+            var amountButton = (Button)window.FindName("LoadAmountButton");
+            Wait(() => loadButton.IsEnabled);
+            Assert.Equal("Load 50", loadButton.Content);
+            Assert.True(amountButton.IsVisible);
+
+            Invoke(amountButton);
+            // The automation click is queued, so the menu appears a moment later.
+            Wait(() => amountButton.ContextMenu is { IsOpen: true });
+            var menu = amountButton.ContextMenu!;
+            Assert.Equal(["Load 50", "Load 100", "Load 200", "Load 1,000", "Load all"], menu.Items.Cast<MenuItem>().Select(item => (string)item.Header));
+            Assert.True(((MenuItem)menu.Items[0]).IsChecked);
+            window.UpdateLayout();
+            VisualBaseline.AssertMatches(window, $"load-menu-{width}x{height}", (Popup)menu.Parent);
+
+            ((IInvokeProvider)new MenuItemAutomationPeer((MenuItem)menu.Items[3]).GetPattern(PatternInterface.Invoke)!).Invoke();
+            Wait(() => workspace.Browse.Messages.Count == 400 && !workspace.Browse.IsBusy);
+            Wait(() => !loadButton.IsEnabled);
+            Assert.Equal("Load 1,000", loadButton.Content);
+            Assert.Equal(1_000, workspace.Preferences.LoadAmount);
+            window.UpdateLayout();
+            foreach (string name in new[] { "DeleteButton", "LoadSplit" })
+                AssertInside(window, (FrameworkElement)window.FindName(name));
+            VisualBaseline.AssertMatches(window, $"load-chosen-{width}x{height}");
         }
         finally
         {
@@ -257,8 +306,10 @@ public sealed class TimeWindowRenderTests
                 BaselineClock.Instance.GetUtcNow(), true, []));
     }
 
-    private sealed class Messages : IServiceBusMessageService
+    private sealed class Messages(IReadOnlyList<ServiceBusReceivedMessage>? deadLetters = null) : IServiceBusMessageService
     {
+        private IReadOnlyList<ServiceBusReceivedMessage> DeadLetters { get; } = deadLetters ?? TimeWindowRenderTests.DeadLetters;
+
         public Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
             long? fromSequenceNumber, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ExplorerMessage>>(
             DeadLetters.Where(message => bucket == MessageBucket.DeadLetter)

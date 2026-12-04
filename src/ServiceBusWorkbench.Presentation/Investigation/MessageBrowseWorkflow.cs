@@ -253,7 +253,10 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         return result;
     }
 
-    public async Task LoadMoreAsync()
+    public Task LoadMoreAsync() => LoadMoreAsync(null);
+
+    /// <param name="take">How many to read; the entity's page size when not given.</param>
+    public async Task LoadMoreAsync(int? take)
     {
         if (session is null || pager is null || busy) return;
         var operationVersion = ++version;
@@ -263,7 +266,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         NotifyScope();
         try
         {
-            var deliveries = await pager.LoadNextAsync(PageSize(), cancellation.Token);
+            var deliveries = await pager.LoadNextAsync(take ?? PageSize(), cancellation.Token);
             if (operationVersion != version) return;
             var rowsByKey = Messages.ToDictionary(row => row.Key);
             bool updated = false;
@@ -302,12 +305,13 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     /// <paramref name="stop"/> is cancelled; the page being read always finishes.
     /// </summary>
     /// <param name="another">Given the rows the last page added; returns whether to read the next page.</param>
-    public async Task LoadPagesAsync(Func<IReadOnlyList<MessageRow>, bool> another, CancellationToken stop)
+    /// <param name="pageSize">How many to read in the next page; the entity's page size when not given.</param>
+    public async Task LoadPagesAsync(Func<IReadOnlyList<MessageRow>, bool> another, CancellationToken stop, Func<int>? pageSize = null)
     {
         while (!stop.IsCancellationRequested && CanLoadMore)
         {
             var before = Messages.Select(row => row.Key).ToHashSet();
-            await LoadMoreAsync();
+            await LoadMoreAsync(pageSize?.Invoke());
             if (!another(Messages.Where(row => !before.Contains(row.Key)).ToArray())) break;
         }
     }

@@ -242,7 +242,7 @@ public sealed partial class ReplayWindowsTests
                 RouteToDeleteConfirmation(dispatcher, history, dialog =>
                 {
                     var cancel = (Button)dialog.FindName("CancelButton")!;
-                    Assert.True(cancel.IsKeyboardFocused, "The typed-delete dialog must provide a keyboard starting point.");
+                    Assert.True(((TextBox)dialog.FindName("DeleteConfirmationInput")!).IsKeyboardFocused, "The typed-delete dialog starts in its DELETE field (DEC-075).");
                     Click(cancel);
                 }, out DeleteMessagesWindow? canceledDelete);
                 Assert.NotNull(canceledDelete);

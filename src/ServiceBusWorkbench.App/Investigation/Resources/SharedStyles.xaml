@@ -216,6 +216,14 @@
  <Style x:Key="FilterPillButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0,4,8,4"/><Setter Property="Margin" Value="0"/><Setter Property="MinHeight" Value="0"/>
  </Style>
+ <!-- A split button (Load 1): one frame around the action part and a chevron part that opens its choices. -->
+ <Style x:Key="SplitButtonFrame" TargetType="Border">
+  <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/><Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="CornerRadius" Value="3"/><Setter Property="Margin" Value="3,0"/>
+ </Style>
+ <Style x:Key="SplitButtonPart" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+  <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="MinHeight" Value="30"/>
+ </Style>
  <!-- One choice of a segmented choice, such as a filter's = / ≠ / contains; the chosen one is filled with the primary colour. -->
  <Style x:Key="SegmentChoice" TargetType="ListBoxItem">
   <Setter Property="Padding" Value="12,4"/><Setter Property="Margin" Value="0,0,4,0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{DynamicResource ActionTextBrush}"/>

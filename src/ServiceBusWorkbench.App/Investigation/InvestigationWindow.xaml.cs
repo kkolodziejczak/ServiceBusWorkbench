@@ -30,6 +30,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
     private readonly ActivityLogViewModel activityLog;
     private readonly MessageListToolbarViewModel listToolbar;
     private readonly MessageListFilterViewModel messageFilters;
+    private readonly MessageLoadViewModel load;
     private readonly TimeWindowViewModel timeWindows;
     private readonly WindowCloseViewModel windowClose;
     private readonly AutoRefreshTimer refreshTimer;
@@ -69,6 +70,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         activityLog = new ActivityLogViewModel(workspace);
         listToolbar = new MessageListToolbarViewModel(workspace);
         messageFilters = new MessageListFilterViewModel(workspace);
+        load = new MessageLoadViewModel(workspace);
         timeWindows = new TimeWindowViewModel(workspace, messageFilters);
         windowClose = new WindowCloseViewModel(workspace);
         refreshTimer = new(workspace.Clock, tick => Dispatcher.BeginInvoke(DispatcherPriority.Background, tick));
@@ -97,6 +99,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         MessageGrid.LostKeyboardFocus += MessageGrid_FocusChanged;
         InitializeTimeWindows();
         InitializeMessageFilters();
+        InitializeLoad();
         Loaded += WindowLoaded;
         Closing += WindowClosing;
     }
@@ -529,7 +532,6 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         }
         FindMessageScrollViewer(MessageGrid)?.ScrollToTop();
     }
-    private async void LoadMore_Click(object sender, RoutedEventArgs e) => await listToolbar.LoadMoreAsync();
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await listToolbar.RefreshAsync();
 
     private async void Interval_Changed(object sender, SelectionChangedEventArgs e)
