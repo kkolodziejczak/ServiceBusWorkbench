@@ -71,7 +71,7 @@ public sealed class InvestigationDeleteWindowWorkflowTests
             Assert.Contains(fixture.Workspace.Activity, entry => entry.Message.Contains("sequence 1: deleted."));
             Assert.Contains(fixture.Workspace.Activity, entry => entry.Message.Contains("sequence 2: outcome uncertain; retained in view until verified."));
             Assert.Equal([1L, 2L], fixture.Receiver.CompletionAttempts);
-            Assert.Equal([2L, 3L], fixture.Receiver.Abandoned);
+            Assert.Equal([2L, 3L], fixture.Receiver.Abandoned.Order()); // Releases run in parallel (DEC-069).
             Assert.Equal("Delete", AutomationProperties.GetName(fixture.Delete));
             Assert.StartsWith("Deleted 1 of 2 in 1 round · ", title.Text);
             Assert.Equal(Visibility.Collapsed, ((Button)fixture.Window.FindName("DeleteBannerStop")).Visibility);
@@ -285,7 +285,7 @@ public sealed class InvestigationDeleteWindowWorkflowTests
         public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         { CompletionAttempts.Add(message.SequenceNumber); return Complete(message, cancellationToken); }
         public Task AbandonAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
-        { Abandoned.Add(message.SequenceNumber); return Task.CompletedTask; }
+        { lock (Abandoned) Abandoned.Add(message.SequenceNumber); return Task.CompletedTask; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 

@@ -27,7 +27,7 @@ public sealed class InvestigationDlqDeleteTests
 
         Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
         Assert.Equal(new long[] { 1 }, receiver.Completed);
-        Assert.Equal(new long[] { 100, 101 }, receiver.Abandoned);
+        Assert.Equal(new long[] { 100, 101 }, receiver.Abandoned.Order());
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class InvestigationDlqDeleteTests
         var result = await new DlqDeliveryDeleter(_ => receiver, 2).DeleteAsync([Delivery(2)], default);
         Assert.Equal(DlqDeleteStatus.Unavailable, Assert.Single(result.Outcomes).Status);
         Assert.True(result.ScanLimitReached);
-        Assert.Equal(new long[] { 9, 10 }, receiver.Abandoned);
+        Assert.Equal(new long[] { 9, 10 }, receiver.Abandoned.Order());
         Assert.Single(receiver.RequestedTakes);
         Assert.Equal(2, receiver.RequestedTakes[0]);
     }
@@ -147,7 +147,7 @@ public sealed class InvestigationDlqDeleteTests
         Assert.Equal(2, result.Outcomes.Count);
         Assert.All(result.Outcomes, outcome => Assert.Equal(DlqDeleteStatus.NotAttempted, outcome.Status));
         Assert.Empty(receiver.Completed);
-        Assert.Equal(new long[] { 2, 9, 3 }, receiver.Abandoned);
+        Assert.Equal(new long[] { 2, 3, 9 }, receiver.Abandoned.Order());
         Assert.False(receiver.CleanupSawCanceledToken);
         Assert.False(result.CleanupIncomplete);
         Assert.Equal("dispose", receiver.Events.Last());
@@ -247,8 +247,8 @@ public sealed class InvestigationDlqDeleteTests
         {
             CleanupSawCanceledToken |= token.IsCancellationRequested;
             token.ThrowIfCancellationRequested();
-            Events.Add($"abandon:{message.SequenceNumber}");
-            Abandoned.Add(message.SequenceNumber);
+            lock (Events) Events.Add($"abandon:{message.SequenceNumber}");
+            lock (Abandoned) Abandoned.Add(message.SequenceNumber); // Releases run in parallel (DEC-069).
             if (FailAbandon) throw new InvalidOperationException("Abandon failed.");
             return Task.CompletedTask;
         }
