@@ -247,6 +247,51 @@ public sealed class TimeWindowRenderTests
         }
     });
 
+    [Fact]
+    [Trait("TestCategory", "UiRender")]
+    public void Cancel_pressed_while_apply_reads_a_page_applies_nothing_even_when_the_page_finishes_before_the_panel_closes() => OnSta(() =>
+    {
+        var many = Enumerable.Range(1, 400).Select(sequence => Message(sequence, Day.AddHours(9).AddSeconds(sequence))).ToArray();
+        var reading = new TaskCompletionSource();
+        bool hold = false;
+        var workspace = new InvestigationWorkspace(new Store(), new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(),
+            _ => new Messages(many, () => hold ? reading.Task : Task.CompletedTask)), null, (_, _) => null!, BaselineClock.Instance);
+        var window = new InvestigationWindow(workspace);
+        window.Show();
+        try
+        {
+            Complete(workspace.ConnectAsync());
+            Complete(workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), true));
+            var pill = (Border)window.FindName("TimeWindowPill");
+            Wait(() => pill.IsVisible);
+            Invoke((Button)pill.Child);
+            var popup = (Popup)window.FindName("TimeWindowPopup");
+            Wait(() => popup.IsOpen);
+            var picker = (TimeWindowPicker)((TimeWindowChooser)window.FindName("TimeWindowChooser")).DataContext;
+            picker.Choose(new(Day.AddHours(9), Day.AddHours(10)));
+            var apply = (Button)window.FindName("TimeWindowApplyButton");
+            hold = true;
+
+            apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.StartsWith("Stop", (string)apply.Content);
+            ((Button)window.FindName("TimeWindowCancelButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            // The page arrives before WPF raises the popup's deferred Closed.
+            reading.SetResult();
+            Wait(() => !workspace.Browse.IsBusy && (string)apply.Content == "Apply");
+            Wait(() => !popup.IsOpen);
+
+            Assert.Equal(0, workspace.Browse.SelectedCount);
+            Assert.Equal("Enqueued (UTC) : Any time", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
+            Assert.Null(picker.Window);
+        }
+        finally
+        {
+            reading.TrySetResult();
+            Complete(workspace.DisposeAsync().AsTask());
+            window.Close();
+        }
+    });
+
     private static void Invoke(Button button) =>
         ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)!).Invoke();
 
@@ -346,15 +391,20 @@ public sealed class TimeWindowRenderTests
                 BaselineClock.Instance.GetUtcNow(), true, []));
     }
 
-    private sealed class Messages(IReadOnlyList<ServiceBusReceivedMessage>? deadLetters = null) : IServiceBusMessageService
+    /// <param name="beforePeek">Runs before each peek; a peek waits for it.</param>
+    private sealed class Messages(IReadOnlyList<ServiceBusReceivedMessage>? deadLetters = null, Func<Task>? beforePeek = null)
+        : IServiceBusMessageService
     {
         private IReadOnlyList<ServiceBusReceivedMessage> DeadLetters { get; } = deadLetters ?? TimeWindowRenderTests.DeadLetters;
 
-        public Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
-            long? fromSequenceNumber, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ExplorerMessage>>(
-            DeadLetters.Where(message => bucket == MessageBucket.DeadLetter)
+        public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
+            long? fromSequenceNumber, CancellationToken cancellationToken)
+        {
+            if (beforePeek is not null) await beforePeek();
+            return DeadLetters.Where(message => bucket == MessageBucket.DeadLetter)
                 .Where(message => fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber)
-                .Take(take).Select(MessageProjection.Create).ToArray());
+                .Take(take).Select(MessageProjection.Create).ToArray();
+        }
         public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }
 }

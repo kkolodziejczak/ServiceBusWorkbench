@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using ServiceBusWorkbench.Presentation.Investigation;
@@ -35,6 +36,11 @@ public partial class InvestigationWindow
             if (e.PropertyName is "" or nameof(InvestigationSurface.IsSearch)) UpdateTimeWindowSurface();
         };
         MessageGrid.PreviewMouseLeftButtonDown += Messages_PreviewMouseLeftButtonDown;
+        // Popup.Closed comes later from the dispatcher, after an in-flight Apply may have finished, so cancelling
+        // follows IsOpen itself. The descriptor holds the popup until it is removed.
+        var isOpen = DependencyPropertyDescriptor.FromProperty(Popup.IsOpenProperty, typeof(Popup));
+        isOpen.AddValueChanged(TimeWindowPopup, TimeWindowPopup_IsOpenChanged);
+        Closed += (_, _) => isOpen.RemoveValueChanged(TimeWindowPopup, TimeWindowPopup_IsOpenChanged);
         UpdateTimeWindowSurface();
     }
 
@@ -94,10 +100,10 @@ public partial class InvestigationWindow
         e.Handled = true;
     }
 
-    // Closing without Apply, by Cancel, Esc or a click outside, puts back the applied window.
-    private void TimeWindowPopup_Closed(object? sender, EventArgs e)
+    // Closing without Apply, by Cancel, Esc or a click outside, puts back the applied window at once.
+    private void TimeWindowPopup_IsOpenChanged(object? sender, EventArgs e)
     {
-        if (!closingApplied) timeWindows.Cancel();
+        if (!TimeWindowPopup.IsOpen && !closingApplied) timeWindows.Cancel();
     }
 
     /// <summary>A plain click sets the anchor; Shift+click checks the rows from it, Ctrl+click checks or unchecks one.</summary>

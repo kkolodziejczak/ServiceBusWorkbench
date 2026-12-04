@@ -166,7 +166,7 @@
        <local:FilterPills x:Name="MessageFilterPills"/>
        <TextBlock x:Name="FilterSummary" Text="{Binding Summary}" VerticalAlignment="Top" Margin="0,7,0,4" Foreground="{DynamicResource ActionTextBrush}" AutomationProperties.AutomationId="FilterSummary"/>
       </WrapPanel>
-      <Popup x:Name="TimeWindowPopup" PlacementTarget="{Binding ElementName=TimeWindowPill}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" Closed="TimeWindowPopup_Closed">
+      <Popup x:Name="TimeWindowPopup" PlacementTarget="{Binding ElementName=TimeWindowPill}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
        <Border Width="600" Padding="16" KeyDown="TimeWindowPanel_KeyDown" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4">
          <StackPanel x:Name="TimeWindowPanel" AutomationProperties.AutomationId="TimeWindowPanel">
           <local:TimeWindowChooser x:Name="TimeWindowChooser"/>
