@@ -1,3 +1,4 @@
+using Azure.Messaging.ServiceBus;
 using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Presentation.Investigation;
 
@@ -301,6 +302,24 @@ public sealed class MessageActionsViewModelTests
         Assert.True(actions.Replay.ShowsActions);
         Assert.Equal("Select only this message to replay its edited JSON.", actions.Replay.Problem);
         Assert.False(actions.Replay.IsEnabled);
+    }
+
+    [Fact]
+    public async Task A_message_that_cannot_be_replayed_says_why_instead_of_opening_the_review()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        fixture.Peeks.DeadLetters = [ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{}"),
+            messageId: null, sequenceNumber: 9, enqueuedTime: new DateTimeOffset(2026, 9, 12, 12, 0, 0, TimeSpan.Zero))];
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        fixture.Check(0);
+
+        await actions.ReplayAsync();
+
+        Assert.Empty(host.ReviewRequests);
+        Assert.Contains("Replay review could not be prepared: This message has no message ID, so a replay copy could not be told apart from other messages.",
+            fixture.Log);
     }
 
     [Fact]

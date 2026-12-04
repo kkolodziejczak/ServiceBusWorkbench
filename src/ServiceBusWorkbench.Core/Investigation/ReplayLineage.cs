@@ -36,6 +36,8 @@ public static class ReplayLineage
         if (delivery.Identity.Bucket != MessageBucket.DeadLetter) throw new ArgumentException("Only DLQ deliveries can be replayed.");
         if (!delivery.Message.HasDataBody)
             throw new ArgumentException("This message's body is an AMQP value or sequence; replay would change it, so it cannot be replayed.");
+        if (delivery.Message.MessageId is null)
+            throw new ArgumentException("This message has no message ID, so a replay copy could not be told apart from other messages.");
         _ = Destination(delivery.Identity.Source);
         ReplayFamilyState? lineage = ReadLineage(delivery.Message.ApplicationProperties);
         string root = lineage?.RootFingerprint ?? Fingerprint(delivery);
