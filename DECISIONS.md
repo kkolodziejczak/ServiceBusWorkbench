@@ -84,7 +84,8 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-065 | accepted | Replay | A running replay batch can be stopped from the Replay button |
 | DEC-066 | accepted | Replay | Replay batches save and send a chunk of 20 at a time through one sender |
 | DEC-067 | accepted | Search | Search reads up to four sources at a time |
-| DEC-068 | accepted | Refresh and replay | Each refresh page has its own 30 s limit; delete limits and the history file stay |
+| DEC-068 | accepted; delete part superseded by DEC-069 | Refresh and replay | Each refresh page has its own 30 s limit; delete limits and the history file stay |
+| DEC-069 | accepted | DLQ | Delete runs in rounds with progress and Stop, and releases other locks in parallel |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -558,7 +559,14 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 
 ## DEC-068 - Each refresh page has its own 30 second limit; delete limits and the history file stay
 
-- Status: accepted, 2026-12-02; the user asked for the app to feel smooth with about 60,000 messages and chose these options from measured findings.
+- Status: accepted, 2026-12-02; the user asked for the app to feel smooth with about 60,000 messages and chose these options from measured findings. The delete limits are superseded by DEC-069.
 - Decision: Refresh and the background refresh allow 30 seconds for discovery and 30 seconds for each page, not 30 seconds in total. Saving preferences and replay history runs off the UI thread, and replay history stays in the preferences file without a size limit. Deleting keeps its limits of 10,000 scanned messages and 30 seconds.
 - Because: reloading 60,000 rows takes 600 broker reads, which did not fit in 30 seconds, so a deep refresh could end without changing anything; reloading fewer rows would conflict with DEC-028 and DEC-064.
 - Consequences: a deep refresh over a slow connection can take minutes and stays cancellable; a background refresh still running skips the next tick. Pausing or turning off automatic refresh ends the running one and keeps the list and the discovered entities; reads the user started continue. A page that times out skips only that watched entity, with a warning. A sorted list is sorted once after a read instead of with WPF live sorting, which froze the window for minutes. `tools/ServiceBusWorkbench.Benchmark` measures the main actions.
+
+## DEC-069 - Delete runs in rounds with progress and Stop, and releases other locks in parallel
+
+- Status: accepted, 2026-12-04; the user deleted about 370 replay copies, waited without progress, ended with 48 not deleted and a lock warning they could not act on, and chose rounds with progress (1a) and parallel release with one lock wait (2a); approved [Delete rounds 1 v1](specs/message-library/design/proposed/delete-rounds-1-v1.png).
+- Decision: `DlqDeliveryDeleter` keeps 10,000 read messages and 30 seconds per round, not per delete, and starts another round while the last one deleted something and some targets were cut short. When locks held by other messages hide targets, it waits for those locks once (up to 1 minute) and tries again. Messages it does not delete are released 16 at a time. A banner above the list shows "Deleting n of N · round r", a bar and Stop while it runs, and the result, rounds, duration and read count when it ends, with Close.
+- Because: one 30 second, 10,000-message pass could not reach every target in a deep DLQ, gave no feedback during the wait, and the lock warning did not say that nothing was changed or when the messages return.
+- Consequences: a delete over a deep DLQ can take minutes and stays stoppable; it stops by itself when a round deletes nothing, so targets beyond the first 10,000 other messages are still reported as not deleted. Each deleted row leaves the list as soon as it is confirmed. The lock warning now reads "Some other DLQ messages stay locked until their lock expires, usually within 1 min. Nothing was changed; they become available again by themselves."

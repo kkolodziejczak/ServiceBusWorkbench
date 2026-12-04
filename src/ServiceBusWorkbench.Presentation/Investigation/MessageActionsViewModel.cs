@@ -27,20 +27,35 @@ public sealed class MessageActionsViewModel : ObservableObject
 {
     private readonly InvestigationWorkspace workspace;
     private readonly IMessageActionsHost host;
+    private readonly TimeProvider timeProvider;
     private CancellationTokenSource? deleteCancellation;
+    private DeleteBanner? deleteBanner;
     private bool isReplayPending;
     private CancellationTokenSource? batchStop;
     private int batchDone, batchSent, batchTotal;
 
-    public MessageActionsViewModel(InvestigationWorkspace workspace, IMessageActionsHost host)
+    public MessageActionsViewModel(InvestigationWorkspace workspace, IMessageActionsHost host, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(host);
         this.workspace = workspace;
         this.host = host;
+        this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public bool IsDeletePending => deleteCancellation is not null;
+
+    /// <summary>The progress banner of the running delete, or the summary of the last one until it is closed.</summary>
+    public DeleteBanner? DeleteBanner
+    {
+        get => deleteBanner;
+        private set => SetProperty(ref deleteBanner, value);
+    }
+
+    public void CloseDeleteBanner()
+    {
+        if (DeleteBanner?.Kind == DeleteBannerKind.Finished) DeleteBanner = null;
+    }
 
     public bool IsReplayPending
     {
@@ -103,16 +118,37 @@ public sealed class MessageActionsViewModel : ObservableObject
         using var cancellation = new CancellationTokenSource();
         SetDeleteCancellation(cancellation);
         bool deletedAny = false;
+        long started = timeProvider.GetTimestamp();
+        var byIdentity = confirmed.ToDictionary(delivery => delivery.Identity);
+        DeleteBanner = DeleteBanner.Running(new(0, confirmed.Count, 1, null));
+        // Created here so its reports arrive on the caller's thread; a report that arrives after the delete ended is dropped.
+        var reportGate = new object();
+        bool ended = false;
+        var progress = new Progress<DlqDeleteProgress>(report =>
+        {
+            lock (reportGate)
+            {
+                if (ended) return;
+                DeleteBanner = DeleteBanner.Running(report);
+            }
+            if (report.JustDeleted is { } deleted && workspace.SelectedProfile.Id == profileId) workspace.ForgetDeleted([byIdentity[deleted]]);
+        });
+        void End(DeleteBanner? banner)
+        {
+            lock (reportGate) { ended = true; DeleteBanner = banner; }
+        }
         try
         {
-            var result = await workspace.DeleteAsync(confirmed, cancellation.Token);
-            if (workspace.SelectedProfile.Id != profileId || workspace.ConnectionGeneration != generation) return;
+            var result = await workspace.DeleteAsync(confirmed, cancellation.Token, progress);
+            if (workspace.SelectedProfile.Id != profileId || workspace.ConnectionGeneration != generation) { End(null); return; }
             LogDeletion(result);
             deletedAny = result.Deletion.Outcomes.Any(outcome => outcome.Status == DlqDeleteStatus.Confirmed);
+            End(DeleteBanner.Finished(result.Deletion, timeProvider.GetElapsedTime(started), cancellation.IsCancellationRequested));
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { End(null); }
         catch (Exception)
         {
+            End(null);
             if (workspace.SelectedProfile.Id == profileId && workspace.ConnectionGeneration == generation)
                 workspace.Log("Delete could not complete. Inspect the DLQ before retrying; no additional deletion is assumed.", true);
         }
@@ -257,7 +293,7 @@ public sealed class MessageActionsViewModel : ObservableObject
         int confirmed = result.Deletion.Outcomes.Count(outcome => outcome.Status == DlqDeleteStatus.Confirmed);
         workspace.Log($"Delete: {confirmed} confirmed, {result.Deletion.Outcomes.Count - confirmed} not confirmed.", confirmed != result.Deletion.Outcomes.Count);
         if (result.Deletion.ScanLimitReached) workspace.Log("Delete scan reached its limit. Unconfirmed deliveries were not removed from the view by this operation.", true);
-        if (result.Deletion.CleanupIncomplete) workspace.Log("Some DLQ locks could not be released; they may remain held until their broker lock expires.", true);
+        if (result.Deletion.CleanupIncomplete) workspace.Log(DeleteBanner.LockWarning, true);
         if (result.CleanupPersistenceFailed) workspace.Log("Deletion is confirmed, but replay-counter cleanup could not be saved. It remains pending in this session.", true);
     }
 }

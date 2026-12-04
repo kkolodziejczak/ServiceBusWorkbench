@@ -202,6 +202,7 @@ result.
 | Replay history action | existing outlined Button with `HistoryGeometry`, immediately before Settings | label hidden at existing compact breakpoint; tooltip and accessible name retained | Investigation toolbar | Approved Replay 34/35, DEC-032 |
 | JSON folding visuals | `JsonFoldButton`, `JsonFoldingMargin`, `JsonFoldPlaceholder` | expanded/down, collapsed/right, hover, pressed, keyboard focus; dark rounded ellipsis | Shared inspection editor | Approved Inspect 36, DEC-032 |
 | Wrapping action row | `RightAlignedWrapPanel` | one right-aligned row when it fits; otherwise the last actions wrap onto a right-aligned line 8 below, so the primary action stays last | Workbench Run results actions | Approved Results 71 v1 |
+| Delete progress banner | `DeleteBannerPanel` in `InvestigationWindow.xaml` (list toolbar): `NeutralHoverBrush` frame, `SectionTitle`, `DialogCaption`, two-column bar on `PrimaryBrush`/`DividerBrush`, Validation notice for the lock warning; `DeleteBanner` | running (title, detail, bar, Stop), waiting for locks, finished (summary, Close), with lock warning, closed | Investigation message list | Approved Delete rounds 1 v1, DEC-069 |
 | Activity log footer | `InvestigationWindow.xaml` bottom | expanded, collapsed, UTC/Local | Investigation | Approved |
 | Watch notification | `WatchNotificationWindow.cs` | hover, dismiss | Tray notifications | Approved |
 | Active badge | inline in `InvestigationWindow.xaml` (literal colours) | — | Message rows, inspector | Approved look, not yet a style |

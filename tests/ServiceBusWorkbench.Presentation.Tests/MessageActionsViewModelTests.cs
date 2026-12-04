@@ -50,6 +50,41 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task A_delete_ends_with_a_summary_banner_that_can_be_closed()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        var shown = new List<DeleteBannerKind?>();
+        actions.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(actions.DeleteBanner)) shown.Add(actions.DeleteBanner?.Kind); };
+        Assert.Null(actions.DeleteBanner);
+        fixture.Check(0, 1);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal(DeleteBannerKind.Running, shown[0]);
+        Assert.Equal(DeleteBannerKind.Finished, actions.DeleteBanner!.Kind);
+        Assert.StartsWith("Deleted 2 of 2 in 1 round · ", actions.DeleteBanner.Title);
+        actions.CloseDeleteBanner();
+        Assert.Null(actions.DeleteBanner);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_next_confirmation_keeps_the_last_summary()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        fixture.Check(0);
+        await actions.DeleteAsync();
+        host.Confirm = _ => null;
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+
+        Assert.StartsWith("Deleted 1 of 1", actions.DeleteBanner!.Title);
+    }
+
+    [Fact]
     public async Task A_confirmed_delete_reads_the_list_again_so_it_shows_what_the_broker_has_now()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
@@ -685,7 +720,8 @@ public sealed class MessageActionsViewModelTests
 
         AssertWarning(fixture, "DLQ orders / sequence 1: outcome uncertain; retained in view until verified.");
         AssertWarning(fixture, "Delete: 0 confirmed, 1 not confirmed.");
-        AssertWarning(fixture, "Some DLQ locks could not be released; they may remain held until their broker lock expires.");
+        AssertWarning(fixture, "Some other DLQ messages stay locked until their lock expires, usually within 1 min. Nothing was changed; "
+            + "they become available again by themselves.");
     }
 
     [Fact]

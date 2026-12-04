@@ -52,7 +52,13 @@ public sealed class InvestigationDeleteWindowWorkflowTests
             Assert.Equal("Cancel delete", AutomationProperties.GetName(fixture.Delete));
             Assert.True(fixture.Delete.IsEnabled);
             Assert.False(((Button)fixture.Window.FindName("ReplayButton")).IsEnabled);
-            Assert.Equal(3, fixture.Workspace.Browse.Messages.Count);
+            Wait(() => fixture.Workspace.Browse.Messages.Count == 2);
+            Assert.Equal([2L, 3L], fixture.Workspace.Browse.Messages.Select(row => row.Key.SequenceNumber));
+            var banner = (Border)fixture.Window.FindName("DeleteBannerPanel");
+            var title = (TextBlock)fixture.Window.FindName("DeleteBannerTitle");
+            Assert.Equal(Visibility.Visible, banner.Visibility);
+            Assert.StartsWith("Deleting 1 of 2 · round 1 · ", title.Text);
+            Assert.Equal(Visibility.Visible, ((Button)fixture.Window.FindName("DeleteBannerStop")).Visibility);
             Capture(fixture.Window, $"delete-workflow-pending-{width}x{height}");
 
             release.TrySetResult();
@@ -67,7 +73,12 @@ public sealed class InvestigationDeleteWindowWorkflowTests
             Assert.Equal([1L, 2L], fixture.Receiver.CompletionAttempts);
             Assert.Equal([2L, 3L], fixture.Receiver.Abandoned);
             Assert.Equal("Delete", AutomationProperties.GetName(fixture.Delete));
+            Assert.StartsWith("Deleted 1 of 2 in 1 round · ", title.Text);
+            Assert.Equal(Visibility.Collapsed, ((Button)fixture.Window.FindName("DeleteBannerStop")).Visibility);
             Capture(fixture.Window, $"delete-workflow-result-{width}x{height}");
+            var close = (Button)fixture.Window.FindName("DeleteBannerClose");
+            ((IInvokeProvider)new ButtonAutomationPeer(close).GetPattern(PatternInterface.Invoke)!).Invoke();
+            Wait(() => banner.Visibility == Visibility.Collapsed);
         }
         finally { release.TrySetResult(); fixture.Dispose(); }
     });

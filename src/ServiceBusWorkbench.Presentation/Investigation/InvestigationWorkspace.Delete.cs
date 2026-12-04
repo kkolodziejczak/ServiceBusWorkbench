@@ -6,7 +6,8 @@ public sealed record WorkspaceDeleteResult(DlqDeleteResult Deletion, bool Cleanu
 
 public sealed partial class InvestigationWorkspace
 {
-    public async Task<WorkspaceDeleteResult> DeleteAsync(IReadOnlyList<MessageDelivery> targets, CancellationToken cancellationToken = default)
+    public async Task<WorkspaceDeleteResult> DeleteAsync(IReadOnlyList<MessageDelivery> targets, CancellationToken cancellationToken = default,
+        IProgress<DlqDeleteProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(targets);
         cancellationToken.ThrowIfCancellationRequested();
@@ -17,7 +18,7 @@ public sealed partial class InvestigationWorkspace
         mutationCancellation = operation;
         try
         {
-            return await DeleteCapturedAsync(targets, operation.Token);
+            return await DeleteCapturedAsync(targets, operation.Token, progress);
         }
         finally
         {
@@ -29,7 +30,8 @@ public sealed partial class InvestigationWorkspace
     }
 
     // Both deletion entry points hold mutationGate; all settlement and presentation updates stay canonical here.
-    private async Task<WorkspaceDeleteResult> DeleteCapturedAsync(IReadOnlyList<MessageDelivery> targets, CancellationToken cancellationToken)
+    private async Task<WorkspaceDeleteResult> DeleteCapturedAsync(IReadOnlyList<MessageDelivery> targets, CancellationToken cancellationToken,
+        IProgress<DlqDeleteProgress>? progress = null)
     {
         if (session is null || Volatile.Read(ref disposeStarted) != 0 || targets.Any(target => target.Identity.ConnectionGeneration != generation))
             throw new InvalidOperationException("Reconnect and select current DLQ deliveries before deleting.");
@@ -37,18 +39,24 @@ public sealed partial class InvestigationWorkspace
         long deleteGeneration = generation;
         string broker = ReplayNamespace.Fingerprint(profile.Connection);
         var deleter = new DlqDeliveryDeleter(source => createDeleteReceiver(profile.Connection, source));
-        var result = await deleter.DeleteAsync(targets, cancellationToken);
+        var result = await deleter.DeleteAsync(targets, cancellationToken, progress);
         var confirmed = result.Outcomes.Where(outcome => outcome.Status == DlqDeleteStatus.Confirmed).Select(outcome => outcome.Identity).ToHashSet();
-        if (generation == deleteGeneration && SelectedProfile.Id == profile.Id)
-        {
-            Browse.ForgetDeleted(confirmed);
-            Search.ForgetDeleted(confirmed);
-            Watch.ForgetDeleted(targets.Where(target => confirmed.Contains(target.Identity)).ToArray());
-            Inspector.ForgetDeleted(confirmed);
-            Inspector.Select(Surface.FocusedMessage?.Delivery);
-        }
+        if (SelectedProfile.Id == profile.Id) ForgetDeleted(targets.Where(target => confirmed.Contains(target.Identity)).ToArray());
         bool saveFailed = await MarkReplayCleanupAsync(profile.Id, broker, targets, result);
         return new(result, saveFailed);
+    }
+
+    /// <summary>Removes deleted deliveries of the current connection from every list and the inspector; others are ignored.</summary>
+    public void ForgetDeleted(IReadOnlyList<MessageDelivery> deleted)
+    {
+        var current = deleted.Where(delivery => delivery.Identity.ConnectionGeneration == generation).ToArray();
+        if (current.Length == 0) return;
+        var identities = current.Select(delivery => delivery.Identity).ToHashSet();
+        Browse.ForgetDeleted(identities);
+        Search.ForgetDeleted(identities);
+        Watch.ForgetDeleted(current);
+        Inspector.ForgetDeleted(identities);
+        Inspector.Select(Surface.FocusedMessage?.Delivery);
     }
 
     private async Task<bool> MarkReplayCleanupAsync(string profileId, string broker, IReadOnlyList<MessageDelivery> targets, DlqDeleteResult result)

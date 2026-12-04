@@ -260,7 +260,9 @@ public sealed partial class ReplayWindowsTests
                 PumpUntil(dispatcher, () => deleteReceiver.Completed.Count == 1,
                     "the explicitly confirmed original DLQ settlement");
                 Assert.False(messages.ContainsOriginal);
-                Assert.All(workspace.CurrentReplayHistory, attempt => Assert.Equal(ReplayOriginalStatus.Deleted, attempt.OriginalStatus));
+                // Releasing the other locks runs in parallel, so the outcome is saved a moment after the settlement.
+                PumpUntil(dispatcher, () => workspace.CurrentReplayHistory.All(attempt => attempt.OriginalStatus == ReplayOriginalStatus.Deleted),
+                    "the deleted original recorded in history");
                 Assert.True(history.IsVisible, "History actions must not close the window or clear its attempts.");
                 Assert.Equal(2, historyGrid.Items.Count);
 
