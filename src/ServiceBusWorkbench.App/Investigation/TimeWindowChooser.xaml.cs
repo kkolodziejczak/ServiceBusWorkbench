@@ -17,7 +17,7 @@ public partial class TimeWindowChooser : UserControl
 
     private void Choice_Click(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is TimeWindowChoice choice) Picker?.Choose(choice.Window);
+        if (((FrameworkElement)sender).DataContext is TimeWindowChoice choice) Picker?.ChoosePreset(choice.Label);
     }
 
     /// <summary>Custom is set by typing From and To or by dragging the strip, so it takes you to From.</summary>

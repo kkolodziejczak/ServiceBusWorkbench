@@ -16,6 +16,7 @@ public sealed class TimeWindowViewModel : ObservableObject
     private MessageBrowseWorkflow Browse => workspace.Browse;
     private CancellationTokenSource? loading;
     private TimeWindow? applied;
+    private string? appliedPreset;
     private (EntityNode? Entity, bool DeadLetter, long Connection, bool Connected) scope;
     private bool cancelled;
     private bool isAvailable;
@@ -142,12 +143,13 @@ public sealed class TimeWindowViewModel : ObservableObject
         cancelled = true;
         StopLoading();
         if (applied is null) Picker.Clear();
-        else Picker.Choose(applied);
+        else Picker.Choose(applied, appliedPreset);
     }
 
     private void Apply(TimeWindow window)
     {
         applied = window;
+        appliedPreset = Picker.Preset;
         Browse.SetChecked(row => Enqueued(row) is { } time && window.Contains(time));
         OnPropertyChanged(nameof(HasWindow));
         OnPropertyChanged(nameof(Summary));

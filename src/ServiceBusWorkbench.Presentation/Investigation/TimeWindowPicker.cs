@@ -33,6 +33,7 @@ public sealed class TimeWindowPicker : ObservableObject
     private readonly TimeProvider clock;
     private readonly Action<TimeWindow> chosen;
     private TimeWindow? window;
+    private (string Label, bool Local)? chosenPreset;
     private TimeWindow range = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
     private IReadOnlyList<TimeWindowChoice> presets = [];
     private TimeWindowCustomChoice custom = new(false);
@@ -102,17 +103,30 @@ public sealed class TimeWindowPicker : ObservableObject
 
     public bool HasInputError => inputError is not null;
 
-    /// <summary>Sets the window and applies it to the list.</summary>
-    public void Choose(TimeWindow window)
+    /// <summary>
+    /// Sets the window and applies it to the list. The window counts as <paramref name="preset"/> when given, otherwise
+    /// as the preset whose window it is now, if any.
+    /// </summary>
+    public void Choose(TimeWindow window, string? preset = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         Window = window;
+        chosenPreset = (preset ?? PresetsNow().FirstOrDefault(choice => choice.Window == window)?.Label) is { } label
+            ? (label, Local) : null;
         InputError = null;
         SetProperty(ref fromText, Typeable(window.Start), nameof(FromText));
         SetProperty(ref toText, Typeable(window.End), nameof(ToText));
         chosen(window);
         Recompute();
     }
+
+    /// <summary>Chooses a preset's window as of now; it stays that preset while time passes, until the window is set another way.</summary>
+    public void ChoosePreset(string label) => Choose(PresetsNow().Single(preset => preset.Label == label).Window, label);
+
+    /// <summary>The preset the window was chosen as, while the display zone is the one its window was worked out in.</summary>
+    public string? Preset => chosenPreset is { } chosen && chosen.Local == Local ? chosen.Label : null;
+
+    private IReadOnlyList<TimeWindowPreset> PresetsNow() => TimeWindows.Presets(clock.GetUtcNow(), DisplayZone);
 
     /// <summary>Today in the display zone, from midnight to midnight.</summary>
     public TimeWindow Today => DayOf(clock.GetUtcNow());
@@ -124,6 +138,7 @@ public sealed class TimeWindowPicker : ObservableObject
     public void Clear()
     {
         Window = null;
+        chosenPreset = null;
         InputError = null;
         SetProperty(ref fromText, "", nameof(FromText));
         SetProperty(ref toText, "", nameof(ToText));
@@ -148,10 +163,9 @@ public sealed class TimeWindowPicker : ObservableObject
     public void Recompute()
     {
         var current = times();
-        var now = clock.GetUtcNow();
-        Presets = TimeWindows.Presets(now, DisplayZone)
-            .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Window == window)).ToArray();
-        Custom = new(window is not null && !Presets.Any(preset => preset.IsCurrent));
+        Presets = PresetsNow()
+            .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Label == Preset)).ToArray();
+        Custom = new(window is not null && Preset is null);
         Range = StripRange(current);
         int[] counts = TimeWindows.Histogram(current, Range, BarCount);
         int tallest = Math.Max(1, counts.Max());

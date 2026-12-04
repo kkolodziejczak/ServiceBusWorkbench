@@ -137,6 +137,21 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task Cancel_puts_back_an_applied_preset_as_that_preset_after_time_passed()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.ChoosePreset("Last 1 h");
+        await windows.ApplyAsync();
+
+        windows.Picker.Choose(new(At(10, 20), At(10, 39)));
+        windows.Cancel();
+
+        Assert.Equal("Last 1 h", windows.Picker.Preset);
+        Assert.False(windows.Picker.Custom.IsCurrent);
+    }
+
+    [Fact]
     public async Task Cancel_without_an_applied_window_clears_the_preview()
     {
         var (fixture, windows) = await OpenAsync();
