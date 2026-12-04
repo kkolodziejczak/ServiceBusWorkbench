@@ -7,6 +7,12 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 /// <summary>A preset as a button: what it says, the period it selects, and whether it is the window.</summary>
 public sealed record TimeWindowChoice(string Label, TimeWindow Window, bool IsCurrent = false);
 
+/// <summary>The Custom chip after the presets: current when the window is one the user set and no preset.</summary>
+public sealed record TimeWindowCustomChoice(bool IsCurrent)
+{
+    public string Label => "Custom";
+}
+
 /// <summary>One bar of the time strip: its height relative to the tallest, and whether it lies in the window.</summary>
 public sealed record TimeStripBar(double Height, bool InWindow);
 
@@ -29,6 +35,7 @@ public sealed class TimeWindowPicker : ObservableObject
     private TimeWindow? window;
     private TimeWindow range = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
     private IReadOnlyList<TimeWindowChoice> presets = [];
+    private TimeWindowCustomChoice custom = new(false);
     private IReadOnlyList<TimeStripBar> bars = [];
     private IReadOnlyList<TimeStripTick> ticks = [];
     private string fromText = "", toText = "";
@@ -47,6 +54,8 @@ public sealed class TimeWindowPicker : ObservableObject
     }
 
     public IReadOnlyList<TimeWindowChoice> Presets { get => presets; private set => SetProperty(ref presets, value); }
+
+    public TimeWindowCustomChoice Custom { get => custom; private set => SetProperty(ref custom, value); }
 
     public TimeWindow? Window { get => window; private set => SetProperty(ref window, value); }
 
@@ -146,6 +155,7 @@ public sealed class TimeWindowPicker : ObservableObject
         var now = clock.GetUtcNow();
         Presets = TimeWindows.Presets(now, Offset(now))
             .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Window == window)).ToArray();
+        Custom = new(window is not null && !Presets.Any(preset => preset.IsCurrent));
         Range = StripRange(current);
         int[] counts = TimeWindows.Histogram(current, Range, BarCount);
         int tallest = Math.Max(1, counts.Max());

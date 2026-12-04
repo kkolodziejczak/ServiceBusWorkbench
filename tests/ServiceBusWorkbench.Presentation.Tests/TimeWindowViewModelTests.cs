@@ -86,6 +86,23 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task A_window_that_is_no_preset_marks_custom_and_a_preset_marks_itself()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        Assert.False(windows.Picker.Custom.IsCurrent);
+
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        Assert.True(windows.Picker.Custom.IsCurrent);
+        Assert.DoesNotContain(windows.Picker.Presets, preset => preset.IsCurrent);
+
+        windows.Open();
+        windows.Picker.Choose(windows.Picker.Today);
+        Assert.False(windows.Picker.Custom.IsCurrent);
+        Assert.Equal("Today", Assert.Single(windows.Picker.Presets, preset => preset.IsCurrent).Label);
+    }
+
+    [Fact]
     public async Task Cancel_puts_back_the_applied_window_and_leaves_the_checks()
     {
         var (fixture, windows) = await OpenAsync();

@@ -9,11 +9,12 @@
     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate><DataTemplate><Button Content="{Binding Label}" Style="{DynamicResource TimeWindowChip}" Click="Choice_Click" AutomationProperties.Name="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
+   <Button DataContext="{Binding Custom}" Content="{Binding Label}" Style="{DynamicResource TimeWindowChip}" Click="Custom_Click" ToolTip="Type From and To, or drag the lines on the strip" AutomationProperties.Name="Custom" AutomationProperties.AutomationId="TimeWindowCustom"/>
   </WrapPanel>
   <WrapPanel>
    <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
     <TextBlock Text="From" Style="{DynamicResource DialogLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-    <TextBox Text="{Binding FromText, UpdateSourceTrigger=LostFocus}" Width="136" Style="{DynamicResource FieldTextBox}" KeyDown="Text_KeyDown" AutomationProperties.Name="Time window from" AutomationProperties.AutomationId="TimeWindowFrom"/>
+    <TextBox x:Name="FromBox" Text="{Binding FromText, UpdateSourceTrigger=LostFocus}" Width="136" Style="{DynamicResource FieldTextBox}" KeyDown="Text_KeyDown" AutomationProperties.Name="Time window from" AutomationProperties.AutomationId="TimeWindowFrom"/>
    </StackPanel>
    <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
     <TextBlock Text="To" Style="{DynamicResource DialogLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>

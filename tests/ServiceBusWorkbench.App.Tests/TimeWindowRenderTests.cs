@@ -77,7 +77,10 @@ public sealed class TimeWindowRenderTests
             Assert.Equal(Visibility.Collapsed, ((FrameworkElement)window.FindName("TimeWindowLoadedNote")).Visibility);
 
             // A chosen window is a preview: nothing is checked and the pill keeps Any time until Apply.
+            var custom = (Button)Part(chooser, "TimeWindowCustom");
+            Assert.False(((TimeWindowCustomChoice)custom.DataContext).IsCurrent);
             picker.Choose(new(Day.AddHours(10).AddMinutes(2), Day.AddHours(10).AddMinutes(21)));
+            Wait(() => ((TimeWindowCustomChoice)custom.DataContext).IsCurrent);
             Assert.Equal(0, workspace.Browse.SelectedCount);
             Assert.Equal("Enqueued (UTC) : Any time", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
             window.UpdateLayout();

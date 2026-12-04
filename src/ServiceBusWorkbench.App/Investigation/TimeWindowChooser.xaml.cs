@@ -20,6 +20,13 @@ public partial class TimeWindowChooser : UserControl
         if (((FrameworkElement)sender).DataContext is TimeWindowChoice choice) Picker?.Choose(choice.Window);
     }
 
+    /// <summary>Custom is set by typing From and To or by dragging the strip, so it takes you to From.</summary>
+    private void Custom_Click(object sender, RoutedEventArgs e)
+    {
+        FromBox.Focus();
+        FromBox.SelectAll();
+    }
+
     /// <summary>Enter uses the typed time at once instead of waiting for the field to lose focus.</summary>
     private void Text_KeyDown(object sender, KeyEventArgs e)
     {

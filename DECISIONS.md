@@ -97,6 +97,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-078 | accepted | DLQ | No found windows: the histogram shows the runs; a note says only loaded messages are shown |
 | DEC-079 | accepted | DLQ | A time window is a preview until Apply loads what it is missing and checks it; Cancel puts back the applied one |
 | DEC-080 | accepted | DLQ | The time window panel opens on today, midnight to midnight; the strip axis labels days with dates |
+| DEC-081 | accepted | DLQ | A Custom chip after the presets marks a window the user typed or dragged |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -660,3 +661,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: opening the DLQ time window panel without an applied window previews Today; with one, it shows that window. Today, in every time window panel, runs from midnight to the last moment before the next midnight in the display zone, like Yesterday; Last 1 h and Last 4 h still end now. The strip axis steps from minutes up to whole days, weeks and months, at most six ticks, and ticks a day or more apart show their date in the app's date format instead of 00:00.
 - Because: today is the usual question for a DLQ, and a day is midnight to midnight.
 - Consequences: the default is a preview, so opening the panel checks nothing until Apply (DEC-079). When the loaded messages are older than today, the strip stretches from them to today. Replay history's Today also covers the whole day, but its panel still opens without a window. No mockup was made: the panel looks as approved in v8 with today in From and To.
+
+## DEC-081 - A Custom chip after the presets marks a window the user typed or dragged
+
+- Status: accepted, 2026-12-04; the user asked to add Custom for when they use their own time, as the approved [Time windows 1 v3](specs/message-library/design/proposed/time-windows-1-v3.png) showed a Custom… chip that DEC-072 left out.
+- Decision: every time window chooser shows a Custom chip after Yesterday. It is filled like a current preset whenever the window matches no preset, as after typing From and To or dragging the lines; clicking it puts the cursor in From with its text selected.
+- Because: the chips then always say which kind of window is set.
+- Consequences: reverses the part of DEC-072 that left Custom out; the label has no ellipsis because it opens no dialog.
