@@ -129,7 +129,9 @@ public sealed class FilterBarViewModel : ObservableObject
     private void Open(PropertyFilter? filter)
     {
         editing = filter;
-        Properties = readProperties();
+        // A pill's property stays offered while no item has it, so the pill can still be edited.
+        var offered = readProperties();
+        Properties = filter is null || offered.Contains(filter.Property) ? offered : [.. offered, filter.Property];
         CustomValue = "";
         EditOperator = filter?.Operator ?? FilterOperator.Equals;
         editProperty = filter?.Property;
