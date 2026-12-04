@@ -79,6 +79,18 @@ public sealed class TimeWindowsTests
     }
 
     [Fact]
+    public void Ticks_over_a_decade_stay_within_the_limit_without_listing_every_minute()
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        var ticks = TimeWindows.Ticks(new TimeWindow(At(9, 0), At(9, 0).AddYears(10)), 6, TimeSpan.Zero);
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 64 * 1024);
+        Assert.InRange(ticks.Count, 2, 6);
+        Assert.All(ticks, tick => Assert.Equal(TimeSpan.Zero, tick.TimeOfDay));
+    }
+
+    [Fact]
     public void A_window_contains_both_of_its_ends()
     {
         var window = new TimeWindow(At(10, 0), At(11, 0));

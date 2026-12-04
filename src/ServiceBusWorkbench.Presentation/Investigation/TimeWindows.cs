@@ -68,23 +68,33 @@ public static class TimeWindows
     }
 
     /// <summary>The round times inside <paramref name="range"/> on the smallest step that gives at most <paramref name="maxTicks"/>.</summary>
+    /// <remarks>A range longer than the steps reach gets whole multiples of the longest step.</remarks>
     public static IReadOnlyList<DateTimeOffset> Ticks(TimeWindow range, int maxTicks, TimeSpan offset)
     {
-        foreach (var step in TickSteps)
+        var step = TickSteps.FirstOrDefault(step => CountOf(range, step, offset) <= maxTicks);
+        if (step == TimeSpan.Zero)
         {
-            var ticks = TicksOf(range, step, offset);
-            if (ticks.Count <= maxTicks) return ticks;
+            long longest = TickSteps[^1].Ticks;
+            step = TimeSpan.FromTicks(longest * (long)Math.Ceiling(
+                (range.End - range.Start).Ticks / (double)(longest * Math.Max(1, maxTicks - 1))));
         }
-        return TicksOf(range, TickSteps[^1], offset);
+        var ticks = new List<DateTimeOffset>();
+        for (var tick = FirstTick(range, step, offset); tick <= range.End; tick += step) ticks.Add(tick);
+        return ticks;
     }
 
-    private static List<DateTimeOffset> TicksOf(TimeWindow range, TimeSpan step, TimeSpan offset)
+    // Worked out instead of listed, so a minute step over years costs nothing.
+    private static long CountOf(TimeWindow range, TimeSpan step, TimeSpan offset)
+    {
+        var first = FirstTick(range, step, offset);
+        return first > range.End ? 0 : (range.End - first).Ticks / step.Ticks + 1;
+    }
+
+    // The first round time of the step at or after the range's start, counted from midnight in the display zone.
+    private static DateTimeOffset FirstTick(TimeWindow range, TimeSpan step, TimeSpan offset)
     {
         var start = range.Start.ToOffset(offset);
         var midnight = new DateTimeOffset(start.Date, offset);
-        var tick = midnight.AddTicks((long)Math.Ceiling((start - midnight).Ticks / (double)step.Ticks) * step.Ticks);
-        var ticks = new List<DateTimeOffset>();
-        for (; tick <= range.End; tick += step) ticks.Add(tick);
-        return ticks;
+        return midnight.AddTicks((long)Math.Ceiling((start - midnight).Ticks / (double)step.Ticks) * step.Ticks);
     }
 }
