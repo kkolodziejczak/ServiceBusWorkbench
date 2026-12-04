@@ -115,14 +115,10 @@ public sealed class TimeWindowPicker : ObservableObject
     }
 
     /// <summary>Today in the display zone, from midnight to midnight.</summary>
-    public TimeWindow Today
-    {
-        get
-        {
-            var now = clock.GetUtcNow();
-            return TimeWindows.Today(now, Offset(now));
-        }
-    }
+    public TimeWindow Today => DayOf(clock.GetUtcNow());
+
+    /// <summary>The day of <paramref name="instant"/> in the display zone, from midnight to midnight.</summary>
+    public TimeWindow DayOf(DateTimeOffset instant) => TimeWindows.Today(instant, Offset(instant));
 
     /// <summary>Removes the window without applying anything to the list.</summary>
     public void Clear()

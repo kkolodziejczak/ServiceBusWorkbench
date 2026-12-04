@@ -68,9 +68,9 @@ public sealed class TimeWindowRenderTests
             var picker = (TimeWindowPicker)chooser.DataContext;
             Assert.Equal(["Last 1 h", "Last 4 h", "Today", "Yesterday"],
                 ((ItemsControl)Part(chooser, "TimeWindowPresets")).Items.Cast<TimeWindowChoice>().Select(choice => choice.Label));
-            // Without an applied window the panel opens on a preview of today, midnight to midnight.
-            Assert.Equal(new TimeWindow(new(2026, 10, 18, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero).AddTicks(-1)),
-                picker.Window);
+            // Without an applied window, and with no message from the clock's today, the panel opens on a preview of
+            // the newest message's day, midnight to midnight.
+            Assert.Equal(new TimeWindow(Day, Day.AddDays(1).AddTicks(-1)), picker.Window);
             Assert.True(apply.IsEnabled);
             Assert.Equal(0, workspace.Browse.SelectedCount);
             // All 25 messages are loaded, so there is no note about unloaded ones.
@@ -78,7 +78,7 @@ public sealed class TimeWindowRenderTests
 
             // A chosen window is a preview: nothing is checked and the pill keeps Any time until Apply.
             var custom = (Button)Part(chooser, "TimeWindowCustom");
-            Assert.False(((TimeWindowCustomChoice)custom.DataContext).IsCurrent);
+            Assert.True(((TimeWindowCustomChoice)custom.DataContext).IsCurrent); // A past day is no preset.
             picker.Choose(new(Day.AddHours(10).AddMinutes(2), Day.AddHours(10).AddMinutes(21)));
             Wait(() => ((TimeWindowCustomChoice)custom.DataContext).IsCurrent);
             Assert.Equal(0, workspace.Browse.SelectedCount);

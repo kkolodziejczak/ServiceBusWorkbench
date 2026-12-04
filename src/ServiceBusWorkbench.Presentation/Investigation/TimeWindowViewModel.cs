@@ -70,10 +70,16 @@ public sealed class TimeWindowViewModel : ObservableObject
     /// <summary>How many messages are loaded while Apply reads more.</summary>
     public int Loaded { get => loaded; private set => SetProperty(ref loaded, value); }
 
-    /// <summary>The panel opens on the applied window, or on a preview of today when none is applied.</summary>
+    /// <summary>
+    /// The panel opens on the applied window. Without one it previews today, or, when no loaded message is from today,
+    /// the day of the newest loaded message, so the strip is not stretched over empty days.
+    /// </summary>
     public void Open()
     {
-        if (applied is null) Picker.Choose(Picker.Today);
+        if (applied is not null) return;
+        var today = Picker.Today;
+        var times = Times();
+        Picker.Choose(times.Count == 0 || times.Any(today.Contains) ? today : Picker.DayOf(times.Max()));
     }
 
     /// <summary>

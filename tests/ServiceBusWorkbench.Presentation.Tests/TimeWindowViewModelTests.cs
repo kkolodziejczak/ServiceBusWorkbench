@@ -54,17 +54,35 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
-    public async Task Opening_without_an_applied_window_previews_today_and_opening_again_keeps_the_window()
+    public async Task Opening_without_an_applied_window_previews_today_when_a_loaded_message_is_from_today()
     {
-        var (fixture, windows) = await OpenAsync();
+        var fixture = await WorkspaceFixture.OpenAsync();
         await using var _ = fixture;
-        var midnight = new DateTimeOffset(fixture.Workspace.Clock.GetUtcNow().UtcDateTime.Date, TimeSpan.Zero);
+        var now = fixture.Workspace.Clock.GetUtcNow();
+        var midnight = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        fixture.Peeks.DeadLetters = [ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{}"),
+            messageId: "today", sequenceNumber: 1, enqueuedTime: now.AddMinutes(-5))];
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        var windows = new TimeWindowViewModel(fixture.Workspace, new MessageListFilterViewModel(fixture.Workspace));
 
         windows.Open();
 
         Assert.Equal(new TimeWindow(midnight, midnight.AddDays(1).AddTicks(-1)), windows.Picker.Window);
         Assert.Empty(Checked(fixture));
         Assert.False(windows.HasWindow);
+    }
+
+    [Fact]
+    public async Task Opening_without_messages_from_today_previews_the_day_of_the_newest_and_opening_again_keeps_the_window()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+
+        windows.Open();
+
+        // The first page reaches 13:09 on the 21st, long before the clock's today.
+        Assert.Equal(new TimeWindow(Day, Day.AddDays(1).AddTicks(-1)), windows.Picker.Window);
+        Assert.Empty(Checked(fixture));
 
         windows.Picker.Choose(new(At(10, 0), At(10, 9)));
         await windows.ApplyAsync();
