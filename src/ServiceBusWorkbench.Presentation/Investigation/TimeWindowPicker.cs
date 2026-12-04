@@ -105,6 +105,16 @@ public sealed class TimeWindowPicker : ObservableObject
         Recompute();
     }
 
+    /// <summary>Today in the display zone, from midnight to midnight.</summary>
+    public TimeWindow Today
+    {
+        get
+        {
+            var now = clock.GetUtcNow();
+            return TimeWindows.Today(now, Offset(now));
+        }
+    }
+
     /// <summary>Removes the window without applying anything to the list.</summary>
     public void Clear()
     {
@@ -143,8 +153,11 @@ public sealed class TimeWindowPicker : ObservableObject
         Bars = counts.Select((count, index) => new TimeStripBar((double)count / tallest,
             window is { } chosenWindow && Overlaps(chosenWindow, Range.Start.AddTicks((long)(span * index / BarCount)),
                 Range.Start.AddTicks((long)(span * (index + 1) / BarCount))))).ToArray();
-        Ticks = TimeWindows.Ticks(Range, MaxTicks, Offset(Range.Start))
-            .Select(tick => new TimeStripTick(Fraction(tick), Clock(tick))).ToArray();
+        var ticks = TimeWindows.Ticks(Range, MaxTicks, Offset(Range.Start));
+        // Ticks a day or more apart are all midnights, so they show their date instead of 00:00.
+        bool days = ticks.Count > 1 && ticks[1] - ticks[0] >= TimeSpan.FromDays(1);
+        Ticks = ticks.Select(tick => new TimeStripTick(Fraction(tick),
+            days ? DateDisplay.Date(Display(tick).DateTime, preferences().DateFormat) : Clock(tick))).ToArray();
         OnPropertyChanged(nameof(HasWindow));
         OnPropertyChanged(nameof(StartLabel));
         OnPropertyChanged(nameof(EndLabel));

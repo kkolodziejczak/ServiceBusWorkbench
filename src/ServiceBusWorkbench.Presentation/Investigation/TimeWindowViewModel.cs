@@ -70,6 +70,12 @@ public sealed class TimeWindowViewModel : ObservableObject
     /// <summary>How many messages are loaded while Apply reads more.</summary>
     public int Loaded { get => loaded; private set => SetProperty(ref loaded, value); }
 
+    /// <summary>The panel opens on the applied window, or on a preview of today when none is applied.</summary>
+    public void Open()
+    {
+        if (applied is null) Picker.Choose(Picker.Today);
+    }
+
     /// <summary>
     /// Loads pages until one has no message at or before the window's end, then checks the window's messages and makes
     /// it the list's window. A DLQ is in dead-letter order, not enqueue order, so one later message does not prove the

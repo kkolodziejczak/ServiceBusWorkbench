@@ -9,7 +9,7 @@ public sealed class TimeWindowsTests
     private static DateTimeOffset At(int hour, int minute, int dayOffset = 0) => Day.AddDays(dayOffset).AddHours(hour).AddMinutes(minute);
 
     [Fact]
-    public void Presets_end_now_and_use_the_display_zone_for_today_and_yesterday()
+    public void Hour_presets_end_now_and_today_and_yesterday_run_midnight_to_midnight_in_the_display_zone()
     {
         var now = At(15, 30);
         var offset = TimeSpan.FromHours(2);
@@ -20,7 +20,7 @@ public sealed class TimeWindowsTests
         Assert.Equal(new TimeWindow(now.AddHours(-1), now), presets[0].Window);
         Assert.Equal(new TimeWindow(now.AddHours(-4), now), presets[1].Window);
         var localMidnight = new DateTimeOffset(2026, 7, 21, 0, 0, 0, offset);
-        Assert.Equal(new TimeWindow(localMidnight, now), presets[2].Window);
+        Assert.Equal(new TimeWindow(localMidnight, localMidnight.AddDays(1).AddTicks(-1)), presets[2].Window);
         Assert.Equal(new TimeWindow(localMidnight.AddDays(-1), localMidnight.AddTicks(-1)), presets[3].Window);
     }
 
@@ -40,6 +40,15 @@ public sealed class TimeWindowsTests
         var ticks = TimeWindows.Ticks(new TimeWindow(At(7, 40), At(16, 20)), 5, TimeSpan.Zero);
 
         Assert.Equal([At(8, 0), At(10, 0), At(12, 0), At(14, 0), At(16, 0)], ticks);
+    }
+
+    [Fact]
+    public void Ticks_over_months_fall_on_whole_days_and_stay_within_the_limit()
+    {
+        var ticks = TimeWindows.Ticks(new TimeWindow(At(9, 0), At(9, 0, 89)), 6, TimeSpan.Zero);
+
+        Assert.InRange(ticks.Count, 2, 6);
+        Assert.All(ticks, tick => Assert.Equal(TimeSpan.Zero, tick.TimeOfDay));
     }
 
     [Fact]

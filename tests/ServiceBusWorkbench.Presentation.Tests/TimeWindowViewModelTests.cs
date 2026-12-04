@@ -54,6 +54,38 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task Opening_without_an_applied_window_previews_today_and_opening_again_keeps_the_window()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        var midnight = new DateTimeOffset(fixture.Workspace.Clock.GetUtcNow().UtcDateTime.Date, TimeSpan.Zero);
+
+        windows.Open();
+
+        Assert.Equal(new TimeWindow(midnight, midnight.AddDays(1).AddTicks(-1)), windows.Picker.Window);
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+        windows.Open();
+        Assert.Equal(new TimeWindow(At(10, 0), At(10, 9)), windows.Picker.Window);
+    }
+
+    [Fact]
+    public async Task A_strip_spanning_days_labels_its_ticks_with_dates()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+
+        windows.Picker.Choose(new(At(10, 0).AddDays(-60), At(10, 0)));
+
+        Assert.InRange(windows.Picker.Ticks.Count, 2, 6);
+        Assert.All(windows.Picker.Ticks, tick => Assert.DoesNotContain(":", tick.Label));
+        Assert.Equal(windows.Picker.Ticks.Count, windows.Picker.Ticks.Select(tick => tick.Label).Distinct().Count());
+    }
+
+    [Fact]
     public async Task Cancel_puts_back_the_applied_window_and_leaves_the_checks()
     {
         var (fixture, windows) = await OpenAsync();

@@ -65,7 +65,11 @@ public partial class InvestigationWindow
         TimeWindowLoadedNote.Visibility = timeWindows.LoadedNote is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void TimeWindowPill_Click(object sender, RoutedEventArgs e) => TimeWindowPopup.IsOpen = true;
+    private void TimeWindowPill_Click(object sender, RoutedEventArgs e)
+    {
+        timeWindows.Open();
+        TimeWindowPopup.IsOpen = true;
+    }
 
     private async void TimeWindowApply_Click(object sender, RoutedEventArgs e)
     {

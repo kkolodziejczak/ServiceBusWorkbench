@@ -96,6 +96,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-077 | accepted | DLQ | One split Load button loads a remembered amount: 50, 100, 200, 1,000 or all |
 | DEC-078 | accepted | DLQ | No found windows: the histogram shows the runs; a note says only loaded messages are shown |
 | DEC-079 | accepted | DLQ | A time window is a preview until Apply loads what it is missing and checks it; Cancel puts back the applied one |
+| DEC-080 | accepted | DLQ | The time window panel opens on today, midnight to midnight; the strip axis labels days with dates |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -652,3 +653,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: in the DLQ list's time window panel, the handles, presets and From/To set a preview on the strip; the list, its checks and the pill keep the applied window. Apply, right aligned under the strip with Cancel, loads pages until one has no message at or before the window's end, checks exactly the loaded messages inside it, makes it the applied window and closes the panel; while it loads it reads "Stop (150 loaded)" and Stop applies the window to what is loaded. Cancel, Esc or a click outside close the panel and put back the applied window, or none; cancelling while Apply loads stops after the page being read and applies nothing. Apply is disabled without a window. While the list has more messages than are loaded, the note reads "50 of 412 messages loaded, so this window may be missing some. Apply loads them." (without "of 412" when the DLQ count is not above the loaded count) and disappears once the whole list is loaded.
 - Because: one button that both loads and applies replaces the separate load button, and dragging no longer rewrites the selection on every move.
 - Consequences: supersedes Load and select window from DEC-078 and the live checking of DEC-072. Apply reads one page past the window because a DLQ is in dead-letter order, not enqueue order, so one later message does not prove the window complete. Replay history keeps choosing live: it loads every replay at once and its panel has no Apply.
+
+## DEC-080 - The time window panel opens on today, midnight to midnight; the strip axis labels days with dates
+
+- Status: accepted, 2026-12-04; the user said the default time should be today, that today runs from midnight to midnight, and that the axis needs a scale for the span, as a strip over weeks showed a grey line of 00:00 labels instead of times.
+- Decision: opening the DLQ time window panel without an applied window previews Today; with one, it shows that window. Today, in every time window panel, runs from midnight to the last moment before the next midnight in the display zone, like Yesterday; Last 1 h and Last 4 h still end now. The strip axis steps from minutes up to whole days, weeks and months, at most six ticks, and ticks a day or more apart show their date in the app's date format instead of 00:00.
+- Because: today is the usual question for a DLQ, and a day is midnight to midnight.
+- Consequences: the default is a preview, so opening the panel checks nothing until Apply (DEC-079). When the loaded messages are older than today, the strip stretches from them to today. Replay history's Today also covers the whole day, but its panel still opens without a window. No mockup was made: the panel looks as approved in v8 with today in From and To.

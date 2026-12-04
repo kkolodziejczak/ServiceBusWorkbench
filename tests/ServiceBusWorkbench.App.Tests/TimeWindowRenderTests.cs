@@ -68,13 +68,16 @@ public sealed class TimeWindowRenderTests
             var picker = (TimeWindowPicker)chooser.DataContext;
             Assert.Equal(["Last 1 h", "Last 4 h", "Today", "Yesterday"],
                 ((ItemsControl)Part(chooser, "TimeWindowPresets")).Items.Cast<TimeWindowChoice>().Select(choice => choice.Label));
-            Assert.False(apply.IsEnabled);
+            // Without an applied window the panel opens on a preview of today, midnight to midnight.
+            Assert.Equal(new TimeWindow(new(2026, 10, 18, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero).AddTicks(-1)),
+                picker.Window);
+            Assert.True(apply.IsEnabled);
+            Assert.Equal(0, workspace.Browse.SelectedCount);
             // All 25 messages are loaded, so there is no note about unloaded ones.
             Assert.Equal(Visibility.Collapsed, ((FrameworkElement)window.FindName("TimeWindowLoadedNote")).Visibility);
 
             // A chosen window is a preview: nothing is checked and the pill keeps Any time until Apply.
             picker.Choose(new(Day.AddHours(10).AddMinutes(2), Day.AddHours(10).AddMinutes(21)));
-            Wait(() => apply.IsEnabled);
             Assert.Equal(0, workspace.Browse.SelectedCount);
             Assert.Equal("Enqueued (UTC) : Any time", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
             window.UpdateLayout();

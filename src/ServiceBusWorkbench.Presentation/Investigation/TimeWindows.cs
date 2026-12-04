@@ -16,27 +16,37 @@ public sealed record TimeWindow
     public bool Contains(DateTimeOffset instant) => instant >= Start && instant <= End;
 }
 
-/// <summary>A named period that ends now.</summary>
+/// <summary>A named period: the last hours up to now, or a whole day.</summary>
 public sealed record TimeWindowPreset(string Label, TimeWindow Window);
 
 /// <summary>The rules behind time windows: presets, the strip's bars and its axis.</summary>
 public static class TimeWindows
 {
+    // Minutes up to a day, then whole days, so a strip over months still gets a few ticks.
     private static readonly TimeSpan[] TickSteps =
-        [.. new[] { 1, 5, 15, 30, 60, 120, 180, 360, 720, 1440 }.Select(minutes => TimeSpan.FromMinutes(minutes))];
+    [
+        .. new[] { 1, 5, 15, 30, 60, 120, 180, 360, 720 }.Select(minutes => TimeSpan.FromMinutes(minutes)),
+        .. new[] { 1, 2, 7, 14, 28, 91, 182, 364 }.Select(days => TimeSpan.FromDays(days))
+    ];
 
     /// <param name="offset">The display zone's offset from UTC, which decides where today and yesterday start.</param>
     public static IReadOnlyList<TimeWindowPreset> Presets(DateTimeOffset now, TimeSpan offset)
     {
-        var local = now.ToOffset(offset);
-        var midnight = new DateTimeOffset(local.Date, offset);
+        var today = Today(now, offset);
         return
         [
             new("Last 1 h", new(now.AddHours(-1), now)),
             new("Last 4 h", new(now.AddHours(-4), now)),
-            new("Today", new(midnight, now)),
-            new("Yesterday", new(midnight.AddDays(-1), midnight.AddTicks(-1)))
+            new("Today", today),
+            new("Yesterday", new(today.Start.AddDays(-1), today.Start.AddTicks(-1)))
         ];
+    }
+
+    /// <summary>Today in the display zone, from midnight to midnight.</summary>
+    public static TimeWindow Today(DateTimeOffset now, TimeSpan offset)
+    {
+        var midnight = new DateTimeOffset(now.ToOffset(offset).Date, offset);
+        return new(midnight, midnight.AddDays(1).AddTicks(-1));
     }
 
     /// <summary>Counts the times in each of <paramref name="bins"/> equal parts of <paramref name="range"/>; others are left out.</summary>
