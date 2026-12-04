@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Azure.Messaging.ServiceBus;
@@ -18,7 +19,10 @@ using ServiceBusWorkbench.Presentation.Investigation;
 
 namespace ServiceBusWorkbench.App.Tests;
 
-/// <summary>Time windows 1 in the real window: the panel, a found window chosen by UI Automation, the summary and footer.</summary>
+/// <summary>
+/// Time windows 1 and Filters 1 in the real window: the time window pill and its panel, a found window chosen by UI
+/// Automation, a property filter added through its editor, the counts and the footer.
+/// </summary>
 [Collection("WPF presentation")]
 public sealed class TimeWindowRenderTests
 {
@@ -48,18 +52,24 @@ public sealed class TimeWindowRenderTests
         {
             Complete(workspace.ConnectAsync());
             Complete(workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), true));
-            Wait(() => ((FrameworkElement)window.FindName("TimeWindowPanel")).IsVisible);
-            window.UpdateLayout();
+            var pill = (Border)window.FindName("TimeWindowPill");
+            Wait(() => pill.IsVisible);
+            Assert.Equal("Enqueued (UTC) : Any time", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
+            Assert.True(((FrameworkElement)window.FindName("FilterBarPanel")).IsVisible);
+
+            // The pill opens the time window panel as a dropdown.
+            Invoke((Button)pill.Child);
+            var popup = (Popup)window.FindName("TimeWindowPopup");
+            Wait(() => popup.IsOpen);
+            popup.Child.UpdateLayout();
             var chooser = (TimeWindowChooser)window.FindName("TimeWindowChooser");
             var selectWindow = (Button)chooser.Trailing!;
             var found = (ItemsControl)Part(chooser, "TimeWindowFound");
             Assert.Equal(["2026-07-21 14:10–14:14 · 5", "2026-07-21 10:02–10:21 · 20"],
                 found.Items.Cast<TimeWindowChoice>().Select(choice => choice.Label));
-            Assert.Equal(Visibility.Collapsed, (selectWindow).Visibility);
+            Assert.Equal(Visibility.Collapsed, selectWindow.Visibility);
 
-            window.UpdateLayout();
-            var chip = Descendants<Button>(found).Single(button => ((TimeWindowChoice)button.DataContext).Count == 20);
-            ((IInvokeProvider)new ButtonAutomationPeer(chip).GetPattern(PatternInterface.Invoke)!).Invoke();
+            Invoke(Descendants<Button>(found).Single(button => ((TimeWindowChoice)button.DataContext).Count == 20));
             Wait(() => workspace.Browse.SelectedCount == 20);
 
             Assert.Equal(Enumerable.Range(1, 20).Select(sequence => (long)sequence),
@@ -67,13 +77,23 @@ public sealed class TimeWindowRenderTests
             var summary = (TextBlock)window.FindName("TimeWindowSummary");
             Assert.Equal(Visibility.Visible, summary.Visibility);
             Assert.Equal("20 selected · 10:02–10:21 UTC", summary.Text);
+            Assert.Equal("Enqueued (UTC) : 10:02–10:21", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
             Assert.Equal(Visibility.Collapsed, ((TextBlock)window.FindName("SelectedCountText")).Visibility);
-            Assert.Equal(Visibility.Visible, (selectWindow).Visibility);
+            Assert.Equal(Visibility.Visible, selectWindow.Visibility);
             window.UpdateLayout();
+            popup.Child.UpdateLayout();
             foreach (var element in new[] { Part(chooser, "TimeWindowFrom"), Part(chooser, "TimeWindowTo"),
-                window.FindName("TimeWindowStrip"), selectWindow, window.FindName("DeleteButton") })
-                AssertInside(window, (FrameworkElement)element);
-            VisualBaseline.AssertMatches(window, $"time-windows-chosen-{width}x{height}");
+                (FrameworkElement)window.FindName("TimeWindowStrip"), selectWindow })
+                AssertInside((FrameworkElement)popup.Child, element);
+            foreach (string name in new[] { "TimeWindowPill", "MessageFilterPills", "DeleteButton", "LoadAllButton", "LoadMoreButton" })
+                AssertInside(window, (FrameworkElement)window.FindName(name));
+            VisualBaseline.AssertMatches(window, $"time-windows-chosen-{width}x{height}", popup);
+
+            // Closed, the window is one pill and the list keeps its room.
+            popup.IsOpen = false;
+            window.UpdateLayout();
+            Assert.Contains(workspace.Browse.Messages, row => RowVisible(window, row));
+            VisualBaseline.AssertMatches(window, $"time-windows-pill-{width}x{height}");
         }
         finally
         {
@@ -82,10 +102,77 @@ public sealed class TimeWindowRenderTests
         }
     });
 
-    private static void AssertInside(Window window, FrameworkElement element)
+    [Theory]
+    [InlineData(1500, 1000)]
+    [InlineData(980, 640)]
+    [Trait("TestCategory", "UiRender")]
+    public void A_property_filter_added_in_its_editor_hides_other_rows_and_counts_them(int width, int height) => OnSta(() =>
     {
-        var bounds = element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));
-        Assert.True(bounds.Width > 0 && bounds.Left >= 0 && bounds.Right <= window.ActualWidth && bounds.Bottom <= window.ActualHeight,
+        var workspace = new InvestigationWorkspace(new Store(),
+            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()), null, (_, _) => null!, BaselineClock.Instance);
+        var window = new InvestigationWindow(workspace);
+        window.Show();
+        window.Width = width;
+        window.Height = height;
+        try
+        {
+            Complete(workspace.ConnectAsync());
+            Complete(workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), true));
+            var pills = (FilterPills)window.FindName("MessageFilterPills");
+            Wait(() => pills.IsVisible);
+            workspace.Browse.SetAllChecked(true);
+            window.UpdateLayout();
+
+            Invoke((Button)Part(pills, "AddFilterButton"));
+            var editor = (Popup)pills.FindName("EditorPopup");
+            Wait(() => editor.IsOpen);
+            editor.Child.UpdateLayout();
+            var properties = (ListBox)Part(editor.Child, "FilterPropertyList");
+            Assert.Contains(properties.Items.Cast<FilterProperty>(), property => property.Id == "system:Subject");
+            properties.SelectedItem = properties.Items.Cast<FilterProperty>().Single(property => property.Id == "application:tenant");
+            editor.Child.UpdateLayout();
+            var values = (ListBox)Part(editor.Child, "FilterValues");
+            Assert.Equal([("contoso", 13), ("fabrikam", 12)], values.Items.Cast<FilterValueChoice>().Select(value => (value.Value, value.Count)));
+            ((IToggleProvider)new CheckBoxAutomationPeer(Descendants<CheckBox>(values).First()).GetPattern(PatternInterface.Toggle)!).Toggle();
+            editor.Child.UpdateLayout();
+            VisualBaseline.AssertMatches(window, $"filters-editor-{width}x{height}", editor);
+
+            Invoke((Button)Part(editor.Child, "FilterApply"));
+            Wait(() => !editor.IsOpen);
+            window.UpdateLayout();
+
+            Assert.Equal("tenant : contoso", Assert.Single(((FilterBarViewModel)pills.DataContext).Filters).Label);
+            Assert.Equal("25 loaded · 13 match", ((TextBlock)window.FindName("FilterSummary")).Text);
+            Assert.All(workspace.Browse.Messages, row => Assert.Equal(row.Key.SequenceNumber % 2 == 1, !row.IsFilteredOut));
+            Assert.Equal(13, workspace.Browse.SelectedCount);
+            Assert.Equal(Enumerable.Range(0, 13).Select(index => 2L * index + 1),
+                ((DataGrid)window.FindName("MessageGrid")).Items.Cast<MessageRow>().Select(row => row.Key.SequenceNumber).Order());
+            foreach (string name in new[] { "TimeWindowPill", "MessageFilterPills", "FilterSummary", "DeleteButton", "LoadMoreButton" })
+                AssertInside(window, (FrameworkElement)window.FindName(name));
+            VisualBaseline.AssertMatches(window, $"filters-applied-{width}x{height}");
+        }
+        finally
+        {
+            Complete(workspace.DisposeAsync().AsTask());
+            window.Close();
+        }
+    });
+
+    private static void Invoke(Button button) =>
+        ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)!).Invoke();
+
+    private static bool RowVisible(InvestigationWindow window, MessageRow row)
+    {
+        var grid = (DataGrid)window.FindName("MessageGrid");
+        if (grid.ItemContainerGenerator.ContainerFromItem(row) is not DataGridRow container || !container.IsVisible) return false;
+        var bounds = container.TransformToAncestor(grid).TransformBounds(new Rect(container.RenderSize));
+        return bounds.Top >= 0 && bounds.Bottom <= grid.ActualHeight;
+    }
+
+    private static void AssertInside(FrameworkElement container, FrameworkElement element)
+    {
+        var bounds = element.TransformToAncestor(container).TransformBounds(new Rect(element.RenderSize));
+        Assert.True(bounds.Width > 0 && bounds.Left >= 0 && bounds.Right <= container.ActualWidth && bounds.Bottom <= container.ActualHeight,
             $"{element.Name} clipped: {bounds}");
     }
 
@@ -102,9 +189,11 @@ public sealed class TimeWindowRenderTests
         }
     }
 
+    // Odd messages belong to the tenant contoso and even ones to fabrikam.
     private static ServiceBusReceivedMessage Message(long sequence, DateTimeOffset enqueued) =>
         ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{\"order\":" + sequence + "}"),
-            messageId: $"import-{sequence}", sequenceNumber: sequence, enqueuedTime: enqueued, contentType: "application/json");
+            messageId: $"import-{sequence}", sequenceNumber: sequence, enqueuedTime: enqueued, contentType: "application/json",
+            properties: new Dictionary<string, object> { ["tenant"] = sequence % 2 == 1 ? "contoso" : "fabrikam" });
 
     private static void OnSta(Action action)
     {

@@ -45,6 +45,7 @@ public sealed class TimeWindowViewModelTests
 
         Assert.Equal(Enumerable.Range(1, 40).Select(sequence => (long)sequence), Checked(fixture));
         Assert.Equal("40 selected · 10:00–10:39 UTC", windows.Summary);
+        Assert.Equal("Enqueued (UTC) : 10:00–10:39", windows.PillLabel);
         Assert.Equal((Text(At(10, 0)), Text(At(10, 39))), (windows.Picker.FromText, windows.Picker.ToText));
     }
 

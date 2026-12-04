@@ -5,6 +5,13 @@ public sealed record FilterProperty(string Id, string Label, string Section);
 
 public enum FilterOperator { Equals, NotEquals, Contains }
 
+/// <summary>An operator as the editor offers it.</summary>
+public sealed record FilterOperatorChoice(FilterOperator Operator, string Label)
+{
+    public static IReadOnlyList<FilterOperatorChoice> All { get; } =
+        [new(FilterOperator.Equals, "="), new(FilterOperator.NotEquals, "!="), new(FilterOperator.Contains, "contains")];
+}
+
 /// <summary>
 /// One pill of a filter bar (Filters 1): the property, how it compares and the values. Values compare with the text
 /// the list shows; equal and not equal match exact text, contains ignores case.
@@ -27,11 +34,11 @@ public sealed record PropertyFilter
     public FilterOperator Operator { get; }
     public IReadOnlyList<string> Values { get; }
 
-    /// <summary>"tenant : contoso, fabrikam", "region ≠ east" or "tenant contains con".</summary>
+    /// <summary>"tenant : contoso, fabrikam", "region != east" or "tenant contains con"; the UI font has no not-equal sign.</summary>
     public string Label => Property.Label + Operator switch
     {
         FilterOperator.Equals => " : ",
-        FilterOperator.NotEquals => " ≠ ",
+        FilterOperator.NotEquals => " != ",
         _ => " contains "
     } + string.Join(", ", Values);
 

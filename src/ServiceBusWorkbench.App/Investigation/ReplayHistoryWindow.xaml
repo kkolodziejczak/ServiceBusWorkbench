@@ -30,7 +30,20 @@
    </WrapPanel>
    <TextBlock x:Name="HistorySummary" Text="{Binding Summary}" Style="{StaticResource ReplayHistoryHeading}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0"/>
   </DockPanel>
-  <local:TimeWindowChooser x:Name="HistoryTimeWindow" Grid.Row="1" DataContext="{Binding TimeWindow}" Visibility="{Binding DataContext.HasRows, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding DataContext.IsIdle, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,0,8" AutomationProperties.AutomationId="HistoryTimeWindow"/>
+  <WrapPanel x:Name="HistoryFilterBar" Grid.Row="1" Margin="0,0,0,4" Visibility="{Binding HasRows, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding IsIdle}" AutomationProperties.AutomationId="HistoryFilterBar">
+   <Border x:Name="HistoryTimeWindowPill" Style="{StaticResource FilterPill}" VerticalAlignment="Top">
+    <Button Style="{StaticResource FilterPillButton}" Click="TimeWindowPill_Click" ToolTip="Choose a time window" AutomationProperties.Name="{Binding TimeWindowPillLabel}" AutomationProperties.AutomationId="HistoryTimeWindowPill">
+     <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding TimeWindowPillLabel}" VerticalAlignment="Center"/><Path Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.5" Width="8" Height="5" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel>
+    </Button>
+   </Border>
+   <local:FilterPills x:Name="HistoryFilterPills" DataContext="{Binding Filters}"/>
+   <TextBlock x:Name="HistoryFilterSummary" Text="{Binding FilterSummary}" VerticalAlignment="Top" Margin="0,7,0,4" Foreground="{DynamicResource ActionTextBrush}" AutomationProperties.AutomationId="HistoryFilterSummary"/>
+  </WrapPanel>
+  <Popup x:Name="HistoryTimeWindowPopup" Grid.Row="1" PlacementTarget="{Binding ElementName=HistoryTimeWindowPill}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+   <Border Padding="16" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4">
+    <local:TimeWindowChooser x:Name="HistoryTimeWindow" DataContext="{Binding TimeWindow}" AutomationProperties.AutomationId="HistoryTimeWindow"/>
+   </Border>
+  </Popup>
   <TextBlock x:Name="WindowSummary" Grid.Row="2" Text="{Binding WindowSummary}" Style="{StaticResource ReplayHistoryMetadata}" Foreground="{DynamicResource ActionTextBrush}" Visibility="{Binding TimeWindow.HasWindow, Converter={StaticResource VisibleWhenTrue}}" Margin="0,0,0,4" AutomationProperties.AutomationId="HistoryWindowSummary"/>
   <TextBlock x:Name="HistoryNotice" Grid.Row="3" Style="{StaticResource ReplayHistoryMetadata}" Text="{Binding Notice}" TextWrapping="Wrap" Margin="0,0,0,8"/>
   <DataGrid x:Name="HistoryGrid" Grid.Row="4" Style="{StaticResource ReplayHistoryGrid}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserReorderColumns="False" ScrollViewer.HorizontalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" AreRowDetailsFrozen="True" SelectionMode="Extended" ItemsSource="{Binding Rows}" IsEnabled="{Binding IsIdle}" RowDetailsVisibilityMode="Collapsed" AutomationProperties.Name="Saved replay attempts">

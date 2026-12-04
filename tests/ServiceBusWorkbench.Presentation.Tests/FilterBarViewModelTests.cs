@@ -75,7 +75,7 @@ public sealed class FilterBarViewModelTests
         bar.EditValues.Single(value => value.Value == "east").IsChecked = true;
         bar.Apply();
 
-        Assert.Equal(["tenant contains CONTOSO", "region ≠ east"], bar.Filters.Select(filter => filter.Label));
+        Assert.Equal(["tenant contains CONTOSO", "region != east"], bar.Filters.Select(filter => filter.Label));
         Assert.Equal(["contoso/west", "Contoso Ltd/west"], Matching(bar));
     }
 

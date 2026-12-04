@@ -44,7 +44,7 @@ public sealed class MessageListFilterViewModelTests
 
         Assert.Contains(filters.Bar.Properties, property => property is { Id: "system:Subject", Section: "System properties" });
         Assert.Contains(filters.Bar.Properties, property => property is { Id: "application:tenant", Label: "tenant", Section: "Application properties" });
-        Assert.DoesNotContain(filters.Bar.Properties, property => property.Id == MessageColumnCatalog.Event);
+        Assert.DoesNotContain(filters.Bar.Properties, property => property.Id is MessageColumnCatalog.Event or MessageColumnCatalog.Enqueued);
         filters.Bar.EditProperty = filters.Bar.Properties.Single(property => property.Id == "application:tenant");
         Assert.Equal([("fabrikam", 17), ("northwind", 17), ("contoso", 16)],
             filters.Bar.EditValues.Select(value => (value.Value, value.Count)));

@@ -34,6 +34,13 @@ public static class DateDisplay
         return first + " " + second;
     }
 
+    /// <summary><see cref="Timestamp"/> on two lines, split between its halves, for a list cell.</summary>
+    public static string TwoLineTimestamp(DateTimeOffset value, DateDisplayFormat format, bool seconds = true)
+    {
+        var (first, second) = TimestampLines(value, format, seconds);
+        return first + "\n" + second;
+    }
+
     /// <summary>The two halves of <see cref="Timestamp"/> in the order it writes them, for a cell that shows them on two lines.</summary>
     public static (string First, string Second) TimestampLines(DateTimeOffset value, DateDisplayFormat format, bool seconds = true) =>
         (Date(value.DateTime, format), value.ToString(seconds ? "HH:mm:ss" : "HH:mm", CultureInfo.CurrentCulture));

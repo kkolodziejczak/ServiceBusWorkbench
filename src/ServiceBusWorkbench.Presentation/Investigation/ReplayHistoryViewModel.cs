@@ -26,7 +26,20 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
     private readonly Func<IReadOnlyList<ReplayAttempt>, Task> checkStatus;
     private readonly Action<string> copyText;
     private readonly Action<Action> onUiThread;
+    private const string ObservedProperty = "history:observed";
+    private const string SourceProperty = "history:source";
+    private const string SendProperty = "history:send";
+    private const string OriginalProperty = "history:original";
+
+    private static readonly IReadOnlyList<FilterProperty> FilterProperties =
+    [
+        new(ObservedProperty, "Observed", "Replay"), new(SourceProperty, "Original source", "Replay"),
+        new(SendProperty, "Send status", "Replay"), new(OriginalProperty, "Original", "Replay")
+    ];
+
+    private IReadOnlyList<ReplayHistoryRow> allRows = [];
     private IReadOnlyList<ReplayHistoryRow> rows = [];
+    private string filterSummary = "";
     private ReplayHistoryRow? selectedRow;
     private IReadOnlyList<ReplayHistoryRow> selectedRows = [];
     private string summary = string.Empty;
@@ -59,7 +72,7 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
         // Async lambdas, like the event handlers they replace: an unexpected failure outside RunAsync's own handling
         // surfaces on the UI thread instead of disappearing with a discarded task.
         FindAllCommand = new RelayCommand(async () => await RunAsync(FindAllAsync), CanUseBroker);
-        CheckStatusCommand = new RelayCommand(async () => await RunAsync(() => this.checkStatus(source.CurrentReplayHistory)),
+        CheckStatusCommand = new RelayCommand(async () => await RunAsync(() => this.checkStatus(Rows.Select(row => row.Attempt).ToArray())),
             CanUseBroker);
         FindWindowCommand = new RelayCommand(async () => await RunAsync(() => this.find(
             SelectedRows.Select(row => row.MessageId).Distinct(StringComparer.Ordinal).ToArray())), CanUseWindow);
@@ -71,8 +84,14 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
         CopyReplayIdCommand = new RelayCommand<ReplayHistoryRow>(row => CopyId(row?.MessageId));
         RemoveCommand = new RelayCommand<ReplayHistoryRow>(async row => await RemoveAsync(row));
         DeleteOriginalCommand = new RelayCommand<ReplayHistoryRow>(async row => await DeleteOriginalAsync(row));
+        Filters = new FilterBarViewModel(() => FilterProperties, id => allRows.Select(row => Text(row, id)));
+        Filters.Changed += ShowFiltered;
         TimeWindow = new TimeWindowPicker(() => Rows.Select(Sent).ToArray(), () => source.Preferences, source.Clock,
             Replays, SelectWindow);
+        TimeWindow.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TimeWindowPicker.Span)) OnPropertyChanged(nameof(TimeWindowPillLabel));
+        };
         source.PropertyChanged += SourceChanged;
         Refresh();
     }
@@ -80,14 +99,21 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
     /// <summary>Asks whether to remove an attempt from local history; the argument is the question to show.</summary>
     public Func<string, bool> ConfirmRemove { get; set; } = _ => false;
 
-    public IReadOnlyList<ReplayHistoryRow> Rows
-    {
-        get => rows;
-        private set { if (SetProperty(ref rows, value)) OnPropertyChanged(nameof(HasRows)); }
-    }
+    /// <summary>The saved attempts the filters show.</summary>
+    public IReadOnlyList<ReplayHistoryRow> Rows { get => rows; private set => SetProperty(ref rows, value); }
 
-    /// <summary>Time windows and their actions are offered only when there are replays to pick from.</summary>
-    public bool HasRows => rows.Count > 0;
+    /// <summary>Time windows and filters are offered only when there are replays to pick from, shown or not.</summary>
+    public bool HasRows => allRows.Count > 0;
+
+    /// <summary>Filters 1: pills on observed state, original source, send status and original.</summary>
+    public FilterBarViewModel Filters { get; }
+
+    /// <summary>"412 replays · 318 match" while a filter is set.</summary>
+    public string FilterSummary { get => filterSummary; private set => SetProperty(ref filterSummary, value); }
+
+    /// <summary>The time window pill: "Sent (UTC) : 10:05–11:52", or "Any time" without a window.</summary>
+    public string TimeWindowPillLabel => $"Sent ({TimeWindow.Zone}) : "
+        + (TimeWindow.HasWindow ? $"{TimeWindow.StartLabel}–{TimeWindow.EndLabel}" : "Any time");
 
     public ReplayHistoryRow? SelectedRow
     {
@@ -184,6 +210,32 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
 
     private bool CanUseBroker() => IsIdle && source.IsConnected && Rows.Count > 0;
 
+    private ReplayHistoryRow[] Shown(IReadOnlyList<ReplayHistoryRow> all)
+    {
+        var shown = all.Where(row => Filters.Matches(id => Text(row, id))).ToArray();
+        FilterSummary = Filters.HasFilters ? $"{Replays(all.Count)} · {shown.Length.ToString("N0", CultureInfo.CurrentCulture)} match" : "";
+        return shown;
+    }
+
+    // A filter change shows fewer or more rows; the selection keeps only rows still shown.
+    private void ShowFiltered()
+    {
+        Rows = Shown(allRows);
+        SelectRows(SelectedRows);
+        if (SelectedRow is { } focused && !Rows.Contains(focused)) SelectedRow = SelectedRows.FirstOrDefault() ?? Rows.FirstOrDefault();
+        TimeWindow.Recompute();
+        OnPropertyChanged(nameof(WindowSummary));
+    }
+
+    private static string? Text(ReplayHistoryRow row, string id) => id switch
+    {
+        ObservedProperty => Describe(StateOf(row)),
+        SourceProperty => row.OriginalSourceText,
+        SendProperty => row.SendText,
+        OriginalProperty => row.Original,
+        _ => null
+    };
+
     private bool CanUseWindow() => CanUseBroker() && TimeWindow.HasWindow && SelectedRows.Count > 0;
 
     private void SelectWindow(TimeWindow window)
@@ -236,12 +288,16 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
         Summary = $"{profile.Connection.Name} · {refreshed.Length} attempts";
         Notice = actionNotice ?? StatusCheckNotice() ?? (refreshed.Length == 0 ? EmptyNotice : ObservedNotice);
         var selectedIds = SelectedRows.Select(row => row.Attempt.AttemptId).ToHashSet();
-        Rows = refreshed;
+        allRows = refreshed;
+        OnPropertyChanged(nameof(HasRows));
+        Rows = Shown(refreshed);
+        refreshed = Rows.ToArray();
         SelectedRow = refreshed.FirstOrDefault(row => row.Attempt.AttemptId == selectedId) ?? refreshed.FirstOrDefault();
         SelectedRows = selectedIds.Count == 0 ? SelectedRow is { } only ? [only] : []
             : refreshed.Where(row => selectedIds.Contains(row.Attempt.AttemptId)).ToArray();
         TimeWindow.Recompute();
         OnPropertyChanged(nameof(WindowSummary));
+        OnPropertyChanged(nameof(TimeWindowPillLabel));
         UpdateActions();
     }
 
@@ -268,7 +324,7 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
     }
 
     private Task FindAllAsync() =>
-        find(source.CurrentReplayHistory.Select(attempt => attempt.Reservation.MessageId).Distinct(StringComparer.Ordinal).ToArray());
+        find(Rows.Select(row => row.MessageId).Distinct(StringComparer.Ordinal).ToArray());
 
     private async Task RunAsync(Func<Task> action, bool requireConnection = true)
     {

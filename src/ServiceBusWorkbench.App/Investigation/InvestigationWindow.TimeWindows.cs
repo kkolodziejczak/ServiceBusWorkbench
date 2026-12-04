@@ -9,7 +9,7 @@ using ServiceBusWorkbench.Presentation.Investigation;
 
 namespace ServiceBusWorkbench.App.Investigation;
 
-/// <summary>Time windows 1: the window panel above the DLQ list, Shift+click and Ctrl+click on rows, Select all in window.</summary>
+/// <summary>Time windows 1: the time window pill and its panel, Shift+click and Ctrl+click on rows, Select all in window.</summary>
 public partial class InvestigationWindow
 {
     private MessageRow? rangeAnchor;
@@ -34,14 +34,18 @@ public partial class InvestigationWindow
     private void TimeWindowsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(TimeWindowViewModel.IsAvailable) or nameof(TimeWindowViewModel.HasWindow)
-            or nameof(TimeWindowViewModel.IsLoading) or nameof(TimeWindowViewModel.Loaded) or nameof(TimeWindowViewModel.Summary))
+            or nameof(TimeWindowViewModel.IsLoading) or nameof(TimeWindowViewModel.Loaded) or nameof(TimeWindowViewModel.Summary)
+            or nameof(TimeWindowViewModel.PillLabel))
             UpdateTimeWindowSurface();
     }
 
     private void UpdateTimeWindowSurface()
     {
         bool shown = timeWindows.IsAvailable && !workspace.Surface.IsSearch;
-        TimeWindowPanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        TimeWindowPill.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        if (!shown) TimeWindowPopup.IsOpen = false;
+        TimeWindowPillText.Text = timeWindows.PillLabel;
+        AutomationProperties.SetName(TimeWindowPill.Child, timeWindows.PillLabel);
         bool summary = shown && timeWindows.HasWindow;
         TimeWindowSummary.Visibility = summary ? Visibility.Visible : Visibility.Collapsed;
         SelectedCountText.Visibility = summary ? Visibility.Collapsed : Visibility.Visible;
@@ -51,6 +55,8 @@ public partial class InvestigationWindow
         SelectWindowButton.Content = label;
         AutomationProperties.SetName(SelectWindowButton, label);
     }
+
+    private void TimeWindowPill_Click(object sender, RoutedEventArgs e) => TimeWindowPopup.IsOpen = true;
 
     private async void SelectWindow_Click(object sender, RoutedEventArgs e)
     {

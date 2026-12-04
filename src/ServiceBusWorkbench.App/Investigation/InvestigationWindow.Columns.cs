@@ -140,7 +140,7 @@ public partial class InvestigationWindow
     private sealed class MessagePropertyConverter(string id) : IMultiValueConverter
     {
         public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
-            values is [MessageDelivery delivery, WorkspacePreferences preferences] ? MessageColumnCatalog.Format(MessageColumnCatalog.Value(delivery.Message, id), preferences) : "—";
+            values is [MessageDelivery delivery, WorkspacePreferences preferences] ? MessageColumnCatalog.FormatCell(MessageColumnCatalog.Value(delivery.Message, id), preferences) : "—";
         public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
     }
 

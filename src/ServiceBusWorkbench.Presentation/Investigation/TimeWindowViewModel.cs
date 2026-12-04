@@ -42,6 +42,10 @@ public sealed class TimeWindowViewModel : ObservableObject
     public string Summary => Picker.HasWindow
         ? $"{Browse.SelectedCount.ToString("N0", CultureInfo.CurrentCulture)} selected · {Picker.Span}" : "";
 
+    /// <summary>The time window pill: "Enqueued (UTC) : 10:02–10:21", or "Any time" without a window.</summary>
+    public string PillLabel => $"Enqueued ({Picker.Zone}) : "
+        + (Picker.HasWindow ? $"{Picker.StartLabel}–{Picker.EndLabel}" : "Any time");
+
     public bool IsLoading => loading is not null;
 
     /// <summary>How many messages are loaded while Select all in window reads more.</summary>
@@ -85,7 +89,11 @@ public sealed class TimeWindowViewModel : ObservableObject
     private void PickerChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TimeWindowPicker.HasWindow)) OnPropertyChanged(nameof(HasWindow));
-        else if (e.PropertyName == nameof(TimeWindowPicker.Span)) OnPropertyChanged(nameof(Summary));
+        else if (e.PropertyName == nameof(TimeWindowPicker.Span))
+        {
+            OnPropertyChanged(nameof(Summary));
+            OnPropertyChanged(nameof(PillLabel));
+        }
     }
 
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)

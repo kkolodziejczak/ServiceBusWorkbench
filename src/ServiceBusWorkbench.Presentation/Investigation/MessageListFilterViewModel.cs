@@ -70,9 +70,12 @@ public sealed class MessageListFilterViewModel : ObservableObject
     /// <summary>Ends Load all after the page being read.</summary>
     public void StopLoading() => loading?.Cancel();
 
-    /// <summary>The standard properties without Event, which shows Subject, and the application properties loaded rows have.</summary>
+    /// <summary>
+    /// The standard properties and the application properties loaded rows have; Event shows Subject again, and the
+    /// enqueue time has the time window.
+    /// </summary>
     private IReadOnlyList<FilterProperty> Properties() => MessageColumnCatalog.Discover(Surface.Messages, [])
-        .Where(column => column.Id != MessageColumnCatalog.Event)
+        .Where(column => column.Id is not (MessageColumnCatalog.Event or MessageColumnCatalog.Enqueued))
         .Select(column => new FilterProperty(column.Id, column.Label, column.Section)).ToArray();
 
     private string? Text(MessageRow row, string id) => MessageColumnCatalog.Value(row.Delivery.Message, id) is { } value

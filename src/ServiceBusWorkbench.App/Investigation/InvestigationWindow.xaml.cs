@@ -96,6 +96,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         MessageGrid.GotKeyboardFocus += MessageGrid_FocusChanged;
         MessageGrid.LostKeyboardFocus += MessageGrid_FocusChanged;
         InitializeTimeWindows();
+        InitializeMessageFilters();
         Loaded += WindowLoaded;
         Closing += WindowClosing;
     }

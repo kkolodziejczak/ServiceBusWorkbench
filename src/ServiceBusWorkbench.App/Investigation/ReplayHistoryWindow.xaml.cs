@@ -70,6 +70,8 @@ public partial class ReplayHistoryWindow : Window
 
     private Visibility DetailsOf(object item) => Equals(item, viewModel.SelectedRow) ? Visibility.Visible : Visibility.Collapsed;
 
+    private void TimeWindowPill_Click(object sender, RoutedEventArgs e) => HistoryTimeWindowPopup.IsOpen = true;
+
     private void OnUiThread(Action action)
     {
         if (Dispatcher.CheckAccess()) action();

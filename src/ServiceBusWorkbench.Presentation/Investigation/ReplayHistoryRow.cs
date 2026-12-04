@@ -16,14 +16,19 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
     public string OriginalSourceName => Attempt.OriginalSource.Name;
     public ReplayHistorySource SourceLocation => new(Attempt.OriginalSource);
     public string ObservationTime => Attempt.Observation is { } observation
-        ? "Checked " + Format(observation.CheckedAtUtc)
+        ? "Checked " + Format(observation.CheckedAtUtc, multiline: true)
         : "";
+    /// <summary>The original's source as filters show it: "orders", or "order-events / billing".</summary>
+    public string OriginalSourceText => Attempt.OriginalSource.TopicName is null ? Attempt.OriginalSource.Name
+        : Attempt.OriginalSource.TopicName + " / " + Attempt.OriginalSource.Name;
+    /// <summary>The send status as filters show it.</summary>
+    public string SendText => SendSummary;
     private static string CompactId(string id) => id.Length <= 24 ? id : id[..12] + "\u2026" + id[^8..];
     private static string FormatAddress(EntityAddress source) => source.TopicName is null
         ? source.Name + " (" + source.Kind + ")" : source.TopicName + " / " + source.Name;
     public string MessageId => Attempt.Reservation.MessageId;
     public string Sent => (Attempt.SendStatus == ReplaySendStatus.Confirmed ? "Sent " : "Requested ")
-        + Format(Attempt.SentAtUtc ?? Attempt.RequestedAtUtc) + " · "
+        + Format(Attempt.SentAtUtc ?? Attempt.RequestedAtUtc, multiline: true) + " · "
         + (Attempt.SendStatus == ReplaySendStatus.Confirmed ? "Accepted" : SendSummary);
     private string SendSummary => Attempt.SendStatus switch
     {
@@ -106,8 +111,7 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
     private string Format(DateTimeOffset instant, bool multiline = false)
     {
         var value = Preferences.TimestampDisplay == TimestampDisplay.Utc ? instant.ToUniversalTime() : instant.ToLocalTime();
-        return DateDisplay.Date(value.DateTime, Preferences.DateFormat) + (multiline ? "\n" : " ")
-            + value.ToString("HH:mm:ss", System.Globalization.CultureInfo.CurrentCulture)
+        return (multiline ? DateDisplay.TwoLineTimestamp(value, Preferences.DateFormat) : DateDisplay.Timestamp(value, Preferences.DateFormat))
             + (Preferences.TimestampDisplay == TimestampDisplay.Utc ? " UTC" : " Local");
     }
 }

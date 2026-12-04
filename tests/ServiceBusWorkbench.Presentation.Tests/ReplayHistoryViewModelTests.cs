@@ -425,6 +425,47 @@ public sealed class ReplayHistoryViewModelTests
     }
 
     [Fact]
+    public void Filters_offer_the_replay_properties_hide_other_rows_and_leave_them_out_of_windows_and_actions()
+    {
+        var history = SentYesterday();
+        var checks = new List<IReadOnlyList<ReplayAttempt>>();
+        var viewModel = Open(history, checkAttempts: attempts => { checks.Add(attempts); return Task.CompletedTask; });
+        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+        Assert.Equal("", viewModel.FilterSummary);
+        Assert.Equal("Sent (UTC) : 10:05–10:30", viewModel.TimeWindowPillLabel);
+
+        viewModel.Filters.BeginAdd();
+        Assert.Equal(["Observed", "Original source", "Send status", "Original"], viewModel.Filters.Properties.Select(property => property.Label));
+        viewModel.Filters.EditProperty = viewModel.Filters.Properties[0];
+        Assert.Equal([("not checked", 2), ("back in DLQ", 1), ("not found", 1), ("still active", 1)],
+            viewModel.Filters.EditValues.Select(value => (value.Value, value.Count)));
+        viewModel.Filters.EditValues.Single(value => value.Value == "not checked").IsChecked = true;
+        viewModel.Filters.Apply();
+
+        Assert.Equal(["order-4", "order-5"], Ids(viewModel.Rows));
+        Assert.Equal("5 replays · 2 match", viewModel.FilterSummary);
+        Assert.Empty(viewModel.SelectedRows);
+        Assert.Equal(["Yesterday 14:12–14:14 · 2 replays"], viewModel.TimeWindow.Found.Select(found => found.Label));
+        Assert.True(viewModel.HasRows);
+
+        viewModel.CheckStatusCommand.Execute(null);
+        Assert.Equal(["order-4", "order-5"], checks.Single().Select(attempt => attempt.OriginalMessageId));
+    }
+
+    [Fact]
+    public void Send_and_check_times_show_on_two_lines()
+    {
+        var viewModel = Open(SentYesterday());
+
+        var row = viewModel.Rows[0];
+        string sentDate = DateDisplay.Date(row.Attempt.SentAtUtc!.Value.DateTime, row.Preferences.DateFormat);
+        string checkedDate = DateDisplay.Date(row.Attempt.Observation!.CheckedAtUtc.DateTime, row.Preferences.DateFormat);
+
+        Assert.Equal($"Sent {sentDate}\n10:05:00 UTC · Accepted", row.Sent);
+        Assert.Equal($"Checked {checkedDate}\n09:00:00 UTC", row.ObservationTime);
+    }
+
+    [Fact]
     public void The_selection_survives_a_refreshed_history()
     {
         var history = SentYesterday();

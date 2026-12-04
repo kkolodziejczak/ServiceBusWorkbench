@@ -615,7 +615,14 @@ public sealed partial class ReplayWindowsTests
                 SettleHistoryLayout(dispatcher, window);
                 Assert.Equal(Visibility.Collapsed, ((Button)window.FindName("FindWindowButton")!).Visibility);
 
-                var chip = Descendants(window).OfType<Button>().Single(button => button.DataContext is TimeWindowChoice { Count: 5 });
+                // The Sent pill opens the time window panel as a dropdown.
+                var pill = (Border)window.FindName("HistoryTimeWindowPill")!;
+                Assert.Equal("Sent (UTC) : Any time", System.Windows.Automation.AutomationProperties.GetName((Button)pill.Child));
+                ((IInvokeProvider)new ButtonAutomationPeer((Button)pill.Child).GetPattern(PatternInterface.Invoke)!).Invoke();
+                var popup = (System.Windows.Controls.Primitives.Popup)window.FindName("HistoryTimeWindowPopup")!;
+                PumpUntil(dispatcher, () => popup.IsOpen, "the time window panel to open");
+                popup.Child.UpdateLayout();
+                var chip = Descendants(popup.Child).OfType<Button>().Single(button => button.DataContext is TimeWindowChoice { Count: 5 });
                 Assert.EndsWith(" · 5 replays", ((TimeWindowChoice)chip.DataContext).Label, StringComparison.Ordinal);
                 ((IInvokeProvider)new ButtonAutomationPeer(chip).GetPattern(PatternInterface.Invoke)!).Invoke();
                 SettleHistoryLayout(dispatcher, window);
@@ -631,12 +638,26 @@ public sealed partial class ReplayWindowsTests
                     Assert.Equal(Visibility.Visible, button.Visibility);
                     Assert.True(button.IsEnabled, name);
                 }
+                Assert.Equal("Sent (UTC) : 09:29–09:30", System.Windows.Automation.AutomationProperties.GetName((Button)pill.Child));
+                popup.IsOpen = false;
+                SettleHistoryLayout(dispatcher, window);
                 Capture(window, "Time-windows-2-history-window-chosen-1060x640.png");
 
                 // Ctrl+click on a selected row leaves the other four, and the counts follow.
                 grid.SelectedItems.Remove(grid.SelectedItems[^1]);
                 SettleHistoryLayout(dispatcher, window);
                 Assert.StartsWith("4 replays · ", summary.Text, StringComparison.Ordinal);
+
+                // A filter on the observed state keeps only those replays, in the grid and in the counts.
+                var history = (ReplayHistoryViewModel)window.DataContext;
+                history.Filters.BeginAdd();
+                history.Filters.EditProperty = history.Filters.Properties.Single(property => property.Label == "Observed");
+                history.Filters.EditValues.Single(value => value.Value == "not checked").IsChecked = true;
+                history.Filters.Apply();
+                SettleHistoryLayout(dispatcher, window);
+                Assert.Equal("5 replays · 1 match", ((TextBlock)window.FindName("HistoryFilterSummary")!).Text);
+                Assert.Equal(1, grid.Items.Count);
+                Capture(window, "Filters-1-history-filtered-1060x640.png");
             }
             finally
             {
