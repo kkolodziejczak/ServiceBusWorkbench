@@ -189,7 +189,7 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
-    public async Task Dragging_a_line_moves_that_end_to_the_nearest_minute()
+    public async Task Dragging_a_line_moves_that_end_to_its_minute()
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
@@ -200,7 +200,7 @@ public sealed class TimeWindowViewModelTests
         windows.Picker.MoveStart((At(10, 5) - windows.Picker.Range.Start).Ticks / span);
         await windows.ApplyAsync();
 
-        Assert.Equal(new TimeWindow(At(10, 5), At(10, 20)), windows.Picker.Window);
+        Assert.Equal(new TimeWindow(At(10, 5), At(10, 21).AddTicks(-1)), windows.Picker.Window); // The end keeps its whole minute.
         Assert.Equal(Enumerable.Range(6, 16).Select(sequence => (long)sequence), Checked(fixture));
         Assert.InRange(windows.Picker.StartFraction, 0, windows.Picker.EndFraction);
         Assert.InRange(windows.Picker.EndFraction, windows.Picker.StartFraction, 1);

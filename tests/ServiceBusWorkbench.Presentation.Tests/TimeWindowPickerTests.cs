@@ -69,6 +69,42 @@ public sealed class TimeWindowPickerTests
         Assert.Equal(new TimeWindow(At(10, 0), At(10, 39)), picker.Window);
     }
 
+    [Fact]
+    public void Holding_a_line_at_the_strip_edge_keeps_the_window_where_it_is()
+    {
+        var (picker, _) = Create(At(10, 0), At(10, 30), At(11, 0));
+        picker.Choose(new(At(10, 10), At(10, 20)));
+
+        picker.MoveEnd(1);
+        var first = picker.Window;
+        picker.MoveEnd(1);
+        picker.MoveEnd(1);
+        picker.MoveStart(0);
+        var start = picker.Window!.Start;
+        picker.MoveStart(0);
+
+        Assert.Equal(first!.End, picker.Window!.End);
+        Assert.Equal(start, picker.Window.Start);
+    }
+
+    [Fact]
+    public void A_dragged_end_takes_its_whole_minute_and_lines_on_one_minute_keep_that_minute()
+    {
+        var (picker, _) = Create(At(10, 0), At(11, 0));
+        picker.Choose(new(At(10, 0), At(10, 59)));
+        double span = (picker.Range.End - picker.Range.Start).Ticks;
+        double FractionOf(DateTimeOffset time) => (time - picker.Range.Start).Ticks / span;
+
+        picker.MoveEnd(FractionOf(At(10, 20).AddSeconds(20)));
+        Assert.Equal(new TimeWindow(At(10, 0), At(10, 21).AddTicks(-1)), picker.Window); // Like a typed To.
+
+        picker.MoveStart(FractionOf(At(10, 20).AddSeconds(20)));
+        Assert.Equal(new TimeWindow(At(10, 20), At(10, 21).AddTicks(-1)), picker.Window);
+        picker.MoveEnd(FractionOf(At(10, 20).AddSeconds(20)));
+        Assert.Equal(new TimeWindow(At(10, 20), At(10, 21).AddTicks(-1)), picker.Window);
+        Assert.Equal(("10:20", "10:20"), (picker.StartLabel, picker.EndLabel));
+    }
+
     /// <summary>A clock the test moves; its local zone is UTC unless set.</summary>
     internal sealed class MovingClock(DateTimeOffset now) : TimeProvider
     {

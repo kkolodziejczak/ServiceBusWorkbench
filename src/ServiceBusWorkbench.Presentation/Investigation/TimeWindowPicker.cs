@@ -35,6 +35,7 @@ public sealed class TimeWindowPicker : ObservableObject
     private TimeWindow? window;
     private (string Label, bool Local)? chosenPreset;
     private TimeWindow range = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+    private TimeWindow content = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
     private IReadOnlyList<TimeWindowChoice> presets = [];
     private TimeWindowCustomChoice custom = new(false);
     private IReadOnlyList<TimeStripBar> bars = [];
@@ -143,19 +144,28 @@ public sealed class TimeWindowPicker : ObservableObject
         Recompute();
     }
 
-    /// <summary>Moves the start line to a fraction of the strip, to the nearest minute, never past the end.</summary>
+    /// <summary>
+    /// Moves the start line to a fraction of the strip, to the nearest minute. Past the end it takes the end along to
+    /// the end of its minute.
+    /// </summary>
     public void MoveStart(double fraction)
     {
-        var time = AtFraction(fraction);
-        Choose(new(time, window is { } current && current.End > time ? current.End : time));
+        var start = MinuteOf(AtFraction(fraction).AddSeconds(30));
+        Choose(new(start, window is { } current && current.End > start ? current.End : start.AddMinutes(1).AddTicks(-1)));
     }
 
-    /// <summary>Moves the end line to a fraction of the strip, to the nearest minute, never before the start.</summary>
+    /// <summary>
+    /// Moves the end line to the end of the minute at a fraction of the strip, like a typed To. Before the start it
+    /// takes the start along to the start of that minute.
+    /// </summary>
     public void MoveEnd(double fraction)
     {
-        var time = AtFraction(fraction);
-        Choose(new(window is { } current && current.Start < time ? current.Start : time, time));
+        var minute = MinuteOf(AtFraction(fraction));
+        Choose(new(window is { } current && current.Start <= minute ? current.Start : minute, minute.AddMinutes(1).AddTicks(-1)));
     }
+
+    private static DateTimeOffset MinuteOf(DateTimeOffset time) =>
+        new(time.UtcTicks / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute, TimeSpan.Zero);
 
     /// <summary>Reads the list's times and the preferences again.</summary>
     public void Recompute()
@@ -170,7 +180,8 @@ public sealed class TimeWindowPicker : ObservableObject
         Presets = PresetsNow()
             .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Label == Preset)).ToArray();
         Custom = new(window is not null && Preset is null);
-        Range = StripRange(current);
+        content = Content(current, window);
+        Range = StripRange(content);
         int[] counts = TimeWindows.Histogram(current, Range, BarCount);
         int tallest = Math.Max(1, counts.Max());
         double span = (Range.End - Range.Start).Ticks;
@@ -205,13 +216,17 @@ public sealed class TimeWindowPicker : ObservableObject
         Choose(new(start, end.AddMinutes(1).AddTicks(-1)));
     }
 
-    private TimeWindow StripRange(IReadOnlyList<DateTimeOffset> current)
+    // The times and the window, which the strip shows with a margin.
+    private static TimeWindow Content(IReadOnlyList<DateTimeOffset> current, TimeWindow? window)
     {
         var all = window is null ? current : [.. current, window.Start, window.End];
-        if (all.Count == 0) return new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1));
-        DateTimeOffset first = all.Min(), last = all.Max();
-        var margin = TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, (last - first).Ticks / 20));
-        return new(first - margin, last + margin);
+        return all.Count == 0 ? new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1)) : new(all.Min(), all.Max());
+    }
+
+    private static TimeWindow StripRange(TimeWindow content)
+    {
+        var margin = TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, (content.End - content.Start).Ticks / 20));
+        return new(content.Start - margin, content.End + margin);
     }
 
     private static bool Overlaps(TimeWindow window, DateTimeOffset start, DateTimeOffset end) => window.Start < end && window.End >= start;
@@ -222,11 +237,12 @@ public sealed class TimeWindowPicker : ObservableObject
         return span == 0 ? 0 : Math.Clamp((time - range.Start).Ticks / span, 0, 1);
     }
 
+    // A line goes no further than the times and the window, not into the strip's margin, so holding it at the edge
+    // does not keep widening the strip and the window with it.
     private DateTimeOffset AtFraction(double fraction)
     {
         var time = range.Start.AddTicks((long)((range.End - range.Start).Ticks * Math.Clamp(fraction, 0, 1)));
-        long minute = TimeSpan.TicksPerMinute;
-        return new DateTimeOffset((time.UtcTicks + minute / 2) / minute * minute, TimeSpan.Zero);
+        return time < content.Start ? content.Start : time > content.End ? content.End : time;
     }
 
     private bool Local => preferences().TimestampDisplay == TimestampDisplay.Local;
