@@ -26,7 +26,7 @@
   <BooleanToVisibilityConverter x:Key="BoolVisibility"/>
 
 
-  <Style TargetType="TextBox"><Setter Property="Padding" Value="9,7"/><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+  <Style TargetType="TextBox" BasedOn="{StaticResource FieldTextBox}"/>
   <Style x:Key="WatchCheckStyle" TargetType="CheckBox"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><Grid Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border x:Name="Box" Height="15" Width="15" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="2" VerticalAlignment="Center"><Path x:Name="Tick" Data="M1,5 L4,8 L10,1" Stroke="White" StrokeThickness="1.6" Margin="1" Visibility="Collapsed"/></Border><ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/></Grid><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource PrimaryBrush}"/><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource InkBrush}"/><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   <Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="Visibility" Value="{Binding IsVisible, Converter={StaticResource BoolVisibility}}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0,5"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TreeViewItem"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -143,30 +143,9 @@
        </DockPanel>
       </Border>
       <StackPanel x:Name="TimeWindowPanel" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="TimeWindowPanel">
-       <WrapPanel>
-        <TextBlock Text="Time window" Style="{StaticResource DialogLabel}" VerticalAlignment="Top" Margin="0,4,8,0"/>
-        <ItemsControl x:Name="TimeWindowFound" ItemsSource="{Binding Found}" AutomationProperties.Name="Found time windows" AutomationProperties.AutomationId="TimeWindowFound">
-         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-         <ItemsControl.ItemTemplate><DataTemplate><Button Content="{Binding Label}" Margin="0,0,8,4" Padding="8,4" Click="TimeWindowChoice_Click" AutomationProperties.Name="{Binding Label}"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers><DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/><Setter Property="Foreground" Value="White"/></DataTrigger></Style.Triggers></Style></Button.Style></Button></DataTemplate></ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <ItemsControl x:Name="TimeWindowPresets" ItemsSource="{Binding Presets}" AutomationProperties.Name="Time window presets" AutomationProperties.AutomationId="TimeWindowPresets">
-         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-         <ItemsControl.ItemTemplate><DataTemplate><Button Content="{Binding Label}" Margin="0,0,8,4" Padding="8,4" Click="TimeWindowChoice_Click" AutomationProperties.Name="{Binding Label}"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers><DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/><Setter Property="Foreground" Value="White"/></DataTrigger></Style.Triggers></Style></Button.Style></Button></DataTemplate></ItemsControl.ItemTemplate>
-        </ItemsControl>
-       </WrapPanel>
-       <WrapPanel>
-        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
-         <TextBlock Text="From" Style="{StaticResource DialogLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-         <TextBox x:Name="TimeWindowFrom" Text="{Binding FromText, UpdateSourceTrigger=LostFocus}" Width="136" VerticalContentAlignment="Center" KeyDown="TimeWindowText_KeyDown" AutomationProperties.Name="Time window from" AutomationProperties.AutomationId="TimeWindowFrom"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
-         <TextBlock Text="To" Style="{StaticResource DialogLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-         <TextBox x:Name="TimeWindowTo" Text="{Binding ToText, UpdateSourceTrigger=LostFocus}" Width="136" VerticalContentAlignment="Center" KeyDown="TimeWindowText_KeyDown" AutomationProperties.Name="Time window to" AutomationProperties.AutomationId="TimeWindowTo"/>
-         <TextBlock Text="{Binding Zone}" Style="{StaticResource DialogCaption}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-        </StackPanel>
-        <Button x:Name="SelectWindowButton" Margin="0,0,0,4" Padding="8,4" Click="SelectWindow_Click" Visibility="Collapsed" Content="Select all in window" AutomationProperties.Name="Select all in window" AutomationProperties.AutomationId="SelectWindowButton"/>
-       </WrapPanel>
-       <Border Margin="0,4,0,0"><Border.Style><Style TargetType="Border" BasedOn="{StaticResource ValidationWarningFrame}"><Style.Triggers><DataTrigger Binding="{Binding InputError}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style><TextBlock Text="{Binding InputError}" Style="{StaticResource ValidationWarningText}" TextWrapping="Wrap" AutomationProperties.AutomationId="TimeWindowInputError"/></Border>
+       <local:TimeWindowChooser x:Name="TimeWindowChooser">
+        <local:TimeWindowChooser.Trailing><Button Margin="0,0,0,4" Padding="8,4" Click="SelectWindow_Click" Visibility="Collapsed" Content="Select all in window" AutomationProperties.Name="Select all in window" AutomationProperties.AutomationId="SelectWindowButton"/></local:TimeWindowChooser.Trailing>
+       </local:TimeWindowChooser>
        <local:TimeStrip x:Name="TimeWindowStrip" Margin="0,8,0,0" Bars="{Binding Bars}" Ticks="{Binding Ticks}" StartFraction="{Binding StartFraction, Mode=OneWay}" EndFraction="{Binding EndFraction, Mode=OneWay}" StartLabel="{Binding StartLabel}" EndLabel="{Binding EndLabel}" HasWindow="{Binding HasWindow}" AutomationProperties.Name="Time strip: drag a line, or use Left and Right to move the end and Shift with them to move the start" AutomationProperties.AutomationId="TimeWindowStrip"/>
       </StackPanel>
      </StackPanel></Border>

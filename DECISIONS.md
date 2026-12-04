@@ -89,6 +89,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-070 | accepted | Replay | Deleting a replay copy hides its history row unless other copies were seen |
 | DEC-071 | accepted | Replay | Check status reads only the replay destinations and continues where the last press stopped |
 | DEC-072 | accepted | DLQ | A time window checks the loaded dead letters inside it; found windows split at a 15 min gap |
+| DEC-073 | accepted | Replay | Replay history selects replays by time window and finds or checks only those |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -594,3 +595,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: above a dead-letter list, found windows are runs of loaded messages whose enqueue times are no more than the gap apart (the newest three), next to the presets Last 1 h, Last 4 h, Today and Yesterday, From and To, and a strip of message bars whose two lines set the window. A window checks exactly the loaded messages inside it and unchecks the rest; To includes its whole minute. Select all in window loads pages until one has no message at or before the window's end, then checks the window again; while it loads it reads "Stop loading (n loaded)". Shift+click checks the rows from the last clicked row as the list shows them, and Ctrl+click checks or unchecks one.
 - Because: the list loads 50 messages a page, so selecting a period by hand meant paging and ticking hundreds of rows; the enqueue times already show where an import started and stopped.
 - Consequences: found windows and the strip describe loaded messages only, until Select all in window loads more. Select all in window sits in the panel beside From and To instead of the list footer, where a third button squeezed the count text at narrow widths. The approved Custom… button is left out because From and To already take any period. Times use the app's date format and the UTC or Local display; the summary uses an en dash because the bundled font has no arrow.
+
+## DEC-073 - Replay history selects replays by time window and finds or checks only those
+
+- Status: accepted, 2026-12-04; the user wanted to act on the replays of one import run after deleting or checking hundreds, approved [Time windows 2 v1](specs/message-library/design/proposed/time-windows-2-v1.png) and put it in the plan with the DLQ windows (plan answers 1a and 4a).
+- Decision: Replay history offers the same found windows (grouped by when each replay was sent, same Settings gap), presets and From/To as the DLQ list. A chosen window selects its rows; Shift+click and Ctrl+click change the selection, and only the focused row shows its details. While a window is chosen, a counts line reads "412 replays · 318 back in DLQ · 47 still active · 47 not found · checked 11:58 UTC" for the selected rows, Find all replays becomes Find replays in window, and Check status of window checks the selected rows only. Check status still checks every replay.
+- Because: with hundreds of replays, finding or checking all of them took minutes and mixed unrelated runs; the send times already show which run a replay belongs to.
+- Consequences: the counts say "not found", the column's word, where the mockup said "not seen". History has no time strip, which the mockup did not show. A window check continues an earlier check only while its replays are part of that check (DEC-071).

@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
@@ -48,10 +49,13 @@ public sealed class TimeWindowRenderTests
             Complete(workspace.ConnectAsync());
             Complete(workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), true));
             Wait(() => ((FrameworkElement)window.FindName("TimeWindowPanel")).IsVisible);
-            var found = (ItemsControl)window.FindName("TimeWindowFound");
+            window.UpdateLayout();
+            var chooser = (TimeWindowChooser)window.FindName("TimeWindowChooser");
+            var selectWindow = (Button)chooser.Trailing!;
+            var found = (ItemsControl)Part(chooser, "TimeWindowFound");
             Assert.Equal(["2026-07-21 14:10–14:14 · 5", "2026-07-21 10:02–10:21 · 20"],
                 found.Items.Cast<TimeWindowChoice>().Select(choice => choice.Label));
-            Assert.Equal(Visibility.Collapsed, ((Button)window.FindName("SelectWindowButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, (selectWindow).Visibility);
 
             window.UpdateLayout();
             var chip = Descendants<Button>(found).Single(button => ((TimeWindowChoice)button.DataContext).Count == 20);
@@ -64,10 +68,11 @@ public sealed class TimeWindowRenderTests
             Assert.Equal(Visibility.Visible, summary.Visibility);
             Assert.Equal("20 selected · 10:02–10:21 UTC", summary.Text);
             Assert.Equal(Visibility.Collapsed, ((TextBlock)window.FindName("SelectedCountText")).Visibility);
-            Assert.Equal(Visibility.Visible, ((Button)window.FindName("SelectWindowButton")).Visibility);
+            Assert.Equal(Visibility.Visible, (selectWindow).Visibility);
             window.UpdateLayout();
-            foreach (string name in new[] { "TimeWindowFrom", "TimeWindowTo", "TimeWindowStrip", "SelectWindowButton", "DeleteButton" })
-                AssertInside(window, (FrameworkElement)window.FindName(name));
+            foreach (var element in new[] { Part(chooser, "TimeWindowFrom"), Part(chooser, "TimeWindowTo"),
+                window.FindName("TimeWindowStrip"), selectWindow, window.FindName("DeleteButton") })
+                AssertInside(window, (FrameworkElement)element);
             VisualBaseline.AssertMatches(window, $"time-windows-chosen-{width}x{height}");
         }
         finally
@@ -83,6 +88,9 @@ public sealed class TimeWindowRenderTests
         Assert.True(bounds.Width > 0 && bounds.Left >= 0 && bounds.Right <= window.ActualWidth && bounds.Bottom <= window.ActualHeight,
             $"{element.Name} clipped: {bounds}");
     }
+
+    private static FrameworkElement Part(DependencyObject root, string automationId) =>
+        Descendants<FrameworkElement>(root).Single(element => AutomationProperties.GetAutomationId(element) == automationId);
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
     {

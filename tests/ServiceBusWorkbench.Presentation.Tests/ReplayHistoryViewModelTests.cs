@@ -19,7 +19,7 @@ public sealed class ReplayHistoryViewModelTests
         var history = new FakeHistory();
         Func<IReadOnlyList<string>, Task> find = _ => Task.CompletedTask;
         Func<ReplayAttempt, Task> attemptAction = _ => Task.CompletedTask;
-        Func<Task> checkStatus = () => Task.CompletedTask;
+        Func<IReadOnlyList<ReplayAttempt>, Task> checkStatus = _ => Task.CompletedTask;
 
         Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => new ReplayHistoryViewModel(null!, find, attemptAction, attemptAction, checkStatus, _ => { }, run => run())).ParamName);
         Assert.Equal("find", Assert.Throws<ArgumentNullException>(() => new ReplayHistoryViewModel(history, null!, attemptAction, attemptAction, checkStatus, _ => { }, run => run())).ParamName);
@@ -39,6 +39,7 @@ public sealed class ReplayHistoryViewModelTests
         Assert.Equal(ObservedNotice, viewModel.Notice);
         Assert.Equal(history.Attempts, viewModel.Rows.Select(row => row.Attempt));
         Assert.Same(viewModel.Rows[0], viewModel.SelectedRow);
+        Assert.True(viewModel.HasRows);
         Assert.True(viewModel.IsIdle);
     }
 
@@ -50,6 +51,7 @@ public sealed class ReplayHistoryViewModelTests
         Assert.Equal("Local · 0 attempts", viewModel.Summary);
         Assert.Equal("No replay attempts have been saved for this connection. Replay history is local to this profile.", viewModel.Notice);
         Assert.Null(viewModel.SelectedRow);
+        Assert.False(viewModel.HasRows);
         Assert.False(viewModel.FindAllCommand.CanExecute(null));
         Assert.False(viewModel.CheckStatusCommand.CanExecute(null));
     }
@@ -363,11 +365,88 @@ public sealed class ReplayHistoryViewModelTests
         Assert.Equal(ObservedNotice, viewModel.Notice);
     }
 
+    // Yesterday, as Now sees it: three replays sent 10:05–10:30 and two sent 14:12–14:14.
+    private static FakeHistory SentYesterday()
+    {
+        var yesterday = Now.Date.AddDays(-1);
+        DateTimeOffset At(int hour, int minute) => new(yesterday.AddHours(hour).AddMinutes(minute), TimeSpan.Zero);
+        var source = new EntityAddress(EntityKind.Queue, "orders");
+        ReplayObservation Seen(params ReplayLocation[] locations) => new(Now.AddMinutes(-30), true, 1, 10, locations);
+        return new FakeHistory(
+            Attempt(1) with { SentAtUtc = At(10, 5), Observation = Seen(new ReplayLocation(source, MessageBucket.DeadLetter, "DLQ")) },
+            Attempt(2) with { SentAtUtc = At(10, 20), Observation = Seen(new ReplayLocation(source, MessageBucket.Active, "Main queue")) },
+            Attempt(3) with { SentAtUtc = At(10, 30), Observation = Seen() },
+            Attempt(4) with { SentAtUtc = At(14, 12) },
+            Attempt(5) with { SentAtUtc = At(14, 14) });
+    }
+
+    private static string[] Ids(IEnumerable<ReplayHistoryRow> rows) => rows.Select(row => row.OriginalMessageId).ToArray();
+
+    [Fact]
+    public void Found_windows_group_replays_by_when_they_were_sent_and_one_selects_its_rows_with_their_states()
+    {
+        var viewModel = Open(SentYesterday());
+
+        Assert.Equal(["Yesterday 14:12–14:14 · 2 replays", "Yesterday 10:05–10:30 · 3 replays"],
+            viewModel.TimeWindow.Found.Select(found => found.Label));
+        Assert.Equal("", viewModel.WindowSummary);
+
+        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+
+        Assert.Equal(["order-1", "order-2", "order-3"], Ids(viewModel.SelectedRows));
+        Assert.Same(viewModel.SelectedRows[0], viewModel.SelectedRow);
+        Assert.Equal("3 replays · 1 back in DLQ · 1 still active · 1 not found · checked 09:00 UTC", viewModel.WindowSummary);
+
+        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[0].Window);
+        Assert.Equal("2 replays · 2 not checked", viewModel.WindowSummary);
+    }
+
+    [Fact]
+    public void Find_replays_in_window_and_check_status_of_window_act_on_the_selected_rows_only()
+    {
+        var history = SentYesterday();
+        var searches = new List<IReadOnlyList<string>>();
+        var checks = new List<IReadOnlyList<ReplayAttempt>>();
+        var viewModel = Open(history, find: ids => { searches.Add(ids); return Task.CompletedTask; },
+            checkAttempts: attempts => { checks.Add(attempts); return Task.CompletedTask; });
+        Assert.False(viewModel.FindWindowCommand.CanExecute(null));
+        Assert.False(viewModel.CheckWindowCommand.CanExecute(null));
+
+        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+        viewModel.SelectRows([viewModel.Rows[0], viewModel.Rows[2]]);
+        viewModel.FindWindowCommand.Execute(null);
+        viewModel.CheckWindowCommand.Execute(null);
+        viewModel.CheckStatusCommand.Execute(null);
+
+        Assert.Equal([["order-1-replay-1", "order-3-replay-1"]], searches);
+        Assert.Equal([["order-1", "order-3"], ["order-1", "order-2", "order-3", "order-4", "order-5"]],
+            checks.Select(attempts => attempts.Select(attempt => attempt.OriginalMessageId)));
+        Assert.Equal("2 replays · 1 back in DLQ · 1 not found · checked 09:00 UTC", viewModel.WindowSummary);
+    }
+
+    [Fact]
+    public void The_selection_survives_a_refreshed_history()
+    {
+        var history = SentYesterday();
+        var viewModel = Open(history);
+        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+        viewModel.SelectRows([viewModel.Rows[1], viewModel.Rows[2]]);
+
+        history.Attempts[1] = history.Attempts[1] with { Observation = null };
+        history.Announce(nameof(IReplayHistorySource.CurrentReplayHistory));
+
+        Assert.Equal(["order-2", "order-3"], Ids(viewModel.SelectedRows));
+        Assert.All(viewModel.SelectedRows, row => Assert.Contains(row, viewModel.Rows));
+        Assert.Equal("2 replays · 1 not found · 1 not checked · checked 09:00 UTC", viewModel.WindowSummary);
+    }
+
     private static ReplayHistoryViewModel Open(FakeHistory history, Func<IReadOnlyList<string>, Task>? find = null,
         Func<ReplayAttempt, Task>? findOriginal = null, Func<ReplayAttempt, Task>? deleteOriginal = null,
-        Func<Task>? checkStatus = null, Action<string>? copyText = null, Action<Action>? onUiThread = null) =>
+        Func<Task>? checkStatus = null, Action<string>? copyText = null, Action<Action>? onUiThread = null,
+        Func<IReadOnlyList<ReplayAttempt>, Task>? checkAttempts = null) =>
         new(history, find ?? (_ => Task.CompletedTask), findOriginal ?? (_ => Task.CompletedTask),
-            deleteOriginal ?? (_ => Task.CompletedTask), checkStatus ?? (() => Task.CompletedTask), copyText ?? (_ => { }),
+            deleteOriginal ?? (_ => Task.CompletedTask),
+            checkAttempts ?? (checkStatus is null ? _ => Task.CompletedTask : _ => checkStatus()), copyText ?? (_ => { }),
             onUiThread ?? (run => run()));
 
     private static ReplayAttempt Attempt(int number, string? replayId = null)
@@ -403,6 +482,8 @@ public sealed class ReplayHistoryViewModelTests
 
         public ReplayStatusCheck? StatusCheck { get; set; }
 
+        public TimeProvider Clock { get; } = new FixedClock(Now);
+
         public IReadOnlyList<ReplayAttempt> CurrentReplayHistory => Attempts.ToArray();
 
         public bool CanRemoveReplayHistory(ReplayAttempt requested) => Removable.Contains(requested.AttemptId);
@@ -425,4 +506,12 @@ public sealed class ReplayHistoryViewModelTests
 
         public void Announce(string propertyName) => OnPropertyChanged(propertyName);
     }
+}
+
+/// <summary>A clock that always reads the same instant in UTC.</summary>
+internal sealed class FixedClock(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
+
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 }

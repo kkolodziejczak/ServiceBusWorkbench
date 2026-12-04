@@ -2,6 +2,8 @@ using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -124,7 +126,8 @@ public sealed partial class ReplayWindowsTests
                 AssertHistoryColumnsFit(historyGrid);
                 Capture(history, "Replay-47-after-inline-1060.png");
                 Assert.NotNull(historyGrid.RowDetailsTemplate);
-                Assert.Equal(DataGridRowDetailsVisibilityMode.VisibleWhenSelected, historyGrid.RowDetailsVisibilityMode);
+                // Several rows can be selected; only the focused one shows its details.
+                Assert.Single(Descendants(historyGrid).OfType<DataGridRow>(), row => row.DetailsVisibility == Visibility.Visible);
                 Assert.Equal("Original message", historyGrid.Columns[0].Header);
                 Assert.Equal("Replay", historyGrid.Columns[1].Header);
                 Assert.Equal("Observed copies", historyGrid.Columns[2].Header);
@@ -588,8 +591,63 @@ public sealed partial class ReplayWindowsTests
         return $"grid={grid.ActualWidth:0}x{grid.ActualHeight:0}; columns=[{columns}]; {scrolling}";
     }
 
+    [Fact]
+    [Trait("TestCategory", "UiRender")]
+    public void Replay_history_time_window_selects_its_replays_and_offers_the_window_actions()
+    {
+        OnSta(() =>
+        {
+            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+            var messages = new FakeMessages();
+            var workspace = CreateWorkspace(new CapturingReplaySender(messages), messages, initialPreferences: CreateStatusStatePreferences());
+            ReplayHistoryWindow? window = null;
+            try
+            {
+                Complete(dispatcher, workspace.InitializeAsync());
+                Complete(dispatcher, workspace.ConnectAsync());
+                window = CreateHistoryWindow(workspace);
+                window.Width = 1060;
+                window.Height = 640;
+                window.Show();
+                var grid = (DataGrid)window.FindName("HistoryGrid")!;
+                PumpUntil(dispatcher, () => window.IsVisible && grid.Items.Count == 5, "replay history to render");
+                SettleHistoryLayout(dispatcher, window);
+                Assert.Equal(Visibility.Collapsed, ((Button)window.FindName("FindWindowButton")!).Visibility);
+
+                var chip = Descendants(window).OfType<Button>().Single(button => button.DataContext is TimeWindowChoice { Count: 5 });
+                Assert.EndsWith(" · 5 replays", ((TimeWindowChoice)chip.DataContext).Label, StringComparison.Ordinal);
+                ((IInvokeProvider)new ButtonAutomationPeer(chip).GetPattern(PatternInterface.Invoke)!).Invoke();
+                SettleHistoryLayout(dispatcher, window);
+
+                Assert.Equal(5, grid.SelectedItems.Count);
+                var summary = (TextBlock)window.FindName("WindowSummary")!;
+                Assert.Equal(Visibility.Visible, summary.Visibility);
+                Assert.StartsWith("5 replays · ", summary.Text, StringComparison.Ordinal);
+                Assert.Equal(Visibility.Collapsed, ((Button)window.FindName("FindAllButton")!).Visibility);
+                foreach (string name in new[] { "FindWindowButton", "CheckWindowButton" })
+                {
+                    var button = (Button)window.FindName(name)!;
+                    Assert.Equal(Visibility.Visible, button.Visibility);
+                    Assert.True(button.IsEnabled, name);
+                }
+                Capture(window, "Time-windows-2-history-window-chosen-1060x640.png");
+
+                // Ctrl+click on a selected row leaves the other four, and the counts follow.
+                grid.SelectedItems.Remove(grid.SelectedItems[^1]);
+                SettleHistoryLayout(dispatcher, window);
+                Assert.StartsWith("4 replays · ", summary.Text, StringComparison.Ordinal);
+            }
+            finally
+            {
+                window?.Close();
+                Complete(dispatcher, workspace.DisposeAsync().AsTask());
+            }
+        });
+    }
+
     private static ReplayHistoryWindow CreateHistoryWindow(InvestigationWorkspace workspace) =>
-        new(workspace, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, () => Task.CompletedTask);
+        new(workspace, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask);
 
     private static WorkspacePreferences CreateStatusStatePreferences()
     {

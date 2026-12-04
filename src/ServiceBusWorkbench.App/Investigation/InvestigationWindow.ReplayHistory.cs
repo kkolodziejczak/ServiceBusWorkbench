@@ -12,7 +12,7 @@ public partial class InvestigationWindow
     {
         if (replayHistoryWindow is not null) { replayHistoryWindow.Activate(); return; }
         replayHistoryWindow = new ReplayHistoryWindow(workspace, FindReplayIdsAsync, FindReplayOriginalIdAsync,
-            DeleteReplayOriginalAsync, () => workspace.CheckReplayStatusAsync(), copyText) { Owner = this };
+            DeleteReplayOriginalAsync, attempts => workspace.CheckReplayStatusAsync(attempts), copyText) { Owner = this };
         replayHistoryWindow.Closed += (_, _) => replayHistoryWindow = null;
         replayHistoryWindow.Show();
     }

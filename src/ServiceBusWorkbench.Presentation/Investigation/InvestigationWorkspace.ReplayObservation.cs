@@ -17,6 +17,16 @@ public sealed partial class InvestigationWorkspace
             return true;
         }, cancellationToken);
 
+    /// <summary>Checks the given attempts that are still in the history, such as one time window's (Time windows 2).</summary>
+    public Task CheckReplayStatusAsync(IReadOnlyList<ReplayAttempt> attempts, CancellationToken cancellationToken = default) =>
+        WithReplayHistoryGateAsync(async token =>
+        {
+            var ids = attempts.Select(attempt => attempt.AttemptId).ToHashSet();
+            var current = CurrentReplayHistory.Where(attempt => ids.Contains(attempt.AttemptId)).ToArray();
+            if (current.Length > 0) await ObserveReplayAttemptsAsync(current, token);
+            return true;
+        }, cancellationToken);
+
     private ReplayStatusScan? statusScan;
     private (ReplayStatusCheck Check, long Generation)? statusCheck;
 

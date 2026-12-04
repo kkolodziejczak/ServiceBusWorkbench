@@ -1,0 +1,224 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using ServiceBusWorkbench.Core.Investigation;
+
+namespace ServiceBusWorkbench.Presentation.Investigation;
+
+/// <summary>A found window or preset as a button: what it says, the period it selects, and whether it is the window.</summary>
+public sealed record TimeWindowChoice(string Label, TimeWindow Window, int Count = 0, bool IsCurrent = false);
+
+/// <summary>One bar of the time strip: its height relative to the tallest, and whether it lies in the window.</summary>
+public sealed record TimeStripBar(double Height, bool InWindow);
+
+/// <summary>A label on the time strip's axis at a fraction of its width.</summary>
+public sealed record TimeStripTick(double Fraction, string Label);
+
+/// <summary>
+/// Picks a time window over a list's times (Time windows 1 and 2): found runs split by the Settings gap, presets,
+/// From/To in the display zone, and a strip whose two lines set the window. It only picks; the list decides what a
+/// chosen window selects.
+/// </summary>
+public sealed class TimeWindowPicker : ObservableObject
+{
+    public const int BarCount = 48;
+    private const int MaxFound = 3;
+    private const int MaxTicks = 6;
+
+    private readonly Func<IReadOnlyList<DateTimeOffset>> times;
+    private readonly Func<WorkspacePreferences> preferences;
+    private readonly TimeProvider clock;
+    private readonly Func<int, string> countLabel;
+    private readonly Action<TimeWindow> chosen;
+    private TimeWindow? window;
+    private TimeWindow range = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+    private IReadOnlyList<TimeWindowChoice> found = [];
+    private IReadOnlyList<TimeWindowChoice> presets = [];
+    private IReadOnlyList<TimeStripBar> bars = [];
+    private IReadOnlyList<TimeStripTick> ticks = [];
+    private string fromText = "", toText = "";
+    private string? inputError;
+
+    /// <param name="times">The list's times, read again on every <see cref="Recompute"/>.</param>
+    /// <param name="countLabel">How a found window states its count, such as "20" or "412 replays".</param>
+    /// <param name="chosen">Applies a chosen window to the list.</param>
+    public TimeWindowPicker(Func<IReadOnlyList<DateTimeOffset>> times, Func<WorkspacePreferences> preferences,
+        TimeProvider clock, Func<int, string> countLabel, Action<TimeWindow> chosen)
+    {
+        this.times = times ?? throw new ArgumentNullException(nameof(times));
+        this.preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        this.countLabel = countLabel ?? throw new ArgumentNullException(nameof(countLabel));
+        this.chosen = chosen ?? throw new ArgumentNullException(nameof(chosen));
+        Recompute();
+    }
+
+    /// <summary>Runs of the list's times split by gaps longer than the Settings gap, newest first.</summary>
+    public IReadOnlyList<TimeWindowChoice> Found { get => found; private set => SetProperty(ref found, value); }
+
+    public IReadOnlyList<TimeWindowChoice> Presets { get => presets; private set => SetProperty(ref presets, value); }
+
+    public TimeWindow? Window { get => window; private set => SetProperty(ref window, value); }
+
+    /// <summary>The period the strip shows: every time and the window, with a margin.</summary>
+    public TimeWindow Range { get => range; private set => SetProperty(ref range, value); }
+
+    public IReadOnlyList<TimeStripBar> Bars { get => bars; private set => SetProperty(ref bars, value); }
+
+    public IReadOnlyList<TimeStripTick> Ticks { get => ticks; private set => SetProperty(ref ticks, value); }
+
+    public bool HasWindow => window is not null;
+
+    public string StartLabel => window is null ? "" : Clock(window.Start);
+
+    public string EndLabel => window is null ? "" : Clock(window.End);
+
+    public double StartFraction => window is null ? 0 : Fraction(window.Start);
+
+    public double EndFraction => window is null ? 1 : Fraction(window.End);
+
+    /// <summary>"10:00–10:39 UTC" while a window is set.</summary>
+    public string Span => window is null ? "" : $"{Clock(window.Start)}–{Clock(window.End)} {Zone}";
+
+    public string Zone => Local ? "Local" : "UTC";
+
+    public string FromText
+    {
+        get => fromText;
+        set { if (SetProperty(ref fromText, value)) Typed(); }
+    }
+
+    public string ToText
+    {
+        get => toText;
+        set { if (SetProperty(ref toText, value)) Typed(); }
+    }
+
+    /// <summary>Why From or To was not used, naming the expected form; null when both are times.</summary>
+    public string? InputError
+    {
+        get => inputError;
+        private set { if (SetProperty(ref inputError, value)) OnPropertyChanged(nameof(HasInputError)); }
+    }
+
+    public bool HasInputError => inputError is not null;
+
+    /// <summary>Sets the window and applies it to the list.</summary>
+    public void Choose(TimeWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        Window = window;
+        InputError = null;
+        SetProperty(ref fromText, Typeable(window.Start), nameof(FromText));
+        SetProperty(ref toText, Typeable(window.End), nameof(ToText));
+        chosen(window);
+        Recompute();
+    }
+
+    /// <summary>Moves the start line to a fraction of the strip, to the nearest minute, never past the end.</summary>
+    public void MoveStart(double fraction)
+    {
+        var time = AtFraction(fraction);
+        Choose(new(time, window is { } current && current.End > time ? current.End : time));
+    }
+
+    /// <summary>Moves the end line to a fraction of the strip, to the nearest minute, never before the start.</summary>
+    public void MoveEnd(double fraction)
+    {
+        var time = AtFraction(fraction);
+        Choose(new(window is { } current && current.Start < time ? current.Start : time, time));
+    }
+
+    /// <summary>Reads the list's times and the preferences again.</summary>
+    public void Recompute()
+    {
+        var current = times();
+        var now = clock.GetUtcNow();
+        Found = TimeWindows.Found(current, TimeSpan.FromMinutes(preferences().TimeWindowGapMinutes)).Take(MaxFound)
+            .Select(run => new TimeWindowChoice($"{Label(run.Window, now)} · {countLabel(run.Count)}", run.Window, run.Count,
+                run.Window == window)).ToArray();
+        Presets = TimeWindows.Presets(now, Offset(now))
+            .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Window == window)).ToArray();
+        Range = StripRange(current);
+        int[] counts = TimeWindows.Histogram(current, Range, BarCount);
+        int tallest = Math.Max(1, counts.Max());
+        double span = (Range.End - Range.Start).Ticks;
+        Bars = counts.Select((count, index) => new TimeStripBar((double)count / tallest,
+            window is { } chosenWindow && Overlaps(chosenWindow, Range.Start.AddTicks((long)(span * index / BarCount)),
+                Range.Start.AddTicks((long)(span * (index + 1) / BarCount))))).ToArray();
+        Ticks = TimeWindows.Ticks(Range, MaxTicks, Offset(Range.Start))
+            .Select(tick => new TimeStripTick(Fraction(tick), Clock(tick))).ToArray();
+        OnPropertyChanged(nameof(HasWindow));
+        OnPropertyChanged(nameof(StartLabel));
+        OnPropertyChanged(nameof(EndLabel));
+        OnPropertyChanged(nameof(StartFraction));
+        OnPropertyChanged(nameof(EndFraction));
+        OnPropertyChanged(nameof(Span));
+        OnPropertyChanged(nameof(Zone));
+    }
+
+    /// <summary>Formats an instant as hours and minutes in the display zone.</summary>
+    public string Clock(DateTimeOffset instant) => Display(instant).ToString("HH:mm", CultureInfo.CurrentCulture);
+
+    private void Typed()
+    {
+        if (!TryParse(fromText, out var start) || !TryParse(toText, out var end))
+        {
+            InputError = $"Enter times like {Typeable(clock.GetUtcNow())}.";
+            return;
+        }
+        if (end < start) { InputError = "To must not be before From."; return; }
+        Choose(new(start, end.AddMinutes(1).AddTicks(-1)));
+    }
+
+    private TimeWindow StripRange(IReadOnlyList<DateTimeOffset> current)
+    {
+        var all = window is null ? current : [.. current, window.Start, window.End];
+        if (all.Count == 0) return new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1));
+        DateTimeOffset first = all.Min(), last = all.Max();
+        var margin = TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, (last - first).Ticks / 20));
+        return new(first - margin, last + margin);
+    }
+
+    private static bool Overlaps(TimeWindow window, DateTimeOffset start, DateTimeOffset end) => window.Start < end && window.End >= start;
+
+    private double Fraction(DateTimeOffset time)
+    {
+        double span = (range.End - range.Start).Ticks;
+        return span == 0 ? 0 : Math.Clamp((time - range.Start).Ticks / span, 0, 1);
+    }
+
+    private DateTimeOffset AtFraction(double fraction)
+    {
+        var time = range.Start.AddTicks((long)((range.End - range.Start).Ticks * Math.Clamp(fraction, 0, 1)));
+        long minute = TimeSpan.TicksPerMinute;
+        return new DateTimeOffset((time.UtcTicks + minute / 2) / minute * minute, TimeSpan.Zero);
+    }
+
+    private string Label(TimeWindow run, DateTimeOffset now)
+    {
+        var start = Display(run.Start);
+        var end = Display(run.End);
+        if (start.Date != end.Date) return $"{Typeable(run.Start)}–{Typeable(run.End)}";
+        var today = Display(now).Date;
+        string day = start.Date == today ? "" : start.Date == today.AddDays(-1) ? "Yesterday "
+            : DateDisplay.Date(start.DateTime, preferences().DateFormat) + " ";
+        return $"{day}{Clock(run.Start)}–{Clock(run.End)}";
+    }
+
+    private bool Local => preferences().TimestampDisplay == TimestampDisplay.Local;
+
+    private TimeSpan Offset(DateTimeOffset instant) => Local ? clock.LocalTimeZone.GetUtcOffset(instant) : TimeSpan.Zero;
+
+    private DateTimeOffset Display(DateTimeOffset instant) => instant.ToOffset(Offset(instant));
+
+    private string Typeable(DateTimeOffset instant) => DateDisplay.Timestamp(Display(instant), preferences().DateFormat, seconds: false);
+
+    private bool TryParse(string text, out DateTimeOffset instant)
+    {
+        instant = default;
+        if (!DateDisplay.TryParseTimestamp(text, preferences().DateFormat, out var local)) return false;
+        var offset = Local ? clock.LocalTimeZone.GetUtcOffset(local) : TimeSpan.Zero;
+        instant = new DateTimeOffset(local, offset);
+        return true;
+    }
+}

@@ -14,12 +14,14 @@ public partial class InvestigationWindow
 {
     private MessageRow? rangeAnchor;
 
+    private Button SelectWindowButton => (Button)TimeWindowChooser.Trailing!;
+
     private void InitializeTimeWindows()
     {
-        TimeWindowPanel.DataContext = timeWindows;
+        TimeWindowPanel.DataContext = timeWindows.Picker;
         TimeWindowSummary.DataContext = timeWindows;
-        TimeWindowStrip.StartMoved += timeWindows.MoveStart;
-        TimeWindowStrip.EndMoved += timeWindows.MoveEnd;
+        TimeWindowStrip.StartMoved += timeWindows.Picker.MoveStart;
+        TimeWindowStrip.EndMoved += timeWindows.Picker.MoveEnd;
         timeWindows.PropertyChanged += TimeWindowsChanged;
         workspace.Surface.PropertyChanged += (_, e) =>
         {
@@ -48,18 +50,6 @@ public partial class InvestigationWindow
             ? $"Stop loading ({timeWindows.Loaded.ToString("N0", CultureInfo.CurrentCulture)} loaded)" : "Select all in window";
         SelectWindowButton.Content = label;
         AutomationProperties.SetName(SelectWindowButton, label);
-    }
-
-    private void TimeWindowChoice_Click(object sender, RoutedEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is TimeWindowChoice choice) timeWindows.Choose(choice.Window);
-    }
-
-    private void TimeWindowText_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        ((TextBox)sender).GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
-        e.Handled = true;
     }
 
     private async void SelectWindow_Click(object sender, RoutedEventArgs e)

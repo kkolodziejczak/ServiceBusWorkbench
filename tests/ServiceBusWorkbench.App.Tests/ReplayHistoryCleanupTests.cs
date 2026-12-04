@@ -76,6 +76,27 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task CheckStatus_OfChosenAttemptsObservesOnlyThoseAndIgnoresOnesNoLongerInHistory()
+    {
+        var delivery = OriginalDelivery();
+        var family = Family(delivery);
+        ReplayAttempt chosen = Attempt(delivery, family, 1, "replay-chosen"), other = Attempt(delivery, family, 2, "replay-other");
+        var store = new Store(chosen, other);
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.Active, [Message("replay-chosen", 1), Message("replay-other", 2)]);
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+        var stranger = Attempt(delivery, family, 3, "replay-stranger");
+
+        await workspace.CheckReplayStatusAsync([chosen, stranger]);
+
+        var saved = store.Saved.ReplayAttempts;
+        Assert.Equal(MessageBucket.Active,
+            Assert.Single(saved.Single(attempt => attempt.AttemptId == chosen.AttemptId).Observation!.Locations).Bucket);
+        Assert.Null(saved.Single(attempt => attempt.AttemptId == other.AttemptId).Observation);
+        Assert.DoesNotContain(saved, attempt => attempt.AttemptId == stranger.AttemptId);
+    }
+
+    [Fact]
     public async Task CheckStatus_PeekFailureIsIncompleteAndCannotCreateAbsence()
     {
         var delivery = OriginalDelivery();

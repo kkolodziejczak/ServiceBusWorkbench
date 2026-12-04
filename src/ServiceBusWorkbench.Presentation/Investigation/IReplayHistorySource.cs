@@ -17,6 +17,9 @@ public interface IReplayHistorySource : INotifyPropertyChanged
 
     bool IsConnected { get; }
 
+    /// <summary>Decides now, today and the local zone for time windows.</summary>
+    TimeProvider Clock { get; }
+
     /// <summary>The selected profile's saved replay attempts.</summary>
     IReadOnlyList<ReplayAttempt> CurrentReplayHistory { get; }
 
