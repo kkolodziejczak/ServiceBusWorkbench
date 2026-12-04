@@ -358,6 +358,9 @@ public sealed partial class ReplayWindowsTests
             var original = messages.ReceiveOriginal(FakeMessages.Message.SequenceNumber);
             return Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(original is null ? [] : [original]);
         }
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         {
             Completed.Add(message.SequenceNumber);

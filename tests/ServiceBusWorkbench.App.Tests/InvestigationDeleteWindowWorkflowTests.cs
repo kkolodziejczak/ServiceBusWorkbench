@@ -282,6 +282,9 @@ public sealed class InvestigationDeleteWindowWorkflowTests
             ReceiveCalls++;
             return Receive?.Invoke(cancellationToken) ?? Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(ReceiveCalls == 1 ? BrokerMessages : []);
         }
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         { CompletionAttempts.Add(message.SequenceNumber); return Complete(message, cancellationToken); }
         public Task AbandonAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)

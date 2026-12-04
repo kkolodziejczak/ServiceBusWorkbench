@@ -147,6 +147,9 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
             return Task.FromResult(batch);
         }
 
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public async Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         {
             await Complete(message, cancellationToken);

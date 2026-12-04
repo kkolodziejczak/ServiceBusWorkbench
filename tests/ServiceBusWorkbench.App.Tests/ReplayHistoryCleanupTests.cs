@@ -747,6 +747,9 @@ public sealed class ReplayHistoryCleanupTests
             return Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(returnMessage ? [Deliver] : []);
         }
 
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public async Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         {
             CompletedSequences.Add(message.SequenceNumber);

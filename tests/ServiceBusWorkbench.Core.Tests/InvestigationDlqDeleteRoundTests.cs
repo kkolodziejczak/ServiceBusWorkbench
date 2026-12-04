@@ -23,15 +23,92 @@ public sealed class InvestigationDlqDeleteRoundTests
     }
 
     [Fact]
-    public async Task A_round_that_deletes_nothing_ends_the_delete_and_reports_the_limit()
+    public async Task A_target_beyond_what_a_round_could_read_is_reached_by_a_wider_round()
     {
         var broker = new Broker(9, 10, 11, 2);
         var result = await new DlqDeliveryDeleter(broker.Open, maxScannedDeliveries: 2).DeleteAsync([Delivery(2)], default);
 
+        Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
+        Assert.False(result.ScanLimitReached);
+        Assert.Equal(2, result.Rounds);
+        Assert.Equal(new long[] { 9, 10, 11 }, broker.Remaining);
+        Assert.Empty(broker.Locked);
+    }
+
+    [Fact]
+    public async Task The_delete_ends_when_it_has_read_its_total_limit_and_reports_the_limit()
+    {
+        var broker = new Broker(9, 10, 11, 12, 13, 2);
+        var result = await new DlqDeliveryDeleter(broker.Open, maxScannedDeliveries: 1, maxTotalScanned: 3)
+            .DeleteAsync([Delivery(2)], default);
+
         Assert.Equal(DlqDeleteStatus.Unavailable, Assert.Single(result.Outcomes).Status);
         Assert.True(result.ScanLimitReached);
-        Assert.Equal(1, result.Rounds);
-        Assert.Equal(new long[] { 9, 10, 11, 2 }, broker.Remaining);
+        Assert.Equal(2, result.Rounds);
+        Assert.Equal(3, result.ScannedDeliveries);
+        Assert.Empty(broker.Locked);
+    }
+
+    [Fact]
+    public async Task Each_queue_gets_its_share_of_the_round_read_limit()
+    {
+        var orders = new Broker(9, 10, 11, 2);
+        var billing = new Broker(3);
+        var reports = new List<DlqDeleteProgress>();
+        var result = await new DlqDeliveryDeleter(Sources((Queue, orders), (Billing, billing)), maxScannedDeliveries: 3)
+            .DeleteAsync([Delivery(2), Delivery(3, Billing)], default, new Collect(reports));
+
+        Assert.All(result.Outcomes, outcome => Assert.Equal(DlqDeleteStatus.Confirmed, outcome.Status));
+        Assert.Equal(1, Assert.Single(reports, report => report.JustDeleted?.Source == Billing).Round);
+    }
+
+    [Fact]
+    public async Task A_queue_left_unread_because_the_limit_was_used_up_is_not_attempted()
+    {
+        var result = await new DlqDeliveryDeleter(Sources((Queue, new Broker(9, 2)), (Billing, new Broker(3))),
+                maxScannedDeliveries: 1, maxTotalScanned: 1)
+            .DeleteAsync([Delivery(2), Delivery(3, Billing)], default);
+
+        Assert.Equal(new[] { DlqDeleteStatus.Unavailable, DlqDeleteStatus.NotAttempted }, result.Outcomes.Select(outcome => outcome.Status));
+        Assert.True(result.ScanLimitReached);
+    }
+
+    [Fact]
+    public async Task Each_round_and_the_round_after_the_lock_wait_announce_themselves_before_deleting()
+    {
+        var broker = new Broker(9, 2, 10, 3) { LockedUntilWait = { 3 } };
+        var deleter = new DlqDeliveryDeleter(broker.Open, maxScannedDeliveries: 3,
+            delay: (_, _) => { broker.LockedUntilWait.Clear(); return Task.CompletedTask; });
+        var reports = new List<DlqDeleteProgress>();
+        await deleter.DeleteAsync([Delivery(2), Delivery(3)], default, new Collect(reports));
+
+        int waiting = reports.FindIndex(report => report.WaitingForLocks);
+        Assert.Equal(new DlqDeleteProgress(0, 2, 1, null), reports[0]);
+        Assert.Contains(new DlqDeleteProgress(1, 2, 2, null), reports);
+        Assert.Equal(new DlqDeleteProgress(1, 2, 3, null), reports[waiting + 1]);
+    }
+
+    [Fact]
+    public async Task Stop_lets_a_complete_already_sent_finish()
+    {
+        using var stop = new CancellationTokenSource();
+        var broker = new Broker(9, 2, 3) { BeforeComplete = stop.Cancel };
+        var result = await new DlqDeliveryDeleter(broker.Open).DeleteAsync([Delivery(2), Delivery(3)], stop.Token);
+
+        Assert.Equal(new[] { DlqDeleteStatus.Confirmed, DlqDeleteStatus.NotAttempted }, result.Outcomes.Select(outcome => outcome.Status));
+        Assert.False(result.CleanupIncomplete);
+        Assert.Equal(new long[] { 9, 3 }, broker.Remaining);
+    }
+
+    [Fact]
+    public async Task Releasing_many_held_messages_gets_time_in_proportion_to_their_number()
+    {
+        var broker = new Broker([.. Enumerable.Range(100, 64).Select(sequence => (long)sequence), 2]) { AbandonDelay = TimeSpan.FromMilliseconds(30) };
+        var result = await new DlqDeliveryDeleter(broker.Open, releaseTime: TimeSpan.FromMilliseconds(100)).DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
+        Assert.False(result.CleanupIncomplete);
+        Assert.Empty(broker.Locked);
     }
 
     [Fact]
@@ -101,7 +178,49 @@ public sealed class InvestigationDlqDeleteRoundTests
         Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
         Assert.Equal(new[] { TimeSpan.FromSeconds(60) }, waits);
         Assert.Contains(reports, report => report.WaitingForLocks);
-        Assert.True(result.CleanupIncomplete);
+        // The locks it could not release expired during the wait; the retry round released everything it took.
+        Assert.False(result.CleanupIncomplete);
+    }
+
+    [Fact]
+    public async Task A_target_locked_by_another_client_is_tried_once_more_after_the_lock_wait()
+    {
+        var broker = new Broker(9, 2) { LockedUntilWait = { 2 } };
+        var waits = new List<TimeSpan>();
+        var deleter = new DlqDeliveryDeleter(broker.Open,
+            delay: (wait, _) => { waits.Add(wait); broker.LockedUntilWait.Clear(); return Task.CompletedTask; });
+        var result = await deleter.DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
+        Assert.Equal(new[] { DlqDeliveryDeleter.DefaultLockWait }, waits);
+        Assert.False(result.CleanupIncomplete);
+    }
+
+    [Fact]
+    public async Task A_locked_target_gets_the_lock_wait_while_other_targets_take_more_rounds()
+    {
+        var orders = new Broker(2) { LockedUntilWait = { 2 } };
+        var billing = new Broker(5, 9, 10, 11, 6);
+        int waits = 0;
+        var deleter = new DlqDeliveryDeleter(Sources((Queue, orders), (Billing, billing)), maxScannedDeliveries: 4,
+            delay: (_, _) => { waits++; orders.LockedUntilWait.Clear(); return Task.CompletedTask; });
+        var result = await deleter.DeleteAsync([Delivery(2), Delivery(5, Billing), Delivery(6, Billing)], default);
+
+        Assert.All(result.Outcomes, outcome => Assert.Equal(DlqDeleteStatus.Confirmed, outcome.Status));
+        Assert.Equal(1, waits);
+    }
+
+    [Fact]
+    public async Task A_target_that_is_gone_ends_the_delete_without_a_lock_wait()
+    {
+        var broker = new Broker(9);
+        int waits = 0;
+        var deleter = new DlqDeliveryDeleter(broker.Open, delay: (_, _) => { waits++; return Task.CompletedTask; });
+        var result = await deleter.DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.Unavailable, Assert.Single(result.Outcomes).Status);
+        Assert.Equal(0, waits);
+        Assert.Equal(1, result.Rounds);
     }
 
     [Fact]
@@ -116,8 +235,14 @@ public sealed class InvestigationDlqDeleteRoundTests
         Assert.Equal(1, waits);
     }
 
-    private static MessageDelivery Delivery(long sequence) =>
-        new(new(1, Queue, MessageBucket.DeadLetter, sequence), MessageProjection.Create(Message(sequence)));
+    private static readonly EntityAddress Billing = new(EntityKind.Queue, "billing");
+
+    private static MessageDelivery Delivery(long sequence, EntityAddress? source = null) =>
+        new(new(1, source ?? Queue, MessageBucket.DeadLetter, sequence), MessageProjection.Create(Message(sequence)));
+
+    /// <summary>Opens each queue's own dead-letter queue.</summary>
+    private static Func<EntityAddress, IDlqDeleteReceiver> Sources(params (EntityAddress Source, Broker Broker)[] queues) =>
+        source => queues.Single(queue => queue.Source == source).Broker.Open(source);
 
     private static ServiceBusReceivedMessage Message(long sequence) =>
         ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("payload"),
@@ -144,6 +269,7 @@ public sealed class InvestigationDlqDeleteRoundTests
         public HashSet<long> LockedUntilWait { get; } = [];
         public HashSet<long> FailAbandonOf { get; } = [];
         public long? StallOnceAtSequence { get; set; }
+        public Action? BeforeComplete { get; init; }
         public int BatchSize { get; init; } = int.MaxValue;
         public TimeSpan AbandonDelay { get; init; }
         public int MostConcurrentAbandons { get; private set; }
@@ -173,8 +299,16 @@ public sealed class InvestigationDlqDeleteRoundTests
                 return batch.Select(Message).ToArray();
             }
 
+            // A peek sees locked messages too.
+            public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken token)
+            {
+                lock (broker.gate)
+                    return Task.FromResult(broker.messages.Contains(sequenceNumber) ? Message(sequenceNumber) : null);
+            }
+
             public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken token)
             {
+                broker.BeforeComplete?.Invoke();
                 token.ThrowIfCancellationRequested();
                 lock (broker.gate)
                 {

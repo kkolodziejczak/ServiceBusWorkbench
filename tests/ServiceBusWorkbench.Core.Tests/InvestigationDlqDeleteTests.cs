@@ -115,7 +115,7 @@ public sealed class InvestigationDlqDeleteTests
     public async Task Scan_limit_reports_unavailable_and_releases_held_messages()
     {
         var receiver = new Receiver([Message(9), Message(10)]);
-        var result = await new DlqDeliveryDeleter(_ => receiver, 2).DeleteAsync([Delivery(2)], default);
+        var result = await new DlqDeliveryDeleter(_ => receiver, 2, maxTotalScanned: 2).DeleteAsync([Delivery(2)], default);
         Assert.Equal(DlqDeleteStatus.Unavailable, Assert.Single(result.Outcomes).Status);
         Assert.True(result.ScanLimitReached);
         Assert.Equal(new long[] { 9, 10 }, receiver.Abandoned.Order());
@@ -233,6 +233,10 @@ public sealed class InvestigationDlqDeleteTests
             AfterReceive?.Invoke();
             return Task.FromResult(batch);
         }
+
+        // These deliveries left the queue: a peek no longer finds them.
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken token) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
 
         public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken token)
         {

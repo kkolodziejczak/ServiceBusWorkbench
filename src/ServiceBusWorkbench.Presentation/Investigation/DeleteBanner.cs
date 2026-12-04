@@ -29,8 +29,10 @@ public sealed record DeleteBanner(DeleteBannerKind Kind, string Title, double Fr
     {
         int total = result.Outcomes.Count;
         int deleted = result.Outcomes.Count(outcome => outcome.Status == DlqDeleteStatus.Confirmed);
+        int uncertain = result.Outcomes.Count(outcome => outcome.Status == DlqDeleteStatus.Uncertain);
         string rounds = result.Rounds == 1 ? "1 round" : $"{result.Rounds} rounds";
-        string title = $"{(stopped ? "Stopped: deleted" : "Deleted")} {deleted} of {total} in {rounds} · {Duration(elapsed)}";
+        string title = $"{(stopped ? "Stopped: deleted" : "Deleted")} {deleted} of {total} in {rounds} · {Duration(elapsed)}"
+            + (uncertain > 0 ? $" · {uncertain} uncertain" : "");
         return new(DeleteBannerKind.Finished, title, Share(deleted, total), result.CleanupIncomplete ? LockWarning : null);
     }
 

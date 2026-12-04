@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Core.ServiceBus;
@@ -28,23 +29,27 @@ public sealed class MessageActionsViewModel : ObservableObject
     private readonly InvestigationWorkspace workspace;
     private readonly IMessageActionsHost host;
     private readonly TimeProvider timeProvider;
-    private readonly Func<TimeSpan, Task> wait;
+    private readonly Func<TimeSpan, CancellationToken, Task> wait;
     private CancellationTokenSource? deleteCancellation;
     private DeleteBanner? deleteBanner;
+    private CancellationTokenSource? lockTimer;
+    private DeleteScope? summaryScope;
     private bool isReplayPending;
     private CancellationTokenSource? batchStop;
     private int batchDone, batchSent, batchTotal;
 
     /// <param name="wait">Waits for a time span; tests pass one they complete themselves.</param>
     public MessageActionsViewModel(InvestigationWorkspace workspace, IMessageActionsHost host, TimeProvider? timeProvider = null,
-        Func<TimeSpan, Task>? wait = null)
+        Func<TimeSpan, CancellationToken, Task>? wait = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(host);
         this.workspace = workspace;
         this.host = host;
         this.timeProvider = timeProvider ?? TimeProvider.System;
-        this.wait = wait ?? (span => Task.Delay(span, this.timeProvider));
+        this.wait = wait ?? ((span, token) => Task.Delay(span, this.timeProvider, token));
+        workspace.PropertyChanged += ScopeChanged;
+        workspace.Browse.PropertyChanged += ScopeChanged;
     }
 
     public bool IsDeletePending => deleteCancellation is not null;
@@ -53,8 +58,25 @@ public sealed class MessageActionsViewModel : ObservableObject
     public DeleteBanner? DeleteBanner
     {
         get => deleteBanner;
-        private set => SetProperty(ref deleteBanner, value);
+        private set
+        {
+            if (!SetProperty(ref deleteBanner, value)) return;
+            // A lock timer belongs to the summary it was started for.
+            lockTimer?.Cancel();
+            lockTimer = null;
+        }
     }
+
+    // A summary describes the list it was shown over; another list or profile closes it.
+    private void ScopeChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (DeleteBanner?.Kind == DeleteBannerKind.Finished && CurrentScope() != summaryScope) DeleteBanner = null;
+    }
+
+    private DeleteScope CurrentScope() =>
+        new(workspace.SelectedProfile.Id, workspace.Browse.SelectedEntity?.Path, workspace.Browse.IsDeadLetter);
+
+    private sealed record DeleteScope(string ProfileId, string? EntityPath, bool DeadLetter);
 
     public void CloseDeleteBanner()
     {
@@ -128,6 +150,18 @@ public sealed class MessageActionsViewModel : ObservableObject
         // Created here so its reports arrive on the caller's thread; a report that arrives after the delete ended is dropped.
         var reportGate = new object();
         bool ended = false;
+        var window = SynchronizationContext.Current;
+        var forgetting = new List<MessageDelivery>();
+        void Forget(IReadOnlyList<MessageDelivery> deleted)
+        {
+            if (workspace.SelectedProfile.Id == profileId) workspace.ForgetDeleted(deleted);
+        }
+        void ForgetQueued()
+        {
+            var deleted = forgetting.ToArray();
+            forgetting.Clear();
+            Forget(deleted);
+        }
         var progress = new Progress<DlqDeleteProgress>(report =>
         {
             lock (reportGate)
@@ -135,19 +169,27 @@ public sealed class MessageActionsViewModel : ObservableObject
                 if (ended) return;
                 DeleteBanner = DeleteBanner.Running(report);
             }
-            if (report.JustDeleted is { } deleted && workspace.SelectedProfile.Id == profileId) workspace.ForgetDeleted([byIdentity[deleted]]);
+            if (report.JustDeleted is not { } deleted) return;
+            if (window is null) { Forget([byIdentity[deleted]]); return; }
+            // Deletions reported while the window was busy leave the list in one update, not one full update each.
+            forgetting.Add(byIdentity[deleted]);
+            if (forgetting.Count == 1) window.Post(_ => ForgetQueued(), null);
         });
         void End(DeleteBanner? banner)
         {
             lock (reportGate) { ended = true; DeleteBanner = banner; }
+            if (banner is not null) summaryScope = CurrentScope();
         }
         try
         {
             var result = await workspace.DeleteAsync(confirmed, cancellation.Token, progress);
-            if (workspace.SelectedProfile.Id != profileId || workspace.ConnectionGeneration != generation) { End(null); return; }
+            // Confirmed deletions are facts even when a disconnect or profile switch stopped the delete; the summary
+            // only shows over the profile they were made in.
+            bool sameSession = workspace.SelectedProfile.Id == profileId && workspace.ConnectionGeneration == generation;
             LogDeletion(result);
             deletedAny = result.Deletion.Outcomes.Any(outcome => outcome.Status == DlqDeleteStatus.Confirmed);
-            End(DeleteBanner.Finished(result.Deletion, timeProvider.GetElapsedTime(started), cancellation.IsCancellationRequested));
+            End(workspace.SelectedProfile.Id != profileId ? null : DeleteBanner.Finished(result.Deletion,
+                timeProvider.GetElapsedTime(started), stopped: cancellation.IsCancellationRequested || !sameSession));
         }
         catch (OperationCanceledException) { End(null); }
         catch (Exception)
@@ -160,16 +202,19 @@ public sealed class MessageActionsViewModel : ObservableObject
         {
             SetDeleteCancellation(null);
         }
-        if (deletedAny && !host.IsClosing) await workspace.RefreshAfterDeleteAsync(generation);
+        // The minute starts when the summary appears (DEC-076), not after the list was read again.
         if (DeleteBanner is { Warning: not null } locked) _ = CloseWhenLocksExpireAsync(locked, generation);
+        if (deletedAny && !host.IsClosing) await workspace.RefreshAfterDeleteAsync(generation);
     }
 
     // Locks the delete could not release expire by themselves; then the summary closes and the list shows the result.
     private async Task CloseWhenLocksExpireAsync(DeleteBanner summary, long generation)
     {
+        var timer = new CancellationTokenSource();
+        lockTimer = timer;
         try
         {
-            await wait(DeleteBanner.LockExpiry);
+            await wait(DeleteBanner.LockExpiry, timer.Token);
             if (!ReferenceEquals(DeleteBanner, summary) || host.IsClosing) return;
             DeleteBanner = null;
             await workspace.RefreshAfterDeleteAsync(generation);
