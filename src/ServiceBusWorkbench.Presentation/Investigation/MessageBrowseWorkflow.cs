@@ -41,7 +41,10 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     }
     public bool IsBusy { get => busy; private set => SetProperty(ref busy, value); }
     public bool IsDeadLetter => bucket == MessageBucket.DeadLetter;
-    public bool CanLoadMore => session is not null && selectedEntity is not null && !busy && (pager?.HasMore ?? false);
+    public bool CanLoadMore => HasMore && !busy;
+
+    /// <summary>The entity has messages beyond the loaded ones, also while a page is being read.</summary>
+    public bool HasMore => session is not null && selectedEntity is not null && (pager?.HasMore ?? false);
     public string EntityPath => selectedEntity?.Path ?? "Select an entity";
     public int SelectedCount => Messages.Count(row => row.IsSelected);
     public string CountSummary => selectedEntity is null ? "" :

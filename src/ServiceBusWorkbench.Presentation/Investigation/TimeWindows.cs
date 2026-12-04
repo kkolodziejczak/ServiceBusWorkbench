@@ -16,40 +16,14 @@ public sealed record TimeWindow
     public bool Contains(DateTimeOffset instant) => instant >= Start && instant <= End;
 }
 
-/// <summary>A run of messages with no gap longer than the setting between them (Time windows 1).</summary>
-public sealed record FoundTimeWindow(TimeWindow Window, int Count);
-
 /// <summary>A named period that ends now.</summary>
 public sealed record TimeWindowPreset(string Label, TimeWindow Window);
 
-/// <summary>The rules behind time windows: found runs, presets, the strip's bars and its axis.</summary>
+/// <summary>The rules behind time windows: presets, the strip's bars and its axis.</summary>
 public static class TimeWindows
 {
     private static readonly TimeSpan[] TickSteps =
         [.. new[] { 1, 5, 15, 30, 60, 120, 180, 360, 720, 1440 }.Select(minutes => TimeSpan.FromMinutes(minutes))];
-
-    /// <summary>Splits the times into runs wherever two neighbours are more than <paramref name="gap"/> apart, newest first.</summary>
-    public static IReadOnlyList<FoundTimeWindow> Found(IEnumerable<DateTimeOffset> times, TimeSpan gap)
-    {
-        var found = new List<FoundTimeWindow>();
-        DateTimeOffset? start = null, last = null;
-        int count = 0;
-        foreach (var time in times.Order())
-        {
-            if (last is { } previous && time - previous > gap)
-            {
-                found.Add(new(new(start!.Value, previous), count));
-                start = null;
-                count = 0;
-            }
-            start ??= time;
-            last = time;
-            count++;
-        }
-        if (last is { } end) found.Add(new(new(start!.Value, end), count));
-        found.Reverse();
-        return found;
-    }
 
     /// <param name="offset">The display zone's offset from UTC, which decides where today and yesterday start.</param>
     public static IReadOnlyList<TimeWindowPreset> Presets(DateTimeOffset now, TimeSpan offset)

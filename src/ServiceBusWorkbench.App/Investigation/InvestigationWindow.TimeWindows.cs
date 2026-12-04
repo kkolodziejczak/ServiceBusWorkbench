@@ -9,7 +9,7 @@ using ServiceBusWorkbench.Presentation.Investigation;
 
 namespace ServiceBusWorkbench.App.Investigation;
 
-/// <summary>Time windows 1: the time window pill and its panel, Shift+click and Ctrl+click on rows, Select all in window.</summary>
+/// <summary>Time windows 1: the time window pill and its panel, Shift+click and Ctrl+click on rows, Load and select window.</summary>
 public partial class InvestigationWindow
 {
     private MessageRow? rangeAnchor;
@@ -35,7 +35,7 @@ public partial class InvestigationWindow
     {
         if (e.PropertyName is nameof(TimeWindowViewModel.IsAvailable) or nameof(TimeWindowViewModel.HasWindow)
             or nameof(TimeWindowViewModel.IsLoading) or nameof(TimeWindowViewModel.Loaded) or nameof(TimeWindowViewModel.Summary)
-            or nameof(TimeWindowViewModel.PillLabel))
+            or nameof(TimeWindowViewModel.PillLabel) or nameof(TimeWindowViewModel.LoadedNote))
             UpdateTimeWindowSurface();
     }
 
@@ -51,9 +51,11 @@ public partial class InvestigationWindow
         SelectedCountText.Visibility = summary ? Visibility.Collapsed : Visibility.Visible;
         SelectWindowButton.Visibility = summary || timeWindows.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         string label = timeWindows.IsLoading
-            ? $"Stop loading ({timeWindows.Loaded.ToString("N0", CultureInfo.CurrentCulture)} loaded)" : "Select all in window";
+            ? $"Stop loading ({timeWindows.Loaded.ToString("N0", CultureInfo.CurrentCulture)} loaded)" : "Load and select window";
         SelectWindowButton.Content = label;
         AutomationProperties.SetName(SelectWindowButton, label);
+        TimeWindowLoadedNoteText.Text = timeWindows.LoadedNote ?? "";
+        TimeWindowLoadedNote.Visibility = timeWindows.LoadedNote is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void TimeWindowPill_Click(object sender, RoutedEventArgs e) => TimeWindowPopup.IsOpen = true;

@@ -366,10 +366,10 @@ public sealed class ReplayHistoryViewModelTests
     }
 
     // Yesterday, as Now sees it: three replays sent 10:05–10:30 and two sent 14:12–14:14.
+    private static DateTimeOffset At(int hour, int minute) => new(Now.Date.AddDays(-1).AddHours(hour).AddMinutes(minute), TimeSpan.Zero);
+
     private static FakeHistory SentYesterday()
     {
-        var yesterday = Now.Date.AddDays(-1);
-        DateTimeOffset At(int hour, int minute) => new(yesterday.AddHours(hour).AddMinutes(minute), TimeSpan.Zero);
         var source = new EntityAddress(EntityKind.Queue, "orders");
         ReplayObservation Seen(params ReplayLocation[] locations) => new(Now.AddMinutes(-30), true, 1, 10, locations);
         return new FakeHistory(
@@ -383,21 +383,18 @@ public sealed class ReplayHistoryViewModelTests
     private static string[] Ids(IEnumerable<ReplayHistoryRow> rows) => rows.Select(row => row.OriginalMessageId).ToArray();
 
     [Fact]
-    public void Found_windows_group_replays_by_when_they_were_sent_and_one_selects_its_rows_with_their_states()
+    public void A_chosen_window_selects_the_replays_sent_in_it_with_their_states()
     {
         var viewModel = Open(SentYesterday());
-
-        Assert.Equal(["Yesterday 14:12–14:14 · 2 replays", "Yesterday 10:05–10:30 · 3 replays"],
-            viewModel.TimeWindow.Found.Select(found => found.Label));
         Assert.Equal("", viewModel.WindowSummary);
 
-        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
 
         Assert.Equal(["order-1", "order-2", "order-3"], Ids(viewModel.SelectedRows));
         Assert.Same(viewModel.SelectedRows[0], viewModel.SelectedRow);
         Assert.Equal("3 replays · 1 back in DLQ · 1 still active · 1 not found · checked 09:00 UTC", viewModel.WindowSummary);
 
-        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[0].Window);
+        viewModel.TimeWindow.Choose(new(At(14, 12), At(14, 14)));
         Assert.Equal("2 replays · 2 not checked", viewModel.WindowSummary);
     }
 
@@ -412,7 +409,7 @@ public sealed class ReplayHistoryViewModelTests
         Assert.False(viewModel.FindWindowCommand.CanExecute(null));
         Assert.False(viewModel.CheckWindowCommand.CanExecute(null));
 
-        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
         viewModel.SelectRows([viewModel.Rows[0], viewModel.Rows[2]]);
         viewModel.FindWindowCommand.Execute(null);
         viewModel.CheckWindowCommand.Execute(null);
@@ -430,7 +427,7 @@ public sealed class ReplayHistoryViewModelTests
         var history = SentYesterday();
         var checks = new List<IReadOnlyList<ReplayAttempt>>();
         var viewModel = Open(history, checkAttempts: attempts => { checks.Add(attempts); return Task.CompletedTask; });
-        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
         Assert.Equal("", viewModel.FilterSummary);
         Assert.Equal("Sent (UTC) : 10:05–10:30", viewModel.TimeWindowPillLabel);
 
@@ -445,7 +442,6 @@ public sealed class ReplayHistoryViewModelTests
         Assert.Equal(["order-4", "order-5"], Ids(viewModel.Rows));
         Assert.Equal("5 replays · 2 match", viewModel.FilterSummary);
         Assert.Empty(viewModel.SelectedRows);
-        Assert.Equal(["Yesterday 14:12–14:14 · 2 replays"], viewModel.TimeWindow.Found.Select(found => found.Label));
         Assert.True(viewModel.HasRows);
 
         viewModel.CheckStatusCommand.Execute(null);
@@ -470,7 +466,7 @@ public sealed class ReplayHistoryViewModelTests
     {
         var history = SentYesterday();
         var viewModel = Open(history);
-        viewModel.TimeWindow.Choose(viewModel.TimeWindow.Found[1].Window);
+        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
         viewModel.SelectRows([viewModel.Rows[1], viewModel.Rows[2]]);
 
         history.Attempts[1] = history.Attempts[1] with { Observation = null };

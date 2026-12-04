@@ -87,7 +87,7 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
         Filters = new FilterBarViewModel(() => FilterProperties, id => allRows.Select(row => Text(row, id)));
         Filters.Changed += ShowFiltered;
         TimeWindow = new TimeWindowPicker(() => Rows.Select(Sent).ToArray(), () => source.Preferences, source.Clock,
-            Replays, SelectWindow);
+            SelectWindow);
         TimeWindow.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(TimeWindowPicker.Span)) OnPropertyChanged(nameof(TimeWindowPillLabel));

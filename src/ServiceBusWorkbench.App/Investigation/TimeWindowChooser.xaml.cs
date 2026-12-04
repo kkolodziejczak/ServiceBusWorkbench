@@ -6,7 +6,7 @@ using ServiceBusWorkbench.Presentation.Investigation;
 namespace ServiceBusWorkbench.App.Investigation;
 
 /// <summary>
-/// Found windows, presets, From/To and the input error of a <see cref="TimeWindowPicker"/>, its DataContext (Time windows
+/// Presets, From/To and the input error of a <see cref="TimeWindowPicker"/>, its DataContext (Time windows
 /// 1 and 2). <see cref="Trailing"/> is shown after From/To, for the list's own window action.
 /// </summary>
 public partial class TimeWindowChooser : UserControl

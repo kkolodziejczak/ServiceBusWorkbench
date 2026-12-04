@@ -33,8 +33,6 @@ public sealed record WorkspacePreferences
     public int SubscriptionPageSize { get; init; } = 50;
     public int SearchTimeBudgetSeconds { get; init; } = 30;
     public int SearchDeliveryBudget { get; init; } = 10_000;
-    /// <summary>Messages further apart than this start a new found time window (Time windows 1).</summary>
-    public int TimeWindowGapMinutes { get; init; } = 15;
     /// <summary>How many messages the Load button reads; <see cref="LoadAllAmount"/> reads every remaining one.</summary>
     public int LoadAmount { get; init; } = 50;
     public const int LoadAllAmount = 0;

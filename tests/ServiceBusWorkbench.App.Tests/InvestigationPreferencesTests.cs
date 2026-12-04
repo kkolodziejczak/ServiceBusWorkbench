@@ -59,7 +59,6 @@ public sealed class InvestigationPreferencesTests
             SubscriptionPageSize = 25,
             SearchTimeBudgetSeconds = 120,
             SearchDeliveryBudget = 100_000,
-            TimeWindowGapMinutes = 5,
             AutoRefreshSeconds = 15,
             SelectedEntityPath = "orders/billing",
             DeadLetter = true,
@@ -95,7 +94,6 @@ public sealed class InvestigationPreferencesTests
         Assert.Equal(preferences.SubscriptionPageSize, loaded.Preferences.SubscriptionPageSize);
         Assert.Equal(preferences.SearchTimeBudgetSeconds, loaded.Preferences.SearchTimeBudgetSeconds);
         Assert.Equal(preferences.SearchDeliveryBudget, loaded.Preferences.SearchDeliveryBudget);
-        Assert.Equal(preferences.TimeWindowGapMinutes, loaded.Preferences.TimeWindowGapMinutes);
         Assert.Equal(preferences.TimestampDisplay, loaded.Preferences.TimestampDisplay);
         Assert.Equal(preferences.Profiles[0], loaded.Preferences.Profiles[0]);
         Assert.Equal(preferences.Profiles[1].Id, loaded.Preferences.Profiles[1].Id);

@@ -88,12 +88,13 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-069 | accepted | DLQ | Delete runs in rounds with progress and Stop, and releases other locks in parallel |
 | DEC-070 | accepted | Replay | Deleting a replay copy hides its history row unless other copies were seen |
 | DEC-071 | accepted | Replay | Check status reads only the replay destinations and continues where the last press stopped |
-| DEC-072 | accepted | DLQ | A time window checks the loaded dead letters inside it; found windows split at a 15 min gap |
+| DEC-072 | accepted | DLQ | A time window checks the loaded dead letters inside it; found windows split at a 15 min gap (found windows and the gap removed by DEC-078) |
 | DEC-073 | accepted | Replay | Replay history selects replays by time window and finds or checks only those |
 | DEC-074 | accepted | DLQ | Lists filter loaded items by any property; hidden rows are unchecked; Load all reads every page |
 | DEC-075 | accepted | dialogs | Enter runs a dialog's action and Esc cancels; the delete dialog still needs DELETE typed first |
 | DEC-076 | accepted | DLQ | The delete banner shows counts only; a lock note closes itself after a minute and the list refreshes |
 | DEC-077 | accepted | DLQ | One split Load button loads a remembered amount: 50, 100, 200, 1,000 or all |
+| DEC-078 | accepted | DLQ | No found windows: the histogram shows the runs; a note says only loaded messages are shown |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -595,6 +596,8 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 
 ## DEC-072 - A time window checks the loaded dead letters inside it; found windows split at a 15 min gap
 
+> Found windows, the gap setting and the name Select all in window were replaced by DEC-078.
+
 - Status: accepted, 2026-12-04; the user wanted to act on everything from an import run, for example 10:00 to 12:00, approved [Time windows 1 v3](specs/message-library/design/proposed/time-windows-1-v3.png) with a time axis and two draggable lines, and chose a 15 minute gap that Settings > Search can change (plan answer 2b).
 - Decision: above a dead-letter list, found windows are runs of loaded messages whose enqueue times are no more than the gap apart (the newest three), next to the presets Last 1 h, Last 4 h, Today and Yesterday, From and To, and a strip of message bars whose two lines set the window. A window checks exactly the loaded messages inside it and unchecks the rest; To includes its whole minute. Select all in window loads pages until one has no message at or before the window's end, then checks the window again; while it loads it reads "Stop loading (n loaded)". Shift+click checks the rows from the last clicked row as the list shows them, and Ctrl+click checks or unchecks one.
 - Because: the list loads 50 messages a page, so selecting a period by hand meant paging and ticking hundreds of rows; the enqueue times already show where an import started and stopped.
@@ -634,3 +637,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: the footer of a browsed list has one split button. Its left part reads "Load 50" (the default), "Load 100", "Load 200", "Load 1,000" or "Load all" and loads that many further messages; while it reads it says "Stop (1,250 loaded)" and stops after the page being read. Its chevron opens the amounts in the app's menu card with a tick on the current one; picking an amount loads it and remembers it for the whole app, also after a restart. For search results the left part is Continue and the chevron is hidden.
 - Because: one control instead of two, and a large DLQ no longer needs dozens of presses.
 - Consequences: supersedes DEC-074's separate Load all button. Pages are read 200 at a time, the most the pager allows, and the last page reads only what is left of the amount. The amount is one app-wide setting, as the user did not ask for one per entity.
+
+## DEC-078 - No found windows: the histogram shows the runs; a note says only loaded messages are shown
+
+- Status: accepted, 2026-12-04; the user said the found windows make no sense now that the histogram shows the runs, asked to move the presets up, and to tell users they see only loaded messages; approved [Time windows 1 v7](specs/message-library/design/proposed/time-windows-1-v7.png) (after [v6](specs/message-library/design/proposed/time-windows-1-v6.png)), chose to remove the gap setting with them, and to rename Select all in window.
+- Decision: the time window panel has no found-window buttons; Last 1 h, Last 4 h, Today and Yesterday sit beside the Time window title. The Settings > Search row Time window gap and its saved value are gone. The panel button that loads the rest of a chosen window and checks it is named Load and select window. While the DLQ list has more messages than are loaded, a grey note with an info icon under the strip reads "Only the 50 loaded messages are shown. Load and select window loads the rest of the window.", with the loaded count; it disappears once the whole list is loaded, and stays while a page is read.
+- Because: the strip already shows where messages bunch up, so the buttons repeated it and took a row; the note stops a user taking the strip and a chosen window for the whole DLQ.
+- Consequences: supersedes the found windows, the gap and the old button name in DEC-072. Replay history, which uses the same chooser, loses its found windows too but needs no note, because it loads all its replays at once. A saved file that still has the gap value loads as before; the value is ignored.

@@ -288,14 +288,12 @@
                         <TextBlock Text="Search budgets" FontSize="16" FontWeight="SemiBold" Margin="0,28,0,6" />
                         <TextBlock Text="A search stops when it reaches either limit. Continue starts the next budgeted scan." TextWrapping="Wrap" Foreground="{DynamicResource SecondaryBrush}" FontSize="12" Margin="0,0,0,12" />
                         <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="112" /></Grid.ColumnDefinitions>
                             <TextBlock Text="Search time budget" VerticalAlignment="Center" />
                             <ComboBox x:Name="SearchTimeBudgetSelector" Grid.Column="1" ItemsSource="{Binding General.SearchTimeBudgetChoices}" ItemStringFormat="{}{0} seconds" SelectedItem="{Binding General.SearchTimeBudgetSeconds}" IsEnabled="{Binding General.IsEditable}" AutomationProperties.AutomationId="SearchTimeBudgetSelector" AutomationProperties.Name="Search time budget" />
                             <TextBlock Grid.Row="1" Text="Scanned delivery budget" VerticalAlignment="Center" Margin="0,10,0,0" />
                             <ComboBox x:Name="SearchDeliveryBudgetSelector" Grid.Row="1" Grid.Column="1" ItemsSource="{Binding General.SearchDeliveryBudgetChoices}" ItemStringFormat="{}{0:N0}" SelectedItem="{Binding General.SearchDeliveryBudget}" IsEnabled="{Binding General.IsEditable}" Margin="0,10,0,0" AutomationProperties.AutomationId="SearchDeliveryBudgetSelector" AutomationProperties.Name="Scanned delivery budget" />
-                            <TextBlock Grid.Row="2" Text="Time window gap" VerticalAlignment="Center" Margin="0,12,0,0" ToolTip="Messages further apart than this start a new found time window in the DLQ list." />
-                            <ComboBox x:Name="TimeWindowGapSelector" Grid.Row="2" Grid.Column="1" ItemsSource="{Binding General.TimeWindowGapChoices}" ItemStringFormat="{}{0} minutes" SelectedItem="{Binding General.TimeWindowGapMinutes}" IsEnabled="{Binding General.IsEditable}" Margin="0,12,0,0" AutomationProperties.AutomationId="TimeWindowGapSelector" AutomationProperties.Name="Time window gap" />
                         </Grid>
                         <TextBlock x:Name="GeneralStatus" Text="{Binding General.Status}" TextWrapping="Wrap" Foreground="{DynamicResource ActionTextBrush}" FontSize="12" Margin="0,14,0,0" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>

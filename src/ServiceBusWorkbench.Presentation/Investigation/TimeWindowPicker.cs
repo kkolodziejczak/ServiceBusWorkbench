@@ -4,8 +4,8 @@ using ServiceBusWorkbench.Core.Investigation;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
-/// <summary>A found window or preset as a button: what it says, the period it selects, and whether it is the window.</summary>
-public sealed record TimeWindowChoice(string Label, TimeWindow Window, int Count = 0, bool IsCurrent = false);
+/// <summary>A preset as a button: what it says, the period it selects, and whether it is the window.</summary>
+public sealed record TimeWindowChoice(string Label, TimeWindow Window, bool IsCurrent = false);
 
 /// <summary>One bar of the time strip: its height relative to the tallest, and whether it lies in the window.</summary>
 public sealed record TimeStripBar(double Height, bool InWindow);
@@ -14,24 +14,20 @@ public sealed record TimeStripBar(double Height, bool InWindow);
 public sealed record TimeStripTick(double Fraction, string Label);
 
 /// <summary>
-/// Picks a time window over a list's times (Time windows 1 and 2): found runs split by the Settings gap, presets,
-/// From/To in the display zone, and a strip whose two lines set the window. It only picks; the list decides what a
-/// chosen window selects.
+/// Picks a time window over a list's times (Time windows 1 and 2): presets, From/To in the display zone, and a strip
+/// whose two lines set the window. It only picks; the list decides what a chosen window selects.
 /// </summary>
 public sealed class TimeWindowPicker : ObservableObject
 {
     public const int BarCount = 48;
-    private const int MaxFound = 3;
     private const int MaxTicks = 6;
 
     private readonly Func<IReadOnlyList<DateTimeOffset>> times;
     private readonly Func<WorkspacePreferences> preferences;
     private readonly TimeProvider clock;
-    private readonly Func<int, string> countLabel;
     private readonly Action<TimeWindow> chosen;
     private TimeWindow? window;
     private TimeWindow range = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
-    private IReadOnlyList<TimeWindowChoice> found = [];
     private IReadOnlyList<TimeWindowChoice> presets = [];
     private IReadOnlyList<TimeStripBar> bars = [];
     private IReadOnlyList<TimeStripTick> ticks = [];
@@ -39,21 +35,16 @@ public sealed class TimeWindowPicker : ObservableObject
     private string? inputError;
 
     /// <param name="times">The list's times, read again on every <see cref="Recompute"/>.</param>
-    /// <param name="countLabel">How a found window states its count, such as "20" or "412 replays".</param>
     /// <param name="chosen">Applies a chosen window to the list.</param>
     public TimeWindowPicker(Func<IReadOnlyList<DateTimeOffset>> times, Func<WorkspacePreferences> preferences,
-        TimeProvider clock, Func<int, string> countLabel, Action<TimeWindow> chosen)
+        TimeProvider clock, Action<TimeWindow> chosen)
     {
         this.times = times ?? throw new ArgumentNullException(nameof(times));
         this.preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
-        this.countLabel = countLabel ?? throw new ArgumentNullException(nameof(countLabel));
         this.chosen = chosen ?? throw new ArgumentNullException(nameof(chosen));
         Recompute();
     }
-
-    /// <summary>Runs of the list's times split by gaps longer than the Settings gap, newest first.</summary>
-    public IReadOnlyList<TimeWindowChoice> Found { get => found; private set => SetProperty(ref found, value); }
 
     public IReadOnlyList<TimeWindowChoice> Presets { get => presets; private set => SetProperty(ref presets, value); }
 
@@ -133,9 +124,6 @@ public sealed class TimeWindowPicker : ObservableObject
     {
         var current = times();
         var now = clock.GetUtcNow();
-        Found = TimeWindows.Found(current, TimeSpan.FromMinutes(preferences().TimeWindowGapMinutes)).Take(MaxFound)
-            .Select(run => new TimeWindowChoice($"{Label(run.Window, now)} · {countLabel(run.Count)}", run.Window, run.Count,
-                run.Window == window)).ToArray();
         Presets = TimeWindows.Presets(now, Offset(now))
             .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Window == window)).ToArray();
         Range = StripRange(current);
@@ -192,17 +180,6 @@ public sealed class TimeWindowPicker : ObservableObject
         var time = range.Start.AddTicks((long)((range.End - range.Start).Ticks * Math.Clamp(fraction, 0, 1)));
         long minute = TimeSpan.TicksPerMinute;
         return new DateTimeOffset((time.UtcTicks + minute / 2) / minute * minute, TimeSpan.Zero);
-    }
-
-    private string Label(TimeWindow run, DateTimeOffset now)
-    {
-        var start = Display(run.Start);
-        var end = Display(run.End);
-        if (start.Date != end.Date) return $"{Typeable(run.Start)}–{Typeable(run.End)}";
-        var today = Display(now).Date;
-        string day = start.Date == today ? "" : start.Date == today.AddDays(-1) ? "Yesterday "
-            : DateDisplay.Date(start.DateTime, preferences().DateFormat) + " ";
-        return $"{day}{Clock(run.Start)}–{Clock(run.End)}";
     }
 
     private bool Local => preferences().TimestampDisplay == TimestampDisplay.Local;

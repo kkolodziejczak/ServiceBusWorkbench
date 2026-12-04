@@ -170,9 +170,13 @@
        <Border Width="600" Padding="16" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4">
          <StackPanel x:Name="TimeWindowPanel" AutomationProperties.AutomationId="TimeWindowPanel">
           <local:TimeWindowChooser x:Name="TimeWindowChooser">
-           <local:TimeWindowChooser.Trailing><Button Margin="0,0,0,4" Padding="8,4" Click="SelectWindow_Click" Visibility="Collapsed" Content="Select all in window" AutomationProperties.Name="Select all in window" AutomationProperties.AutomationId="SelectWindowButton"/></local:TimeWindowChooser.Trailing>
+           <local:TimeWindowChooser.Trailing><Button Margin="0,0,0,4" Padding="8,4" Click="SelectWindow_Click" Visibility="Collapsed" Content="Load and select window" AutomationProperties.Name="Load and select window" AutomationProperties.AutomationId="SelectWindowButton"/></local:TimeWindowChooser.Trailing>
           </local:TimeWindowChooser>
           <local:TimeStrip x:Name="TimeWindowStrip" Margin="0,8,0,0" Bars="{Binding Bars}" Ticks="{Binding Ticks}" StartFraction="{Binding StartFraction, Mode=OneWay}" EndFraction="{Binding EndFraction, Mode=OneWay}" StartLabel="{Binding StartLabel}" EndLabel="{Binding EndLabel}" HasWindow="{Binding HasWindow}" AutomationProperties.Name="Time strip: drag a line, or use Left and Right to move the end and Shift with them to move the start" AutomationProperties.AutomationId="TimeWindowStrip"/>
+          <StackPanel x:Name="TimeWindowLoadedNote" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+           <Path Data="{StaticResource InfoGeometry}" Stroke="{DynamicResource SecondaryBrush}" StrokeThickness="1.2" Width="12" Height="12" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+           <TextBlock x:Name="TimeWindowLoadedNoteText" Style="{StaticResource DialogCaption}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="TimeWindowLoadedNote"/>
+          </StackPanel>
          </StackPanel>
        </Border>
       </Popup>

@@ -9,27 +9,6 @@ public sealed class TimeWindowsTests
     private static DateTimeOffset At(int hour, int minute, int dayOffset = 0) => Day.AddDays(dayOffset).AddHours(hour).AddMinutes(minute);
 
     [Fact]
-    public void Found_windows_are_runs_split_by_gaps_longer_than_the_setting_newest_first()
-    {
-        DateTimeOffset[] times = [At(10, 2), At(10, 40), At(11, 58), At(14, 10), At(14, 35), At(22, 40, -1), At(23, 5, -1)];
-
-        var found = TimeWindows.Found(times, TimeSpan.FromMinutes(90));
-
-        Assert.Equal(
-            [(At(14, 10), At(14, 35), 2), (At(10, 2), At(11, 58), 3), (At(22, 40, -1), At(23, 5, -1), 2)],
-            found.Select(window => (window.Window.Start, window.Window.End, window.Count)));
-    }
-
-    [Fact]
-    public void A_gap_exactly_the_setting_keeps_the_run_together()
-    {
-        var found = TimeWindows.Found([At(10, 0), At(10, 15), At(10, 31)], TimeSpan.FromMinutes(15));
-
-        Assert.Equal([(At(10, 31), At(10, 31), 1), (At(10, 0), At(10, 15), 2)],
-            found.Select(window => (window.Window.Start, window.Window.End, window.Count)));
-    }
-
-    [Fact]
     public void Presets_end_now_and_use_the_display_zone_for_today_and_yesterday()
     {
         var now = At(15, 30);

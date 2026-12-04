@@ -622,8 +622,8 @@ public sealed partial class ReplayWindowsTests
                 var popup = (System.Windows.Controls.Primitives.Popup)window.FindName("HistoryTimeWindowPopup")!;
                 PumpUntil(dispatcher, () => popup.IsOpen, "the time window panel to open");
                 popup.Child.UpdateLayout();
-                var chip = Descendants(popup.Child).OfType<Button>().Single(button => button.DataContext is TimeWindowChoice { Count: 5 });
-                Assert.EndsWith(" · 5 replays", ((TimeWindowChoice)chip.DataContext).Label, StringComparison.Ordinal);
+                Assert.DoesNotContain(Descendants(popup.Child).OfType<Button>(), button => button.DataContext is TimeWindowChoice choice && choice.Label.Contains(" · "));
+                var chip = Descendants(popup.Child).OfType<Button>().Single(button => button.DataContext is TimeWindowChoice { Label: "Last 1 h" });
                 ((IInvokeProvider)new ButtonAutomationPeer(chip).GetPattern(PatternInterface.Invoke)!).Invoke();
                 SettleHistoryLayout(dispatcher, window);
 
@@ -638,7 +638,7 @@ public sealed partial class ReplayWindowsTests
                     Assert.Equal(Visibility.Visible, button.Visibility);
                     Assert.True(button.IsEnabled, name);
                 }
-                Assert.Equal("Sent (UTC) : 09:29–09:30", System.Windows.Automation.AutomationProperties.GetName((Button)pill.Child));
+                Assert.Equal("Sent (UTC) : 08:30–09:30", System.Windows.Automation.AutomationProperties.GetName((Button)pill.Child));
                 popup.IsOpen = false;
                 SettleHistoryLayout(dispatcher, window);
                 Capture(window, "Time-windows-2-history-window-chosen-1060x640.png");

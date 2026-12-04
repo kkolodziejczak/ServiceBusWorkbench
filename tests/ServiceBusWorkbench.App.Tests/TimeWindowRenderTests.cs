@@ -40,7 +40,7 @@ public sealed class TimeWindowRenderTests
     [InlineData(1100, 800)]
     [InlineData(980, 640)]
     [Trait("TestCategory", "UiRender")]
-    public void Choosing_a_found_window_checks_its_messages_and_shows_the_span_and_select_all(int width, int height) => OnSta(() =>
+    public void Choosing_a_window_checks_its_messages_and_shows_the_span_and_load_and_select(int width, int height) => OnSta(() =>
     {
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()), null, (_, _) => null!, BaselineClock.Instance);
@@ -64,12 +64,13 @@ public sealed class TimeWindowRenderTests
             popup.Child.UpdateLayout();
             var chooser = (TimeWindowChooser)window.FindName("TimeWindowChooser");
             var selectWindow = (Button)chooser.Trailing!;
-            var found = (ItemsControl)Part(chooser, "TimeWindowFound");
-            Assert.Equal(["2026-07-21 14:10–14:14 · 5", "2026-07-21 10:02–10:21 · 20"],
-                found.Items.Cast<TimeWindowChoice>().Select(choice => choice.Label));
+            Assert.Equal(["Last 1 h", "Last 4 h", "Today", "Yesterday"],
+                ((ItemsControl)Part(chooser, "TimeWindowPresets")).Items.Cast<TimeWindowChoice>().Select(choice => choice.Label));
             Assert.Equal(Visibility.Collapsed, selectWindow.Visibility);
+            // All 25 messages are loaded, so there is no note about unloaded ones.
+            Assert.Equal(Visibility.Collapsed, ((FrameworkElement)window.FindName("TimeWindowLoadedNote")).Visibility);
 
-            Invoke(Descendants<Button>(found).Single(button => ((TimeWindowChoice)button.DataContext).Count == 20));
+            ((TimeWindowPicker)chooser.DataContext).Choose(new(Day.AddHours(10).AddMinutes(2), Day.AddHours(10).AddMinutes(21)));
             Wait(() => workspace.Browse.SelectedCount == 20);
 
             Assert.Equal(Enumerable.Range(1, 20).Select(sequence => (long)sequence),
@@ -80,6 +81,7 @@ public sealed class TimeWindowRenderTests
             Assert.Equal("Enqueued (UTC) : 10:02–10:21", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
             Assert.Equal(Visibility.Collapsed, ((TextBlock)window.FindName("SelectedCountText")).Visibility);
             Assert.Equal(Visibility.Visible, selectWindow.Visibility);
+            Assert.Equal("Load and select window", selectWindow.Content);
             window.UpdateLayout();
             popup.Child.UpdateLayout();
             foreach (var element in new[] { Part(chooser, "TimeWindowFrom"), Part(chooser, "TimeWindowTo"),
@@ -189,6 +191,18 @@ public sealed class TimeWindowRenderTests
             Assert.Equal("Load 50", loadButton.Content);
             Assert.True(amountButton.IsVisible);
 
+            Invoke((Button)((Border)window.FindName("TimeWindowPill")).Child);
+            var timePopup = (Popup)window.FindName("TimeWindowPopup");
+            Wait(() => timePopup.IsOpen);
+            timePopup.Child.UpdateLayout();
+            var note = (FrameworkElement)window.FindName("TimeWindowLoadedNote");
+            Assert.Equal(Visibility.Visible, note.Visibility);
+            Assert.Equal("Only the 50 loaded messages are shown. Load and select window loads the rest of the window.",
+                ((TextBlock)window.FindName("TimeWindowLoadedNoteText")).Text);
+            AssertInside((FrameworkElement)timePopup.Child, note);
+            VisualBaseline.AssertMatches(window, $"time-windows-note-{width}x{height}", timePopup);
+            timePopup.IsOpen = false;
+
             Invoke(amountButton);
             // The automation click is queued, so the menu appears a moment later.
             Wait(() => amountButton.ContextMenu is { IsOpen: true });
@@ -203,6 +217,7 @@ public sealed class TimeWindowRenderTests
             Wait(() => !loadButton.IsEnabled);
             Assert.Equal("Load 1,000", loadButton.Content);
             Assert.Equal(1_000, workspace.Preferences.LoadAmount);
+            Assert.Equal(Visibility.Collapsed, ((FrameworkElement)window.FindName("TimeWindowLoadedNote")).Visibility);
             window.UpdateLayout();
             foreach (string name in new[] { "DeleteButton", "LoadSplit" })
                 AssertInside(window, (FrameworkElement)window.FindName(name));

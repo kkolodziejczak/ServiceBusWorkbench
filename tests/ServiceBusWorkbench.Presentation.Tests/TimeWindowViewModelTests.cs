@@ -31,17 +31,14 @@ public sealed class TimeWindowViewModelTests
     private static string Text(DateTimeOffset instant) => DateDisplay.Timestamp(instant, DateDisplayFormat.Windows, seconds: false);
 
     [Fact]
-    public async Task Found_windows_are_the_runs_among_loaded_dead_letters_and_one_click_checks_exactly_that_run()
+    public async Task A_chosen_window_checks_exactly_the_loaded_messages_inside_it()
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
 
         Assert.True(windows.IsAvailable);
-        Assert.Equal([(At(13, 0), At(13, 9), 10), (At(10, 0), At(10, 39), 40)],
-            windows.Picker.Found.Select(found => (found.Window.Start, found.Window.End, found.Count)));
-        Assert.EndsWith("10:00–10:39 · 40", windows.Picker.Found[1].Label);
 
-        windows.Picker.Choose(windows.Picker.Found[1].Window);
+        windows.Picker.Choose(new(At(10, 0), At(10, 39)));
 
         Assert.Equal(Enumerable.Range(1, 40).Select(sequence => (long)sequence), Checked(fixture));
         Assert.Equal("40 selected · 10:00–10:39 UTC", windows.Summary);
@@ -73,7 +70,7 @@ public sealed class TimeWindowViewModelTests
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
-        windows.Picker.Choose(windows.Picker.Found[1].Window);
+        windows.Picker.Choose(new(At(10, 0), At(10, 39)));
         double span = (windows.Picker.Range.End - windows.Picker.Range.Start).Ticks;
 
         windows.Picker.MoveEnd((At(10, 20).AddSeconds(20) - windows.Picker.Range.Start).Ticks / span);
@@ -129,7 +126,23 @@ public sealed class TimeWindowViewModelTests
         await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: false);
 
         Assert.False(windows.IsAvailable);
-        Assert.Empty(windows.Picker.Found);
+        Assert.Empty(windows.Picker.Bars.Where(bar => bar.Height > 0));
+    }
+
+    [Fact]
+    public async Task A_note_says_only_the_loaded_messages_are_shown_until_the_whole_list_is_loaded()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+
+        Assert.Equal("Only the 50 loaded messages are shown. Load and select window loads the rest of the window.", windows.LoadedNote);
+
+        await fixture.Workspace.Browse.LoadMoreAsync();
+        Assert.StartsWith("Only the 100 loaded messages", windows.LoadedNote);
+
+        await fixture.Workspace.Browse.LoadPagesAsync(_ => true, CancellationToken.None);
+        Assert.Equal(160, fixture.Rows.Count);
+        Assert.Null(windows.LoadedNote);
     }
 
     [Fact]
@@ -137,7 +150,7 @@ public sealed class TimeWindowViewModelTests
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
-        windows.Picker.Choose(windows.Picker.Found[0].Window);
+        windows.Picker.Choose(new(At(13, 0), At(13, 9)));
 
         Assert.Equal(TimeWindowPicker.BarCount, windows.Picker.Bars.Count);
         Assert.Contains(windows.Picker.Bars, bar => bar.Height == 1);

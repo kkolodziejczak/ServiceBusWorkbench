@@ -100,6 +100,5 @@ public sealed class MessageListFilterViewModelTests
 
         Assert.Equal(16, fixture.Workspace.Browse.SelectedCount);
         Assert.All(fixture.Rows.Where(row => row.IsSelected), row => Assert.False(row.IsFilteredOut));
-        Assert.Equal(16, windows.Picker.Found.Sum(found => found.Count));
     }
 }
