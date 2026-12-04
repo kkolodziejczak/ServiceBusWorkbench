@@ -152,3 +152,9 @@ Inspector action alignment: `InspectorToolbar_SizeChanged` in [InvestigationWind
 | Shared persisted column order independent of visibility | adapt | `src/ServiceBusWorkbench.Presentation/Investigation/MessageColumnCatalog.cs` (`NormalizeOrder`, `ReorderVisible`); `src/ServiceBusWorkbench.App/Investigation/InvestigationWindow.ColumnOrder.cs` (`ApplyColumnOrder`, `ColumnMove_Click`) |
 
 | Order-aware message table sizing | adapt | `src/ServiceBusWorkbench.App/Investigation/InvestigationWindow.Layout.cs` (`FitMessageIdentityColumns`); `src/ServiceBusWorkbench.App/Investigation/Resources/SharedStyles.xaml` (`InvestigationMessageCell`) |
+| One app instance per settings file: a named mutex and an activation event keyed by a path | shared | `src/ServiceBusWorkbench.App/SingleInstance.cs`; wired in `App.xaml.cs` |
+| A paged load that reports how it ended (finished, stopped by the user, interrupted by another read or a new list) | shared | `src/ServiceBusWorkbench.Presentation/Investigation/MessageBrowseWorkflow.cs` `LoadPagesAsync` / `PagesLoaded` |
+| A calendar day in a display zone with the right offset at each midnight (23 or 25 hours on clock changes) | shared | `src/ServiceBusWorkbench.Presentation/Investigation/TimeWindows.cs` `DayOf` |
+| Choosing which of two draggable lines a press moves, including lines on one spot | example | `src/ServiceBusWorkbench.App/Investigation/TimeStrip.cs` `Dragged` |
+| Raising progress of background broker work on the thread that started it | adapt | `src/ServiceBusWorkbench.Presentation/Investigation/InvestigationWorkspace.ReplayObservation.cs` `OnContext` |
+| Telling a locked DLQ message from a gone one with a peek by sequence number before waiting for its lock | adapt | `src/ServiceBusWorkbench.Core/Investigation/DlqDeliveryDeleter.cs` (`IDlqDeleteReceiver.PeekAsync`) |

@@ -138,7 +138,7 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
-    public async Task CheckStatus_PausedNoticeEndsWhenTheHistoryNoLongerHoldsItsReplays()
+    public async Task CheckStatus_PausedNoticeStaysWhileTheHistoryStillHoldsItsReplays()
     {
         var delivery = OriginalDelivery();
         var attempt = Attempt(delivery, Family(delivery), 1, "replay-one");
@@ -150,10 +150,12 @@ public sealed class ReplayHistoryCleanupTests
         await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory);
         Assert.Equal(new ReplayStatusCheck(1_000, 1, false), workspace.StatusCheck);
 
+        // The paused check was not complete, so deleting the copy keeps the row (DEC-070 as amended) and the check can
+        // still continue for it.
         await workspace.DeleteAsync([Delivery(copy)]);
 
-        Assert.Empty(workspace.CurrentReplayHistory);
-        Assert.Null(workspace.StatusCheck);
+        Assert.Single(workspace.CurrentReplayHistory);
+        Assert.Equal(new ReplayStatusCheck(1_000, 1, false), workspace.StatusCheck);
     }
 
     [Fact]
@@ -695,6 +697,29 @@ public sealed class ReplayHistoryCleanupTests
         Assert.Equal(ReplayOriginalStatus.Retained, saved.OriginalStatus);
         Assert.Equal(attempt.Reservation, saved.Reservation);
         Assert.Empty(workspace.CurrentReplayHistory);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeletingACopyKeepsTheRowWhenNoCompleteCheckSawOnlyThatCopy(bool checkedIncompletely)
+    {
+        // A topic replay may have copies in subscriptions no check has read, so only a complete check proves the deleted
+        // copy was the last one.
+        var original = OriginalDelivery();
+        var observation = checkedIncompletely ? DlqCopyObservation() with { IsComplete = false, Limitation = "Paused" } : null;
+        var attempt = Attempt(original, Family(original), 1, "replay-one") with { Observation = observation };
+        var store = new Store(attempt);
+        var copy = CopyReceived("replay-one", 30);
+        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
+
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        var saved = Assert.Single(store.Saved.ReplayAttempts);
+        Assert.False(saved.HiddenFromHistory);
+        Assert.True(saved.CopySeen);
+        Assert.Empty(saved.Observation?.Locations ?? []);
+        Assert.Single(workspace.CurrentReplayHistory);
     }
 
     [Fact]

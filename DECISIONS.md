@@ -98,6 +98,10 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-079 | accepted | DLQ | A time window is a preview until Apply loads what it is missing and checks it; Cancel puts back the applied one |
 | DEC-080 | accepted | DLQ | The time window panel opens on today, midnight to midnight; the strip axis labels days with dates |
 | DEC-081 | accepted | DLQ | A Custom chip after the presets marks a window the user typed or dragged |
+| DEC-082 | accepted | Replay | A reviewed replay ID must be unique: not the original's ID, not used by any replay in the namespace's history, not repeated in the batch |
+| DEC-083 | accepted | Replay | A replay copy's absence unlocks Delete original only after a check once saw that copy |
+| DEC-084 | accepted | App | One app instance per profile store; a second launch brings the running window to the front |
+| DEC-085 | accepted | Connections | The administration endpoint must be on the runtime endpoint's host; only the port may differ |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -582,6 +586,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: `DlqDeliveryDeleter` keeps 10,000 read messages and 30 seconds per round, not per delete, and starts another round while the last one deleted something and some targets were cut short. When locks held by other messages hide targets, it waits for those locks once (up to 1 minute) and tries again. Messages it does not delete are released 16 at a time. A banner above the list shows "Deleting n of N · round r", a bar and Stop while it runs, and the result, rounds, duration and read count when it ends, with Close.
 - Because: one 30 second, 10,000-message pass could not reach every target in a deep DLQ, gave no feedback during the wait, and the lock warning did not say that nothing was changed or when the messages return.
 - Consequences: a delete over a deep DLQ can take minutes and stays stoppable; it stops by itself when a round deletes nothing, so targets beyond the first 10,000 other messages are still reported as not deleted. Each deleted row leaves the list as soon as it is confirmed. The lock warning now reads "Some other DLQ messages stay locked until their lock expires, usually within 1 min. Nothing was changed; they become available again by themselves."
+- Amended 2026-12-04 after the branch review: Each queue gets an equal share of a round's 10,000 reads; a round that reads its limit and deletes nothing is followed by one that reads twice as far, up to 100,000 reads per delete. A target still in its queue but not receivable (found by a peek), whoever holds its lock, gets the one lock wait; a target that is gone ends without it. Complete has its own 10 s limit, so Stop never cancels one already sent. Release gets 10 s plus 5 ms per held message. Deletions queued while the window is busy leave the list together.
 
 ## DEC-070 - Deleting a replay copy hides its history row unless other copies were seen
 
@@ -589,6 +594,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: after a delete, every confirmed DLQ delivery whose message ID is a sent or uncertain attempt's replay ID, in that attempt's destination, hides the attempt's row, as Remove from history does. When the attempt's latest check saw other copies, the row stays and its locations drop the deleted copy.
 - Because: the delete already proves the copy is gone, so asking the user to check and remove each row again added hundreds of clicks without new information.
 - Consequences: a topic replay whose other subscriptions were never checked hides with its first deleted copy. Uncertain, unavailable and stopped deletes change no row. Rows of copies deleted before this change still need Check status and Remove from history. The lineage stays, so Delete original still sees every sibling.
+- Amended 2026-12-04 after the branch review: A row is hidden only when the replay's latest check was complete and saw only the copies now deleted (the user's answer 5a); a never-checked or partly checked replay keeps its row and drops the deleted copy, because a topic replay may have copies in subscriptions no check read. Deleting a copy also marks it seen (DEC-083) and drops its sighting in either bucket, matched by sequence number.
 
 ## DEC-071 - Check status reads only the replay destinations and continues where the last press stopped
 
@@ -596,6 +602,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: Check status reads only the queues and topic subscriptions the listed replays were sent to. Each press reads up to the Search delivery and time limits; when it stops there, the rows keep what was found and the next press continues from the same position, while the replays and the connection are the same. The history notice shows "Checking status · n messages read in d replay destinations so far." and, when paused, that Check status continues from there.
 - Because: replay copies can only be in their destination, and restarting from the first message on every press meant a namespace larger than the limits could never be checked completely.
 - Consequences: a copy auto-forwarded out of its destination is not found, as copies forwarded outside the namespace already were not; discovery does not report forwarding. A paused check that covered copies early may show a copy that has since moved until the check completes. Replaying new messages, reconnecting or a completed check starts the next press from the beginning. The Settings limits keep applying per press.
+- Amended 2026-12-04 after the branch review: Absence needs one press that read Active and the DLQ of every destination; presence still continues across presses. A paused check continues only for the same replay IDs in the same destinations, otherwise it starts over. A destination missing from discovery is unavailable, never absent. The paused notice shows only while the check can continue for the current history.
 
 ## DEC-072 - A time window checks the loaded dead letters inside it; found windows split at a 15 min gap
 
@@ -605,6 +612,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: above a dead-letter list, found windows are runs of loaded messages whose enqueue times are no more than the gap apart (the newest three), next to the presets Last 1 h, Last 4 h, Today and Yesterday, From and To, and a strip of message bars whose two lines set the window. A window checks exactly the loaded messages inside it and unchecks the rest; To includes its whole minute. Select all in window loads pages until one has no message at or before the window's end, then checks the window again; while it loads it reads "Stop loading (n loaded)". Shift+click checks the rows from the last clicked row as the list shows them, and Ctrl+click checks or unchecks one.
 - Because: the list loads 50 messages a page, so selecting a period by hand meant paging and ticking hundreds of rows; the enqueue times already show where an import started and stopped.
 - Consequences: found windows and the strip describe loaded messages only, until Select all in window loads more. Select all in window sits in the panel beside From and To instead of the list footer, where a third button squeezed the count text at narrow widths. The approved Custom… button is left out because From and To already take any period. Times use the app's date format and the UTC or Local display; the summary uses an en dash because the bundled font has no arrow.
+- Amended 2026-12-04 after the branch review: A dragged end takes its whole minute, like To; lines cannot be dragged into the strip's margin; lines on one spot separate by the side of the press or the first move.
 
 ## DEC-073 - Replay history selects replays by time window and finds or checks only those
 
@@ -619,6 +627,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: a filter bar of pills sits above the message list and Replay history. A pill is a property (system, or application properties found on loaded messages), = or ≠ or contains, and values picked from the loaded items with their counts or typed. Values of one pill match with or; pills match with and. Only loaded items are filtered, and the bar says how many are loaded and how many match; Load all reads every remaining page in a loop and can be stopped. Rows a filter hides are unchecked and cannot be checked, so Delete, Replay and time windows act only on rows that can be seen. Timestamps in the lists show on two lines, split between the date and the time in the order the chosen date format writes them.
 - Because: "No compromises, it needs to be good and fast"; filtering what is in memory is fast, and Load all covers the rest.
 - Consequences: values compare with the text the list shows. The time window becomes the first pill and opens its panel as a dropdown, which also keeps the list visible at small window sizes, so the enqueue time is not offered as a property. Load all sits in the list footer beside Load more, as the user asked after [Filters 1 v2](specs/message-library/design/proposed/filters-1-v2.png) (recorded in [v3](specs/message-library/design/proposed/filters-1-v3.png)), and is hidden for search results, which continue with their own button. In Replay history the filters cover observed state, original source, send status and original; Find all replays and Check status act on the replays the filters show, and rows stay selected by highlight, without checkboxes. Not equal reads "!=" because the bundled font has no not-equal sign. Search results are filtered too, but their view has no list toolbar, so the bar shows only for browsed lists.
+- Amended 2026-12-04 after the branch review: contains with (none) matches missing values; the filter editor offers every application key (the 256 cap applies to columns only); pills are kept through list switches. The check-all box counts only the rows the filters show.
 
 ## DEC-075 - Enter runs a dialog's action and Esc cancels; the delete dialog still needs DELETE typed first
 
@@ -626,6 +635,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: in every dialog the action button is the default (Enter) and Cancel only answers Esc. Initial focus goes to what is used first: the DELETE field in Delete messages, otherwise the action button. This covers Delete messages, the profile warning (production profiles, Remove from history), Replay review, Settings (Done), Watch settings (Done) and the Workbench's cancel scheduled messages; Save changes, Template location and the filter editor already worked this way.
 - Because: Enter after typing the confirmation is how people finish a dialog; landing on Cancel throws the typed confirmation away.
 - Consequences: supersedes the earlier unrecorded rule that Cancel was the default in Delete messages and the profile warning. The typed DELETE stays the guard for deleting, because Delete is disabled until it matches exactly. A dialog with a multi-line field keeps Enter in that field.
+- Amended 2026-12-04 after the branch review: Watch settings Done also answers Esc.
 
 ## DEC-076 - The delete banner shows counts only; a lock note closes itself after a minute and the list refreshes
 
@@ -633,6 +643,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: the running banner shows its title and progress bar only; the summary shows its title only. When locks the delete could not release remain, the summary carries the note "Some messages are still locked. They will be available again in about a minute." and, one minute later, closes by itself and the list is read again, unless it was closed or replaced first.
 - Because: the counts are what people act on; how rounds read the queue is an implementation detail.
 - Consequences: supersedes the round explanation and the "read to find these" detail of DEC-069. The Activity log still lists every delivery not deleted. The title keeps "round N" without a total, because the number of rounds is not known in advance.
+- Amended 2026-12-04 after the branch review: The lock-note minute starts when the summary appears. The title adds "· n uncertain". The summary closes when another list or profile is shown; after a disconnect it reads "Stopped: …", after a profile switch only the Activity log carries the result.
 
 ## DEC-077 - One split Load button loads a remembered amount: 50, 100, 200, 1,000 or all
 
@@ -654,6 +665,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: in the DLQ list's time window panel, the handles, presets and From/To set a preview on the strip; the list, its checks and the pill keep the applied window. Apply, right aligned under the strip with Cancel, loads pages until one has no message at or before the window's end, checks exactly the loaded messages inside it, makes it the applied window and closes the panel; while it loads it reads "Stop (150 loaded)" and Stop applies the window to what is loaded. Cancel, Esc or a click outside close the panel and put back the applied window, or none; cancelling while Apply loads stops after the page being read and applies nothing. Apply is disabled without a window. While the list has more messages than are loaded, the note reads "50 of 412 messages loaded, so this window may be missing some. Apply loads them." (without "of 412" when the DLQ count is not above the loaded count) and disappears once the whole list is loaded.
 - Because: one button that both loads and applies replaces the separate load button, and dragging no longer rewrites the selection on every move.
 - Consequences: supersedes Load and select window from DEC-078 and the live checking of DEC-072. Apply reads one page past the window because a DLQ is in dead-letter order, not enqueue order, so one later message does not prove the window complete. Replay history keeps choosing live: it loads every replay at once and its panel has no Apply.
+- Amended 2026-12-04 after the branch review: Apply is disabled while From or To shows an error or another read of the list runs. It applies nothing after a failed page or when the list changes while it loads; only a user Stop applies what is loaded. It applies the window shown when loading ends. Cancel, Esc and a click outside cancel at once, so an Apply still loading never applies afterwards. Changing entity, bucket, profile or connection clears the applied window and the preview. A page filters the list and draws the strip once.
 
 ## DEC-080 - The time window panel opens on today, midnight to midnight; the strip axis labels days with dates
 
@@ -661,6 +673,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: opening the DLQ time window panel without an applied window previews Today, or, when no loaded message is from today, the whole day of the newest loaded message (the user's answer 2b, so the strip is not stretched over empty days); with an applied window, it shows that window. Today, in every time window panel, runs from midnight to the last moment before the next midnight in the display zone, like Yesterday; Last 1 h and Last 4 h still end now. The strip axis steps from minutes up to whole days, weeks and months, at most six ticks, and ticks a day or more apart show their date in the app's date format instead of 00:00.
 - Because: today is the usual question for a DLQ, and a day is midnight to midnight.
 - Consequences: the default is a preview, so opening the panel checks nothing until Apply (DEC-079). A past day matches no preset, so Custom is lit for it (DEC-081). Replay history's Today also covers the whole day, but its panel still opens without a window. No mockup was made: the panel looks as approved in v8 with today in From and To.
+- Amended 2026-12-04 after the branch review: Today and Yesterday follow the display zone's clock changes, so those days have 23 or 25 hours. Strip ticks over long ranges use multiples of the longest step, at most six. The loaded note uses the counted DLQ total on the emulator.
 
 ## DEC-081 - A Custom chip after the presets marks a window the user typed or dragged
 
@@ -668,3 +681,32 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: every time window chooser shows a Custom chip after Yesterday. It is filled like a current preset whenever the window matches no preset, as after typing From and To or dragging the lines; clicking it puts the cursor in From with its text selected.
 - Because: the chips then always say which kind of window is set.
 - Consequences: reverses the part of DEC-072 that left Custom out; the label has no ellipsis because it opens no dialog.
+- Amended 2026-12-04 after the branch review: A preset stays lit while time passes, until the window is set another way, while the display zone is unchanged.
+
+## DEC-082 - A reviewed replay ID must be unique: not the original's ID, not used by any replay in the namespace's history, not repeated in the batch
+
+- Status: accepted, 2026-12-04; the branch review found that two replays sharing an edited Message ID let a paused status check resume for the wrong destination and report a live copy absent, and that an ID equal to the original's hid the row when the original was deleted. The user chose to reject duplicates (2a).
+- Decision: the replay review shows an actionable message on a row whose ID is the original's message ID ("This is the original message's ID…"), is used by an earlier replay in Replay history of this namespace, hidden rows and other profiles included ("An earlier replay in Replay history uses this ID…"), or is used by another row of the batch ("Another copy in this replay uses this ID…"), each ending "Enter a new ID, or reset to the generated one." Sending refuses the same IDs as a guard. Generated IDs are already unique.
+- Because: status checks, row hiding and original cleanup all find a replay by its message ID.
+- Consequences: an ID can be reused only after its attempts are gone from the saved history.
+
+## DEC-083 - A replay copy's absence unlocks Delete original only after a check once saw that copy
+
+- Status: accepted, 2026-12-04; the branch review found that a topic replay matching no subscription, or one sent where no check ever saw it, read as absent and could unlock deleting the only copy of the message. The user chose to require a sighting (4a).
+- Decision: each replay attempt remembers whether a check ever saw its copy (CopySeen, saved with the attempt; older files count a saved location as seen; deleting the copy also counts). Absence unlocks Delete original only for a seen copy; a never-seen copy blocks it, and the row shows "Never seen" with "The replay was never seen in its destination."
+- Because: absence of a copy that was never seen does not prove it was processed.
+- Consequences: a replay consumed before anyone pressed Check status keeps its original blocked in Replay history; deleting the original from the DLQ list still works. A seen copy that later expires still reads as gone (open).
+
+## DEC-084 - One app instance per profile store; a second launch brings the running window to the front
+
+- Status: accepted, 2026-12-04; the branch review found that two running instances overwrite each other's saved replay history, which can drop the attempt that blocks Delete original. The user chose one instance (3a).
+- Decision: the app holds a named mutex derived from its profile-store path. A second launch with the same store signals the running instance, which brings its main window to the front, and exits; a launch with another --profile-store-path starts normally (UI smoke tests use their own paths).
+- Because: one writer per settings file keeps every save complete.
+- Consequences: see `src/ServiceBusWorkbench.App/SingleInstance.cs`.
+
+## DEC-085 - The administration endpoint must be on the runtime endpoint's host; only the port may differ
+
+- Status: accepted, 2026-12-04; the branch review found that an administration endpoint of another namespace made complete discovery miss replay destinations, which read as absence.
+- Decision: profile validation rejects an administration endpoint whose host differs from the runtime endpoint's; only the port may differ. The message focuses the Administration field (DEC-013).
+- Because: both endpoints must describe one namespace for discovery and status checks to agree.
+- Consequences: a profile pairing localhost with 127.0.0.1 must be edited to one host name.
