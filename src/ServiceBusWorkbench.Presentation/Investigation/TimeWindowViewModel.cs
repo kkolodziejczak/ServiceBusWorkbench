@@ -6,24 +6,28 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 
 /// <summary>
 /// Selects dead-letter messages by enqueue time (Time windows 1): a chosen window checks exactly the loaded messages
-/// inside it, and Select all in window loads pages until one ends after the window.
+/// inside it, and Select all in window loads pages until one ends after the window. Only the rows the list's filters
+/// show count.
 /// </summary>
 public sealed class TimeWindowViewModel : ObservableObject
 {
     private readonly InvestigationWorkspace workspace;
     private MessageBrowseWorkflow Browse => workspace.Browse;
-    private bool isAvailable, isLoading, stopLoading;
+    private CancellationTokenSource? loading;
+    private bool isAvailable;
     private int loaded;
 
-    public TimeWindowViewModel(InvestigationWorkspace workspace)
+    public TimeWindowViewModel(InvestigationWorkspace workspace, MessageListFilterViewModel filters)
     {
         this.workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        ArgumentNullException.ThrowIfNull(filters);
         Picker = new TimeWindowPicker(Times, () => workspace.Preferences, workspace.Clock,
             count => count.ToString("N0", CultureInfo.CurrentCulture),
             window => Browse.SetChecked(row => Enqueued(row) is { } time && window.Contains(time)));
         Picker.PropertyChanged += PickerChanged;
         Browse.PropertyChanged += BrowseChanged;
         workspace.PropertyChanged += WorkspaceChanged;
+        filters.Applied += Recompute;
         IsAvailable = Times().Count > 0;
     }
 
@@ -38,7 +42,7 @@ public sealed class TimeWindowViewModel : ObservableObject
     public string Summary => Picker.HasWindow
         ? $"{Browse.SelectedCount.ToString("N0", CultureInfo.CurrentCulture)} selected · {Picker.Span}" : "";
 
-    public bool IsLoading { get => isLoading; private set => SetProperty(ref isLoading, value); }
+    public bool IsLoading => loading is not null;
 
     /// <summary>How many messages are loaded while Select all in window reads more.</summary>
     public int Loaded { get => loaded; private set => SetProperty(ref loaded, value); }
@@ -46,31 +50,37 @@ public sealed class TimeWindowViewModel : ObservableObject
     /// <summary>Loads pages until one has no message at or before the window's end, then checks the window's messages.</summary>
     public async Task SelectAllInWindowAsync()
     {
-        if (Picker.Window is not { } window || IsLoading) return;
-        IsLoading = true;
-        stopLoading = false;
+        if (Picker.Window is not { } window || loading is not null) return;
+        using var stop = new CancellationTokenSource();
+        loading = stop;
+        OnPropertyChanged(nameof(IsLoading));
         try
         {
-            while (!stopLoading && Browse.CanLoadMore)
+            await Browse.LoadPagesAsync(added =>
             {
-                var before = Browse.Messages.Select(row => row.Key).ToHashSet();
-                await Browse.LoadMoreAsync();
                 Loaded = Browse.Messages.Count;
-                if (!Browse.Messages.Any(row => !before.Contains(row.Key) && Enqueued(row) <= window.End)) break;
-            }
+                return added.Any(row => Enqueued(row) <= window.End);
+            }, stop.Token);
         }
         finally
         {
-            IsLoading = false;
+            loading = null;
+            OnPropertyChanged(nameof(IsLoading));
             if (Picker.Window is { } current) Picker.Choose(current);
         }
     }
 
     /// <summary>Ends Select all in window after the page being read.</summary>
-    public void StopLoading() => stopLoading = true;
+    public void StopLoading() => loading?.Cancel();
 
-    private IReadOnlyList<DateTimeOffset> Times() =>
-        Browse.IsDeadLetter ? Browse.Messages.Select(Enqueued).OfType<DateTimeOffset>().ToArray() : [];
+    private IReadOnlyList<DateTimeOffset> Times() => Browse.IsDeadLetter
+        ? Browse.Messages.Where(row => !row.IsFilteredOut).Select(Enqueued).OfType<DateTimeOffset>().ToArray() : [];
+
+    private void Recompute()
+    {
+        Picker.Recompute();
+        IsAvailable = Times().Count > 0;
+    }
 
     private void PickerChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -80,11 +90,7 @@ public sealed class TimeWindowViewModel : ObservableObject
 
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary))
-        {
-            Picker.Recompute();
-            IsAvailable = Times().Count > 0;
-        }
+        if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary)) Recompute();
         else if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
     }
 

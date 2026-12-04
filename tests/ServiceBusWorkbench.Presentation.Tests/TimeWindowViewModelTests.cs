@@ -22,7 +22,7 @@ public sealed class TimeWindowViewModelTests
         var fixture = await WorkspaceFixture.OpenAsync();
         fixture.Peeks.DeadLetters = Runs(hours.Length == 0 ? [10, 13, 15, 16] : hours);
         await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
-        return (fixture, new TimeWindowViewModel(fixture.Workspace));
+        return (fixture, new TimeWindowViewModel(fixture.Workspace, new MessageListFilterViewModel(fixture.Workspace)));
     }
 
     private static long[] Checked(WorkspaceFixture fixture) =>

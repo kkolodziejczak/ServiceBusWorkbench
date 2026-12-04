@@ -289,7 +289,7 @@ public sealed class MessageSearchWorkflow : ObservableObject
         {
             foreach (MessageRow row in Messages)
             {
-                row.IsSelected = isChecked(row);
+                row.IsSelected = !row.IsFilteredOut && isChecked(row);
             }
         }
         finally { checkingAll = false; }

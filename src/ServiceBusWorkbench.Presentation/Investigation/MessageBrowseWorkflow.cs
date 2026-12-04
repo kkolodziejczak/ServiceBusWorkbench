@@ -297,6 +297,21 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Loads pages while there are more, until <paramref name="another"/> says no after a page or
+    /// <paramref name="stop"/> is cancelled; the page being read always finishes.
+    /// </summary>
+    /// <param name="another">Given the rows the last page added; returns whether to read the next page.</param>
+    public async Task LoadPagesAsync(Func<IReadOnlyList<MessageRow>, bool> another, CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested && CanLoadMore)
+        {
+            var before = Messages.Select(row => row.Key).ToHashSet();
+            await LoadMoreAsync();
+            if (!another(Messages.Where(row => !before.Contains(row.Key)).ToArray())) break;
+        }
+    }
+
     private int PageSize() => selectedEntity?.Kind switch
     {
         nameof(EntityKind.Topic) => preferences.TopicPageSize,
@@ -427,11 +442,14 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     /// <summary>Checks or unchecks every message and announces the new count once, not once per row.</summary>
     public void SetAllChecked(bool value) => SetChecked(_ => value);
 
-    /// <summary>Checks the messages <paramref name="isChecked"/> accepts, unchecks the rest, and announces the count once.</summary>
+    /// <summary>
+    /// Checks the shown messages <paramref name="isChecked"/> accepts, unchecks the rest and every hidden one, and
+    /// announces the count once.
+    /// </summary>
     public void SetChecked(Func<MessageRow, bool> isChecked)
     {
         checkingAll = true;
-        try { foreach (var row in Messages) row.IsSelected = isChecked(row); }
+        try { foreach (var row in Messages) row.IsSelected = !row.IsFilteredOut && isChecked(row); }
         finally { checkingAll = false; }
         OnPropertyChanged(nameof(SelectedCount));
     }

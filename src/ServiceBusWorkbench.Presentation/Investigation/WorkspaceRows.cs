@@ -57,7 +57,16 @@ public sealed class MessageRow : ObservableObject
     public DateTimeOffset? Enqueued => timeDisplay == TimestampDisplay.Local
         ? Delivery.Message.EnqueuedTime?.ToLocalTime() : Delivery.Message.EnqueuedTime?.ToUniversalTime();
     public string EnqueuedDisplay => Enqueued is { } instant ? DateDisplay.Timestamp(instant, dateFormat) : string.Empty;
+    /// <summary>The first half of <see cref="EnqueuedDisplay"/>, for its two-line cell.</summary>
+    public string EnqueuedFirstLine => Enqueued is { } instant ? DateDisplay.TimestampLines(instant, dateFormat).First : string.Empty;
+    /// <summary>The second half of <see cref="EnqueuedDisplay"/>, for its two-line cell.</summary>
+    public string EnqueuedSecondLine => Enqueued is { } instant ? DateDisplay.TimestampLines(instant, dateFormat).Second : string.Empty;
     public bool IsSelected { get => selected; set => SetProperty(ref selected, value); }
+
+    /// <summary>True while the list's filters hide this row; a hidden row is never checked.</summary>
+    public bool IsFilteredOut { get => filteredOut; set => SetProperty(ref filteredOut, value); }
+
+    private bool filteredOut;
     public void UpdateDelivery(MessageDelivery delivery)
     {
         ArgumentNullException.ThrowIfNull(delivery);
@@ -77,6 +86,8 @@ public sealed class MessageRow : ObservableObject
         OnPropertyChanged(nameof(DeadLetterReason));
         OnPropertyChanged(nameof(Enqueued));
         OnPropertyChanged(nameof(EnqueuedDisplay));
+        OnPropertyChanged(nameof(EnqueuedFirstLine));
+        OnPropertyChanged(nameof(EnqueuedSecondLine));
     }
 
     public void MarkRetainedAsUnobserved()
@@ -89,6 +100,8 @@ public sealed class MessageRow : ObservableObject
         this.dateFormat = dateFormat;
         OnPropertyChanged(nameof(Enqueued));
         OnPropertyChanged(nameof(EnqueuedDisplay));
+        OnPropertyChanged(nameof(EnqueuedFirstLine));
+        OnPropertyChanged(nameof(EnqueuedSecondLine));
     }
 }
 

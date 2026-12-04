@@ -28,6 +28,13 @@ public static class DateDisplay
         return DateTime.TryParseExact(text?.Trim(), DatePattern(format, culture) + " HH:mm", culture, DateTimeStyles.None, out value);
     }
 
-    public static string Timestamp(DateTimeOffset value, DateDisplayFormat format, bool seconds = true) =>
-        Date(value.DateTime, format) + value.ToString(seconds ? " HH:mm:ss" : " HH:mm", CultureInfo.CurrentCulture);
+    public static string Timestamp(DateTimeOffset value, DateDisplayFormat format, bool seconds = true)
+    {
+        var (first, second) = TimestampLines(value, format, seconds);
+        return first + " " + second;
+    }
+
+    /// <summary>The two halves of <see cref="Timestamp"/> in the order it writes them, for a cell that shows them on two lines.</summary>
+    public static (string First, string Second) TimestampLines(DateTimeOffset value, DateDisplayFormat format, bool seconds = true) =>
+        (Date(value.DateTime, format), value.ToString(seconds ? "HH:mm:ss" : "HH:mm", CultureInfo.CurrentCulture));
 }

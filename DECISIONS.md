@@ -90,6 +90,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-071 | accepted | Replay | Check status reads only the replay destinations and continues where the last press stopped |
 | DEC-072 | accepted | DLQ | A time window checks the loaded dead letters inside it; found windows split at a 15 min gap |
 | DEC-073 | accepted | Replay | Replay history selects replays by time window and finds or checks only those |
+| DEC-074 | accepted | DLQ | Lists filter loaded items by any property; hidden rows are unchecked; Load all reads every page |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -602,3 +603,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: Replay history offers the same found windows (grouped by when each replay was sent, same Settings gap), presets and From/To as the DLQ list. A chosen window selects its rows; Shift+click and Ctrl+click change the selection, and only the focused row shows its details. While a window is chosen, a counts line reads "412 replays · 318 back in DLQ · 47 still active · 47 not found · checked 11:58 UTC" for the selected rows, Find all replays becomes Find replays in window, and Check status of window checks the selected rows only. Check status still checks every replay.
 - Because: with hundreds of replays, finding or checking all of them took minutes and mixed unrelated runs; the send times already show which run a replay belongs to.
 - Consequences: the counts say "not found", the column's word, where the mockup said "not seen". History has no time strip, which the mockup did not show. A window check continues an earlier check only while its replays are part of that check (DEC-071).
+
+## DEC-074 - Lists filter loaded items by any property; hidden rows are unchecked; Load all reads every page
+
+- Status: accepted, 2026-12-04; the user asked for filtering like Azure Application Insights (pick a property, then values seen or a custom one), approved [Filters 1 v1](specs/message-library/design/proposed/filters-1-v1.png) and answered 1a, 2a, 3a, and that Replay history gets the same filters with the same components.
+- Decision: a filter bar of pills sits above the message list and Replay history. A pill is a property (system, or application properties found on loaded messages), = or ≠ or contains, and values picked from the loaded items with their counts or typed. Values of one pill match with or; pills match with and. Only loaded items are filtered, and the bar says how many are loaded and how many match; Load all reads every remaining page in a loop and can be stopped. Rows a filter hides are unchecked and cannot be checked, so Delete, Replay and time windows act only on rows that can be seen. Timestamps in the lists show on two lines, split between the date and the time in the order the chosen date format writes them.
+- Because: "No compromises, it needs to be good and fast"; filtering what is in memory is fast, and Load all covers the rest.
+- Consequences: values compare with the text the list shows, so a date is matched as it is displayed. The time window becomes the first pill and opens its panel as a dropdown, which also keeps the list visible at small window sizes.
