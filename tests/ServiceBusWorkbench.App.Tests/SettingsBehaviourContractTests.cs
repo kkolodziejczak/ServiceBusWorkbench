@@ -19,7 +19,7 @@ namespace ServiceBusWorkbench.App.Tests;
 public sealed class SettingsBehaviourContractTests
 {
     private const string PrimaryRuntime = "Endpoint=sb://primary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
-    private const string PrimaryAdministration = "Endpoint=sb://primary-admin.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
+    private const string PrimaryAdministration = "Endpoint=sb://primary-runtime.example:5300/;SharedAccessKeyName=Root;SharedAccessKey=secret";
 
     [Fact]
     [Trait("TestCategory", "UiRender")]
@@ -51,7 +51,7 @@ public sealed class SettingsBehaviourContractTests
             SelectConnections(window);
             ListBox profiles = Find<ListBox>(window, "ProfilesList");
             Find<TextBox>(window, "ProfileName").Text = "  Primary renamed  ";
-            Find<PasswordBox>(window, "RuntimeConnection").Password = "Endpoint=sb://edited.example/;SharedAccessKeyName=Root;SharedAccessKey=edited";
+            Find<PasswordBox>(window, "RuntimeConnection").Password = "Endpoint=sb://primary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=edited";
             Find<TextBox>(window, "ConnectionWarning").Text = "Edited warning";
 
             profiles.SelectedIndex = 1;
@@ -61,7 +61,7 @@ public sealed class SettingsBehaviourContractTests
             Drain();
 
             Assert.Equal("Primary renamed", Find<TextBox>(window, "ProfileName").Text);
-            Assert.Equal("Endpoint=sb://edited.example/;SharedAccessKeyName=Root;SharedAccessKey=edited",
+            Assert.Equal("Endpoint=sb://primary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=edited",
                 Find<PasswordBox>(window, "RuntimeConnection").Password);
             Assert.Equal(PrimaryAdministration, Find<PasswordBox>(window, "AdministrationConnection").Password);
             Assert.Equal("Edited warning", Find<TextBox>(window, "ConnectionWarning").Text);
@@ -171,7 +171,7 @@ public sealed class SettingsBehaviourContractTests
                 new InvestigationProfile("primary", new ConnectionProfile(firstProfileName, PrimaryRuntime, PrimaryAdministration), "#0069FA"),
                 new InvestigationProfile("secondary", new ConnectionProfile("Secondary workspace",
                     "Endpoint=sb://secondary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=secret",
-                    "Endpoint=sb://secondary-admin.example/;SharedAccessKeyName=Root;SharedAccessKey=secret"), "#7540BF")
+                    "Endpoint=sb://secondary-runtime.example:5300/;SharedAccessKeyName=Root;SharedAccessKey=secret"), "#7540BF")
             ],
             SelectedProfileId = "primary",
             QueuePageSize = 25,
