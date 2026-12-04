@@ -46,6 +46,36 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task CheckStatus_ContinuesWhereTheLastPressStoppedAndShowsHowFarItGot()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Attempt(delivery, Family(delivery), 1, "replay-found");
+        var store = new Store(attempt) { DeliveryBudget = 1_000 };
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.Active, Enumerable.Range(1, 1_500)
+            .Select(sequence => Message(sequence == 1_200 ? "replay-found" : $"other-{sequence}", sequence)).ToArray());
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+        var seen = new List<ReplayStatusCheck?>();
+        workspace.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(workspace.StatusCheck)) seen.Add(workspace.StatusCheck); };
+
+        await workspace.CheckReplayStatusAsync();
+
+        var paused = Assert.Single(store.Saved.ReplayAttempts).Observation!;
+        Assert.False(paused.IsComplete);
+        Assert.Empty(paused.Locations);
+        Assert.Equal(new ReplayStatusCheck(1_000, 1, false), workspace.StatusCheck);
+        Assert.Contains(seen, check => check is { IsRunning: true, ScannedDeliveries: > 0 });
+
+        await workspace.CheckReplayStatusAsync();
+
+        var finished = Assert.Single(store.Saved.ReplayAttempts).Observation!;
+        Assert.True(finished.IsComplete);
+        Assert.Equal(1_500, finished.ScannedDeliveries);
+        Assert.Equal(MessageBucket.Active, Assert.Single(finished.Locations).Bucket);
+        Assert.Null(workspace.StatusCheck);
+    }
+
+    [Fact]
     public async Task CheckStatus_PeekFailureIsIncompleteAndCannotCreateAbsence()
     {
         var delivery = OriginalDelivery();
@@ -622,6 +652,7 @@ public sealed class ReplayHistoryCleanupTests
             SelectedProfileId = "profile",
             ReplayAttempts = attempts
         };
+        public int DeliveryBudget { init => Saved = Saved with { SearchDeliveryBudget = value }; }
         public bool FailOriginalStatusSave { get; set; }
         public bool FailNextSave { get; set; }
         public void SeedReplayFamily(ReplayFamilyState family) => Saved = Saved with

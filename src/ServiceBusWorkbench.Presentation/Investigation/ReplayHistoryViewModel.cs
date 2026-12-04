@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -132,6 +133,7 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
     {
         if (e.PropertyName is nameof(IReplayHistorySource.Preferences) or nameof(IReplayHistorySource.IsConnected)
             or nameof(IReplayHistorySource.SelectedProfile) or nameof(IReplayHistorySource.CurrentReplayHistory)) onUiThread(Refresh);
+        else if (e.PropertyName == nameof(IReplayHistorySource.StatusCheck)) onUiThread(ShowStatusCheck);
     }
 
     private void Refresh()
@@ -144,10 +146,24 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
         InvestigationProfile profile = source.SelectedProfile;
         ProfileColorHex = profile.ColorHex;
         Summary = $"{profile.Connection.Name} · {refreshed.Length} attempts";
-        Notice = actionNotice ?? (refreshed.Length == 0 ? EmptyNotice : ObservedNotice);
+        Notice = actionNotice ?? StatusCheckNotice() ?? (refreshed.Length == 0 ? EmptyNotice : ObservedNotice);
         Rows = refreshed;
         SelectedRow = refreshed.FirstOrDefault(row => row.Attempt.AttemptId == selectedId) ?? refreshed.FirstOrDefault();
         UpdateActions();
+    }
+
+    private void ShowStatusCheck()
+    {
+        if (actionNotice is null) Notice = StatusCheckNotice() ?? (Rows.Count == 0 ? EmptyNotice : ObservedNotice);
+    }
+
+    private string? StatusCheckNotice()
+    {
+        if (source.StatusCheck is not { } check) return null;
+        string read = check.ScannedDeliveries.ToString("N0", CultureInfo.InvariantCulture);
+        string destinations = check.SourceCount == 1 ? "1 replay destination" : $"{check.SourceCount} replay destinations";
+        return check.IsRunning ? $"Checking status · {read} messages read in {destinations} so far."
+            : $"Status check paused after {read} messages in {destinations}; Check status continues from there.";
     }
 
     private void UpdateActions()

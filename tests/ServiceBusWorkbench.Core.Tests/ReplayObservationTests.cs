@@ -255,6 +255,96 @@ public sealed class ReplayObservationTests
         Assert.Equal(expectedLabel, Assert.Single(observation.Locations).State);
     }
 
+    [Fact]
+    public async Task A_status_scan_reads_only_the_replay_destinations()
+    {
+        EntityAddress events = new(EntityKind.Topic, "events");
+        var browser = new Browser(EntitySnapshot(true, Queue("orders"), Topic("events"), Subscription("billing", "events"),
+            Subscription("shipping", "events"), Topic("audit"), Subscription("archive", "audit")));
+        var service = new InMemoryMessageService();
+        var scan = new ReplayStatusScan(browser, service, ["replay-1"], [events], 12);
+
+        var batch = await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.True(Assert.Single(batch.Observations).Value.IsComplete);
+        Assert.Equal(2, scan.SourceCount);
+        Assert.All(service.Calls, call => Assert.Equal("events", call.Address.TopicName));
+        Assert.Equal(4, service.Calls.Select(call => (call.Address, call.Bucket)).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_status_scan_continues_where_the_last_press_stopped_and_keeps_what_it_found()
+    {
+        EntityAddress orders = new(EntityKind.Queue, "orders");
+        var service = new InMemoryMessageService();
+        service.Add(orders, MessageBucket.Active, Enumerable.Range(1, 250)
+            .Select(sequence => Message(sequence == 50 ? "replay-1" : $"other-{sequence}", sequence)).ToArray());
+        service.Add(orders, MessageBucket.DeadLetter, Message("replay-2", 10));
+        var starts = new List<long?>();
+        service.AfterPeek = (_, bucket, from) => { if (bucket == MessageBucket.Active) starts.Add(from); };
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service,
+            ["replay-1", "replay-2"], [orders], 12);
+        var progress = new List<int>();
+
+        var first = await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), new SynchronousProgress(progress.Add), CancellationToken.None);
+
+        Assert.False(first.Observations["replay-1"].IsComplete);
+        Assert.Contains("continues", first.Observations["replay-1"].Limitation);
+        Assert.Single(first.Observations["replay-1"].Locations);
+        Assert.Empty(first.Observations["replay-2"].Locations);
+        Assert.Equal(200, scan.ScannedDeliveries);
+        Assert.True(scan.CanContinue(["replay-2"], 12));
+        starts.Clear();
+
+        var second = await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), new SynchronousProgress(progress.Add), CancellationToken.None);
+
+        Assert.All(starts, start => Assert.True(start > 200));
+        Assert.True(second.Observations["replay-1"].IsComplete);
+        Assert.Equal(MessageBucket.Active, Assert.Single(second.Observations["replay-1"].Locations).Bucket);
+        Assert.Equal(MessageBucket.DeadLetter, Assert.Single(second.Observations["replay-2"].Locations).Bucket);
+        Assert.Equal(251, second.Observations["replay-2"].ScannedDeliveries);
+        Assert.Equal(251, progress[^1]);
+        Assert.Equal(progress.Order(), progress);
+        Assert.False(scan.CanContinue(["replay-2"], 12));
+    }
+
+    [Fact]
+    public async Task A_status_scan_cannot_continue_for_another_connection_or_a_new_replay()
+    {
+        EntityAddress orders = new(EntityKind.Queue, "orders");
+        var service = new InMemoryMessageService();
+        service.Add(orders, MessageBucket.Active, Enumerable.Range(1, 150).Select(sequence => Message($"m-{sequence}", sequence)).ToArray());
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, ["replay-1"], [orders], 12);
+
+        await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.True(scan.CanContinue(["replay-1"], 12));
+        Assert.False(scan.CanContinue(["replay-1"], 13));
+        Assert.False(scan.CanContinue(["replay-1", "replay-9"], 12));
+    }
+
+    [Fact]
+    public async Task An_unavailable_active_source_still_lets_the_press_read_the_dlqs_and_the_next_press_start_again()
+    {
+        EntityAddress orders = new(EntityKind.Queue, "orders");
+        var service = new InMemoryMessageService { Failure = (orders, MessageBucket.Active) };
+        service.Add(orders, MessageBucket.DeadLetter, Message("replay-1", 4));
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, ["replay-1"], [orders], 12);
+
+        var batch = await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        var observation = batch.Observations["replay-1"];
+        Assert.False(observation.IsComplete);
+        Assert.Equal(MessageBucket.DeadLetter, Assert.Single(observation.Locations).Bucket);
+        Assert.Equal(1, service.Calls.Count(call => call.Bucket == MessageBucket.Active));
+        Assert.False(scan.CanContinue(["replay-1"], 12));
+    }
+
+    private sealed class SynchronousProgress(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
     private static EntityDiscoverySnapshot EntitySnapshot(bool complete, params EntityObservation[] entities) =>
         new(entities, DateTimeOffset.UtcNow, complete, complete ? [] : ["Incomplete discovery."]);
 

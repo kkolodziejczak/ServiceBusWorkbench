@@ -83,10 +83,12 @@ public sealed class DeliverySearch
         }
     }
 
+    /// <param name="progress">Receives the number of deliveries read by this call, every page of 100.</param>
     public async Task<DeliverySearchResult> ScanNextAsync(
         int maxDeliveries = DefaultMaxDeliveries,
         TimeSpan? timeBudget = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<int>? progress = null)
     {
         ValidateLimits(maxDeliveries, timeBudget);
         TimeSpan budget = timeBudget ?? DefaultTimeBudget;
@@ -186,6 +188,7 @@ public sealed class DeliverySearch
                         source.Exhausted = true;
                     }
                     scanned++;
+                    if (scanned % BrokerBatchSize == 0) progress?.Report(scanned);
                     madeProgress = true;
                     operation.NextSourceIndex = (sourceIndex + 1) % operation.Sources.Count;
 

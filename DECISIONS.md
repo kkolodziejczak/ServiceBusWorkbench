@@ -87,6 +87,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-068 | accepted; delete part superseded by DEC-069 | Refresh and replay | Each refresh page has its own 30 s limit; delete limits and the history file stay |
 | DEC-069 | accepted | DLQ | Delete runs in rounds with progress and Stop, and releases other locks in parallel |
 | DEC-070 | accepted | Replay | Deleting a replay copy hides its history row unless other copies were seen |
+| DEC-071 | accepted | Replay | Check status reads only the replay destinations and continues where the last press stopped |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -578,3 +579,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: after a delete, every confirmed DLQ delivery whose message ID is a sent or uncertain attempt's replay ID, in that attempt's destination, hides the attempt's row, as Remove from history does. When the attempt's latest check saw other copies, the row stays and its locations drop the deleted copy.
 - Because: the delete already proves the copy is gone, so asking the user to check and remove each row again added hundreds of clicks without new information.
 - Consequences: a topic replay whose other subscriptions were never checked hides with its first deleted copy. Uncertain, unavailable and stopped deletes change no row. Rows of copies deleted before this change still need Check status and Remove from history. The lineage stays, so Delete original still sees every sibling.
+
+## DEC-071 - Check status reads only the replay destinations and continues where the last press stopped
+
+- Status: accepted, 2026-12-04; with 412 replays the check ended "Scan incomplete · Canceled · Partial coverage" on every press, because it read the whole namespace within the Search limits, and the user approved destinations-only, resumable checks with progress (plan answer 1a).
+- Decision: Check status reads only the queues and topic subscriptions the listed replays were sent to. Each press reads up to the Search delivery and time limits; when it stops there, the rows keep what was found and the next press continues from the same position, while the replays and the connection are the same. The history notice shows "Checking status · n messages read in d replay destinations so far." and, when paused, that Check status continues from there.
+- Because: replay copies can only be in their destination, and restarting from the first message on every press meant a namespace larger than the limits could never be checked completely.
+- Consequences: a copy auto-forwarded out of its destination is not found, as copies forwarded outside the namespace already were not; discovery does not report forwarding. A paused check that covered copies early may show a copy that has since moved until the check completes. Replaying new messages, reconnecting or a completed check starts the next press from the beginning. The Settings limits keep applying per press.

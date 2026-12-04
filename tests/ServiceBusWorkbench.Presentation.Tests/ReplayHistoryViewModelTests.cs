@@ -343,6 +343,26 @@ public sealed class ReplayHistoryViewModelTests
         Assert.Single(viewModel.Rows);
     }
 
+    [Fact]
+    public void The_notice_shows_how_far_the_status_check_read_and_that_the_next_press_continues()
+    {
+        var history = new FakeHistory(Attempt(1));
+        var viewModel = Open(history);
+
+        history.StatusCheck = new(2_500, 2, true);
+        history.Announce(nameof(IReplayHistorySource.StatusCheck));
+        Assert.Equal("Checking status · 2,500 messages read in 2 replay destinations so far.", viewModel.Notice);
+
+        history.StatusCheck = new(10_000, 1, false);
+        history.Announce(nameof(IReplayHistorySource.StatusCheck));
+        Assert.Equal("Status check paused after 10,000 messages in 1 replay destination; Check status continues from there.",
+            viewModel.Notice);
+
+        history.StatusCheck = null;
+        history.Announce(nameof(IReplayHistorySource.StatusCheck));
+        Assert.Equal(ObservedNotice, viewModel.Notice);
+    }
+
     private static ReplayHistoryViewModel Open(FakeHistory history, Func<IReadOnlyList<string>, Task>? find = null,
         Func<ReplayAttempt, Task>? findOriginal = null, Func<ReplayAttempt, Task>? deleteOriginal = null,
         Func<Task>? checkStatus = null, Action<string>? copyText = null, Action<Action>? onUiThread = null) =>
@@ -380,6 +400,8 @@ public sealed class ReplayHistoryViewModelTests
         public InvestigationProfile SelectedProfile => profile;
 
         public bool IsConnected { get; set; } = true;
+
+        public ReplayStatusCheck? StatusCheck { get; set; }
 
         public IReadOnlyList<ReplayAttempt> CurrentReplayHistory => Attempts.ToArray();
 

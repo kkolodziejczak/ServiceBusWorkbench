@@ -20,6 +20,9 @@ public interface IReplayHistorySource : INotifyPropertyChanged
     /// <summary>The selected profile's saved replay attempts.</summary>
     IReadOnlyList<ReplayAttempt> CurrentReplayHistory { get; }
 
+    /// <summary>The status check that is running or can continue; announced as it reads.</summary>
+    ReplayStatusCheck? StatusCheck { get; }
+
     bool CanRemoveReplayHistory(ReplayAttempt requested);
 
     bool CanReviewReplayOriginalCleanup(ReplayAttempt requested);
