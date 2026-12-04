@@ -26,7 +26,7 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
     {
         CreateSender = () => Sender;
         Workspace = new InvestigationWorkspace(Store,
-            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(this), _ => Peeks),
+            new BrokerConnectionWorkflow(() => new Factory(this), _ => new Browser(this), _ => Peeks),
             _ => CreateSender(), (_, _) => Receiver);
     }
 
@@ -44,15 +44,19 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
 
     public long OrdersDeadLetterCount { get; private init; } = 3;
 
+    /// <summary>Whether the broker reports message counts; the emulator does not, so the workspace counts deliveries.</summary>
+    public bool RuntimeCounts { get; private init; } = true;
+
     /// <summary>Runs before each namespace discovery; a discovery waits for it.</summary>
     public Func<Task> BeforeDiscovery { get; set; } = () => Task.CompletedTask;
 
     public IReadOnlyList<MessageRow> Rows => Workspace.Browse.Messages;
 
     /// <param name="deadLetterCount">The DLQ count the broker reports for the orders queue.</param>
-    public static async Task<WorkspaceFixture> OpenAsync(long deadLetterCount = 3)
+    /// <param name="runtimeCounts">Whether the broker reports counts at all.</param>
+    public static async Task<WorkspaceFixture> OpenAsync(long deadLetterCount = 3, bool runtimeCounts = true)
     {
-        var fixture = new WorkspaceFixture { OrdersDeadLetterCount = deadLetterCount };
+        var fixture = new WorkspaceFixture { OrdersDeadLetterCount = deadLetterCount, RuntimeCounts = runtimeCounts };
         await fixture.Workspace.InitializeAsync();
         if (!fixture.Workspace.IsConnected) await fixture.Workspace.ConnectAsync();
         await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
@@ -159,8 +163,9 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class Factory : IServiceBusClientFactory
+    private sealed class Factory(WorkspaceFixture fixture) : IServiceBusClientFactory
     {
+        public bool SupportsRuntimeCounts => fixture.RuntimeCounts;
         public ServiceBusAdministrationClient AdministrationClient => throw new InvalidOperationException();
         public ServiceBusClient RuntimeClient => throw new InvalidOperationException();
         public Task ConnectAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.CompletedTask;

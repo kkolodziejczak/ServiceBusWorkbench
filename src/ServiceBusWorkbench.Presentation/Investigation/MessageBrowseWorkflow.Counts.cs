@@ -12,6 +12,14 @@ public sealed partial class MessageBrowseWorkflow
     private readonly Dictionary<EntityAddress, EntityNode> countedNodes = [];
     private ObservedCountScanner? counter;
 
+    /// <summary>
+    /// How many dead letters the selected entity holds: the broker's count, or, where the broker gives none (the
+    /// emulator), the deliveries counted; null while unknown.
+    /// </summary>
+    public long? DeadLetterTotal => selectedEntity is null ? null : UsesObservedCounts
+        ? selectedEntity.GetObservedCount(MessageBucket.DeadLetter)?.Deliveries.Count
+        : selectedEntity.Observation?.Counts.DeadLetter.Value;
+
     private void CountFirstTime(EntityNode node)
     {
         if (counter is null) return;

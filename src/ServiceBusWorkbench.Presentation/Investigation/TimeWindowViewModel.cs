@@ -67,7 +67,7 @@ public sealed class TimeWindowViewModel : ObservableObject
         {
             if (!Browse.HasMore) return null;
             int count = Browse.Messages.Count;
-            string total = Browse.SelectedEntity?.Observation?.Counts.DeadLetter.Value is { } dlq && dlq > count
+            string total = Browse.DeadLetterTotal is { } dlq && dlq > count
                 ? $" of {dlq.ToString("N0", CultureInfo.CurrentCulture)}" : "";
             return $"{count.ToString("N0", CultureInfo.CurrentCulture)}{total} messages loaded, so this window may be missing some. Apply loads them.";
         }
