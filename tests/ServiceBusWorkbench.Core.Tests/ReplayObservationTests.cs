@@ -338,6 +338,30 @@ public sealed class ReplayObservationTests
     }
 
     [Fact]
+    public async Task A_press_that_could_not_discover_does_not_split_the_reads_of_the_next_one()
+    {
+        var browser = new FlakyBrowser(EntitySnapshot(true, Queue("orders")));
+        var scan = new ReplayStatusScan(browser, new InMemoryMessageService(), [("replay-1", Orders)], 12);
+        Assert.False((await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations["replay-1"].IsComplete);
+
+        var observation = (await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations["replay-1"];
+
+        Assert.True(observation.IsAbsent);
+    }
+
+    private sealed class FlakyBrowser(EntityDiscoverySnapshot snapshot) : IInvestigationEntityBrowser
+    {
+        private bool failed;
+
+        public Task<EntityDiscoverySnapshot> DiscoverAsync(CancellationToken cancellationToken)
+        {
+            if (failed) return Task.FromResult(snapshot);
+            failed = true;
+            return Task.FromException<EntityDiscoverySnapshot>(new InvalidOperationException("Discovery unavailable."));
+        }
+    }
+
+    [Fact]
     public async Task A_destination_missing_from_a_complete_discovery_is_unavailable_not_absent()
     {
         EntityAddress payments = new(EntityKind.Queue, "payments");

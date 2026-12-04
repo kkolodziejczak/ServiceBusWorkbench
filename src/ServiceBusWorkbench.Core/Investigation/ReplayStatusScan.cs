@@ -26,7 +26,7 @@ public sealed class ReplayStatusScan
     private bool discoveryIncomplete;
     private bool sourceFailed;
     private int bucket;
-    private int presses;
+    private int readingPresses;
 
     /// <param name="replays">Each replay's message ID and where it was sent.</param>
     public ReplayStatusScan(IInvestigationEntityBrowser browser, IServiceBusMessageService messages,
@@ -69,7 +69,6 @@ public sealed class ReplayStatusScan
     {
         if (maxDeliveries < 1 || timeBudget <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(maxDeliveries));
         if (ids.Count == 0) return new(new Dictionary<string, ReplayObservation>());
-        presses++;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeBudget);
         long startedAt = clock.GetTimestamp();
@@ -106,6 +105,7 @@ public sealed class ReplayStatusScan
     private async Task<string?> ReadAsync(int maxDeliveries, long startedAt, TimeSpan timeBudget, IProgress<int>? progress,
         CancellationToken cancellationToken)
     {
+        readingPresses++;
         int read = 0;
         while (!IsFinished)
         {
@@ -149,7 +149,7 @@ public sealed class ReplayStatusScan
 
         string? Limitation(string id) =>
             limitation ?? (unavailable[id].FirstOrDefault() is { } missing ? $"The replay destination {missing.Name} was not found in the namespace."
-                : locations[id].Any() || presses == 1 ? null : ReadInSeveralPresses);
+                : locations[id].Any() || readingPresses == 1 ? null : ReadInSeveralPresses);
 
         ReplayObservation Observation(ReplayLocation[] found, string? reason) =>
             new(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason);
