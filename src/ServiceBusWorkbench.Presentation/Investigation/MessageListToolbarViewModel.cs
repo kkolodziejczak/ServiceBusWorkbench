@@ -16,21 +16,24 @@ public sealed class MessageListToolbarViewModel
     }
 
     /// <summary>
-    /// The check-all box: checked when every message is checked, unchecked when none is, and <c>null</c> in between.
+    /// The check-all box: checked when every shown message is checked, unchecked when none is, and <c>null</c> in
+    /// between. Rows the filters hide are never checked, so they do not count.
     /// </summary>
     public bool? AllChecked
     {
         get
         {
-            var surface = workspace.Surface;
-            return surface.SelectedCount == 0 ? false : surface.SelectedCount == surface.Messages.Count ? true : null;
+            int selected = workspace.Surface.SelectedCount;
+            return selected == 0 ? false : selected == Shown() ? true : null;
         }
     }
 
     public bool CanCheckAll => workspace.Surface.Messages.Count > 0;
 
-    /// <summary>Checks every message unless all are checked; then unchecks them all.</summary>
-    public void ToggleAll() => workspace.Surface.SetAllChecked(workspace.Surface.SelectedCount < workspace.Surface.Messages.Count);
+    /// <summary>Checks every shown message unless all are checked; then unchecks them all.</summary>
+    public void ToggleAll() => workspace.Surface.SetAllChecked(workspace.Surface.SelectedCount < Shown());
+
+    private int Shown() => workspace.Surface.Messages.Count(row => !row.IsFilteredOut);
 
     /// <summary>
     /// Shift+click: checks the rows from <paramref name="anchor"/> to <paramref name="target"/> as the list shows them,

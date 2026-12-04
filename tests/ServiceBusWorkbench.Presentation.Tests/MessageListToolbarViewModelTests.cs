@@ -30,6 +30,24 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task The_check_all_box_counts_only_the_rows_the_filters_show()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var filters = new MessageListFilterViewModel(fixture.Workspace);
+        filters.Bar.BeginAdd();
+        filters.Bar.EditProperty = filters.Bar.Properties.Single(property => property.Id == "application:tenant");
+        filters.Bar.EditValues.Single(choice => choice.Value == "contoso").IsChecked = true;
+        filters.Bar.Apply(); // Only the first of the three rows is shown.
+
+        toolbar.ToggleAll();
+        Assert.True(toolbar.AllChecked);
+        toolbar.ToggleAll();
+        Assert.False(toolbar.AllChecked);
+        Assert.Equal(0, fixture.Workspace.Browse.SelectedCount);
+    }
+
+    [Fact]
     public async Task Shift_click_checks_everything_between_two_rows_in_view_order_and_ctrl_click_toggles_one()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
