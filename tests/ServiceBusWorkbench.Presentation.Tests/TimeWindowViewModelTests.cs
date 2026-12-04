@@ -259,6 +259,33 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task Another_bucket_or_connection_drops_the_applied_window_and_the_preview()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: false);
+
+        Assert.False(windows.HasWindow);
+        Assert.Equal("Enqueued (UTC) : Any time", windows.PillLabel);
+        Assert.Equal("", windows.Summary);
+        Assert.Null(windows.Picker.Window);
+
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        windows.Open();
+        Assert.Equal(new TimeWindow(Day, Day.AddDays(1).AddTicks(-1)), windows.Picker.Window); // Not the old window.
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+
+        await fixture.Workspace.DisconnectAsync();
+
+        Assert.False(windows.HasWindow);
+        Assert.Null(windows.Picker.Window);
+    }
+
+    [Fact]
     public async Task Apply_applies_nothing_when_a_page_fails()
     {
         var (fixture, windows) = await OpenAsync();

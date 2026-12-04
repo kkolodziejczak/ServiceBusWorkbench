@@ -16,6 +16,7 @@ public sealed class TimeWindowViewModel : ObservableObject
     private MessageBrowseWorkflow Browse => workspace.Browse;
     private CancellationTokenSource? loading;
     private TimeWindow? applied;
+    private (EntityNode? Entity, bool DeadLetter, long Connection, bool Connected) scope;
     private bool cancelled;
     private bool isAvailable;
     private int loaded;
@@ -33,6 +34,7 @@ public sealed class TimeWindowViewModel : ObservableObject
         Browse.PropertyChanged += BrowseChanged;
         workspace.PropertyChanged += WorkspaceChanged;
         filters.Applied += Recompute;
+        scope = ListScope();
         IsAvailable = Times().Count > 0;
     }
 
@@ -162,8 +164,27 @@ public sealed class TimeWindowViewModel : ObservableObject
         IsAvailable = Times().Count > 0;
     }
 
+    // The list's entity, bucket and connection; a profile switch disconnects first.
+    private (EntityNode? Entity, bool DeadLetter, long Connection, bool Connected) ListScope() =>
+        (Browse.SelectedEntity, Browse.IsDeadLetter, Browse.DiscoveryGeneration, Browse.IsConnected);
+
+    /// <summary>Another list forgets the window applied to the last one and its preview.</summary>
+    private void ForgetWindowOfOtherList()
+    {
+        var current = ListScope();
+        if (current == scope) return;
+        scope = current;
+        if (applied is null && Picker.Window is null) return;
+        applied = null;
+        Picker.Clear();
+        OnPropertyChanged(nameof(HasWindow));
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(PillLabel));
+    }
+
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)
     {
+        ForgetWindowOfOtherList();
         if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary)) Recompute();
         else if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
         else if (e.PropertyName == nameof(MessageBrowseWorkflow.IsBusy)) OnPropertyChanged(nameof(CanApply));
