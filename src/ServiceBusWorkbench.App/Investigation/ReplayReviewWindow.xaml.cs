@@ -22,7 +22,7 @@ public partial class ReplayReviewWindow : Window
         viewModel.Completed += accepted => DialogResult = accepted;
         viewModel.IdFocusRequested += FocusId;
         PreviewKeyDown += RevealEdgeRow;
-        Loaded += (_, _) => CancelButton.Focus();
+        Loaded += (_, _) => ReplayConfirmButton.Focus();
     }
 
     public IReadOnlyList<ReplayReviewRow> Rows => viewModel.Rows;

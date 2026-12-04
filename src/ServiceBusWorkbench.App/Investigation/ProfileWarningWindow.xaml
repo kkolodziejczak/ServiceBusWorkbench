@@ -13,8 +13,8 @@
    </ScrollViewer>
   </Border>
   <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
-   <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" IsDefault="True" Command="{Binding CancelCommand}" AutomationProperties.AutomationId="CancelButton" AutomationProperties.Name="Cancel"/>
-   <Button x:Name="ContinueButton" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Command="{Binding ContinueCommand}" AutomationProperties.AutomationId="ContinueButton" AutomationProperties.Name="{Binding ContinueLabel, Mode=OneTime}">
+   <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}" AutomationProperties.AutomationId="CancelButton" AutomationProperties.Name="Cancel"/>
+   <Button x:Name="ContinueButton" Style="{StaticResource PrimaryButton}" IsDefault="True" Margin="8,0,0,0" Command="{Binding ContinueCommand}" AutomationProperties.AutomationId="ContinueButton" AutomationProperties.Name="{Binding ContinueLabel, Mode=OneTime}">
     <StackPanel Orientation="Horizontal"><TextBlock x:Name="ContinueLabel" Text="{Binding ContinueLabel, Mode=OneTime}" VerticalAlignment="Center"/><Path Data="M1,7 H14 M8,1 L14,7 L8,13" Stroke="White" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel>
    </Button>
   </StackPanel>

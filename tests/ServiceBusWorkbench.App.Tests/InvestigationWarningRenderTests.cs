@@ -81,10 +81,11 @@ public sealed class InvestigationWarningRenderTests
                     var actionText = (TextBlock)window.FindName("ContinueLabel");
                     ScrollViewer scroll = Descendants<ScrollViewer>(window).Single();
                     Assert.Equal(heading + " message", AutomationProperties.GetName(scroll));
-                    Assert.True(cancel.IsDefault);
+                    // Enter continues and Esc cancels (DEC-075).
+                    Assert.False(cancel.IsDefault);
                     Assert.True(cancel.IsCancel);
-                    Assert.True(cancel.IsKeyboardFocused, "Cancel must receive initial keyboard focus.");
-                    Assert.False(proceed.IsDefault);
+                    Assert.True(proceed.IsKeyboardFocused, "The action must receive initial keyboard focus.");
+                    Assert.True(proceed.IsDefault);
                     Assert.Equal(heading, window.Title);
                     Assert.Equal(heading, headingText.Text);
                     Assert.Equal(action, actionText.Text);

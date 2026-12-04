@@ -34,7 +34,7 @@
   </ItemsControl>
   <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
    <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Command="{Binding CancelCommand}"/>
-   <Button x:Name="ReplayConfirmButton" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Command="{Binding ConfirmCommand}" AutomationProperties.Name="{Binding Heading, Mode=OneTime}" AutomationProperties.AutomationId="ReplayConfirmButton"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource PlayGeometry}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.5" Margin="0,0,8,0"/><TextBlock x:Name="ConfirmLabel" Text="{Binding Heading, Mode=OneTime}"/></StackPanel></Button>
+   <Button x:Name="ReplayConfirmButton" Style="{StaticResource PrimaryButton}" IsDefault="True" Margin="8,0,0,0" Command="{Binding ConfirmCommand}" AutomationProperties.Name="{Binding Heading, Mode=OneTime}" AutomationProperties.AutomationId="ReplayConfirmButton"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource PlayGeometry}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.5" Margin="0,0,8,0"/><TextBlock x:Name="ConfirmLabel" Text="{Binding Heading, Mode=OneTime}"/></StackPanel></Button>
   </StackPanel>
  </Grid>
 </Window>

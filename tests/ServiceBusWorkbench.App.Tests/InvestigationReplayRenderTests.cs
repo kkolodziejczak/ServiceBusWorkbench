@@ -92,7 +92,9 @@ public sealed class InvestigationReplayRenderTests
                         });
                         var cancel = (Button)dialog.FindName("CancelButton");
                         Assert.True(cancel.IsCancel);
-                        Assert.True(cancel.IsKeyboardFocused, "The safe Cancel action should receive initial modal focus.");
+                        var replay = (Button)dialog.FindName("ReplayConfirmButton");
+                        Assert.True(replay.IsDefault);
+                        Assert.True(replay.IsKeyboardFocused, "Replay should receive initial modal focus; Enter replays (DEC-075).");
                         foreach (string name in new[] { "CancelButton", "ReplayConfirmButton" })
                         {
                             var button = (FrameworkElement)dialog.FindName(name);

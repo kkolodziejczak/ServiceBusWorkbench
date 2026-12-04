@@ -91,6 +91,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-072 | accepted | DLQ | A time window checks the loaded dead letters inside it; found windows split at a 15 min gap |
 | DEC-073 | accepted | Replay | Replay history selects replays by time window and finds or checks only those |
 | DEC-074 | accepted | DLQ | Lists filter loaded items by any property; hidden rows are unchecked; Load all reads every page |
+| DEC-075 | accepted | dialogs | Enter runs a dialog's action and Esc cancels; the delete dialog still needs DELETE typed first |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -610,3 +611,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: a filter bar of pills sits above the message list and Replay history. A pill is a property (system, or application properties found on loaded messages), = or ≠ or contains, and values picked from the loaded items with their counts or typed. Values of one pill match with or; pills match with and. Only loaded items are filtered, and the bar says how many are loaded and how many match; Load all reads every remaining page in a loop and can be stopped. Rows a filter hides are unchecked and cannot be checked, so Delete, Replay and time windows act only on rows that can be seen. Timestamps in the lists show on two lines, split between the date and the time in the order the chosen date format writes them.
 - Because: "No compromises, it needs to be good and fast"; filtering what is in memory is fast, and Load all covers the rest.
 - Consequences: values compare with the text the list shows. The time window becomes the first pill and opens its panel as a dropdown, which also keeps the list visible at small window sizes, so the enqueue time is not offered as a property. Load all sits in the list footer beside Load more, as the user asked after [Filters 1 v2](specs/message-library/design/proposed/filters-1-v2.png) (recorded in [v3](specs/message-library/design/proposed/filters-1-v3.png)), and is hidden for search results, which continue with their own button. In Replay history the filters cover observed state, original source, send status and original; Find all replays and Check status act on the replays the filters show, and rows stay selected by highlight, without checkboxes. Not equal reads "!=" because the bundled font has no not-equal sign. Search results are filtered too, but their view has no list toolbar, so the bar shows only for browsed lists.
+
+## DEC-075 - Enter runs a dialog's action and Esc cancels; the delete dialog still needs DELETE typed first
+
+- Status: accepted, 2026-12-04; the user typed DELETE, pressed Enter and the dialog cancelled, and asked that every dialog default to its action, not the cancellation.
+- Decision: in every dialog the action button is the default (Enter) and Cancel only answers Esc. Initial focus goes to what is used first: the DELETE field in Delete messages, otherwise the action button. This covers Delete messages, the profile warning (production profiles, Remove from history), Replay review, Settings (Done), Watch settings (Done) and the Workbench's cancel scheduled messages; Save changes, Template location and the filter editor already worked this way.
+- Because: Enter after typing the confirmation is how people finish a dialog; landing on Cancel throws the typed confirmation away.
+- Consequences: supersedes the earlier unrecorded rule that Cancel was the default in Delete messages and the profile warning. The typed DELETE stays the guard for deleting, because Delete is disabled until it matches exactly. A dialog with a multi-line field keeps Enter in that field.

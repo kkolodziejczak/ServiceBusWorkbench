@@ -52,8 +52,8 @@
      <TextBlock x:Name="CancellationConfirmationSummary" TextWrapping="Wrap" Margin="0,0,0,16" AutomationProperties.AutomationId="PrototypeCancellationSummary"/>
      <TextBlock Text="Cancellation may race activation. Acknowledgement does not guarantee that a message was not activated. This prototype simulates the request." TextWrapping="Wrap" Foreground="{DynamicResource WarningHealthBrush}" Margin="0,0,0,22"/>
      <WrapPanel HorizontalAlignment="Right">
-      <Button x:Name="CancelCancellationButton" Content="Keep scheduled" IsCancel="True" IsDefault="True" Click="Close_Click"/>
-      <Button x:Name="ConfirmCancellationButton" Content="Cancel scheduled messages" Click="ConfirmCancellation_Click" Style="{StaticResource DestructiveButton}" AutomationProperties.AutomationId="PrototypeConfirmCancellation"/>
+      <Button x:Name="CancelCancellationButton" Content="Keep scheduled" IsCancel="True" Click="Close_Click"/>
+      <Button x:Name="ConfirmCancellationButton" Content="Cancel scheduled messages" IsDefault="True" Click="ConfirmCancellation_Click" Style="{StaticResource DestructiveButton}" AutomationProperties.AutomationId="PrototypeConfirmCancellation"/>
      </WrapPanel>
     </StackPanel>
    </Grid>

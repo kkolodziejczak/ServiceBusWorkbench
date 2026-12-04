@@ -17,7 +17,7 @@ public partial class DeleteMessagesWindow : Window
         InitializeComponent();
         ProfileTheme.Apply(this, colorHex);
         viewModel.Completed += accepted => DialogResult = accepted;
-        Loaded += (_, _) => CancelButton.Focus();
+        Loaded += (_, _) => DeleteConfirmationInput.Focus();
     }
 
     public IReadOnlyList<MessageDelivery> Targets => viewModel.Targets;
