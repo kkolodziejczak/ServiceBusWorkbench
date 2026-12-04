@@ -31,7 +31,7 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
-    public async Task Confirmed_delete_runs_for_the_confirmed_messages_and_logs_each_outcome()
+    public Task Confirmed_delete_runs_for_the_confirmed_messages_and_logs_each_outcome() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var host = new Host();
@@ -47,10 +47,10 @@ public sealed class MessageActionsViewModelTests
         Assert.Equal([true, false], pending);
         Assert.Contains("DLQ orders / sequence 1: deleted.", fixture.Log);
         Assert.Contains("Delete: 2 confirmed, 0 not confirmed.", fixture.Log);
-    }
+    });
 
     [Fact]
-    public async Task A_delete_ends_with_a_summary_banner_that_can_be_closed()
+    public Task A_delete_ends_with_a_summary_banner_that_can_be_closed() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -66,10 +66,10 @@ public sealed class MessageActionsViewModelTests
         Assert.StartsWith("Deleted 2 of 2 in 1 round · ", actions.DeleteBanner.Title);
         actions.CloseDeleteBanner();
         Assert.Null(actions.DeleteBanner);
-    }
+    });
 
     [Fact]
-    public async Task Cancelling_the_next_confirmation_keeps_the_last_summary()
+    public Task Cancelling_the_next_confirmation_keeps_the_last_summary() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var host = new Host();
@@ -82,10 +82,10 @@ public sealed class MessageActionsViewModelTests
         await actions.DeleteAsync();
 
         Assert.StartsWith("Deleted 1 of 1", actions.DeleteBanner!.Title);
-    }
+    });
 
     [Fact]
-    public async Task A_confirmed_delete_reads_the_list_again_so_it_shows_what_the_broker_has_now()
+    public Task A_confirmed_delete_reads_the_list_again_so_it_shows_what_the_broker_has_now() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -102,10 +102,10 @@ public sealed class MessageActionsViewModelTests
         Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
         Assert.NotEmpty(pendingWhileReading);
         Assert.DoesNotContain(true, pendingWhileReading);
-    }
+    });
 
     [Fact]
-    public async Task A_read_that_started_before_the_delete_is_replaced_by_a_fresh_one()
+    public Task A_read_that_started_before_the_delete_is_replaced_by_a_fresh_one() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -130,10 +130,10 @@ public sealed class MessageActionsViewModelTests
         hold.SetResult();
         await earlierRead;
         Assert.Equal(["arrived-later"], fixture.Rows.Select(row => row.Delivery.Message.MessageId));
-    }
+    });
 
     [Fact]
-    public async Task A_delete_that_ends_after_the_window_closed_reads_nothing()
+    public Task A_delete_that_ends_after_the_window_closed_reads_nothing() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var host = new Host();
@@ -146,10 +146,10 @@ public sealed class MessageActionsViewModelTests
 
         Assert.Equal([1L], fixture.Receiver.Completed);
         Assert.Equal(peeks, fixture.Peeks.Count["orders"]);
-    }
+    });
 
     [Fact]
-    public async Task A_delete_that_confirms_nothing_leaves_the_list_as_it_was()
+    public Task A_delete_that_confirms_nothing_leaves_the_list_as_it_was() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -161,10 +161,10 @@ public sealed class MessageActionsViewModelTests
 
         Assert.Equal(peeks, fixture.Peeks.Count["orders"]);
         Assert.Equal(3, fixture.Rows.Count);
-    }
+    });
 
     [Fact]
-    public async Task Nothing_is_deleted_when_the_confirmation_is_cancelled_or_the_window_is_closing()
+    public Task Nothing_is_deleted_when_the_confirmation_is_cancelled_or_the_window_is_closing() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var host = new Host { Confirm = _ => null };
@@ -182,7 +182,7 @@ public sealed class MessageActionsViewModelTests
         Assert.Equal(3, host.DeleteRequests.Count);
         Assert.Empty(fixture.Receiver.Completed);
         Assert.DoesNotContain(fixture.Log, message => message.StartsWith("Delete", StringComparison.Ordinal));
-    }
+    });
 
     [Fact]
     public async Task Delete_is_dropped_when_the_connection_changes_during_confirmation()
@@ -211,7 +211,7 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
-    public async Task Delete_turns_into_cancel_while_it_runs_and_a_cancelled_delete_logs_no_failure()
+    public Task Delete_turns_into_cancel_while_it_runs_and_a_cancelled_delete_logs_no_failure() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -242,10 +242,10 @@ public sealed class MessageActionsViewModelTests
         Assert.False(actions.IsDeletePending);
         Assert.Empty(fixture.Receiver.Completed);
         Assert.DoesNotContain(fixture.Log, message => message.StartsWith("Delete could not complete", StringComparison.Ordinal));
-    }
+    });
 
     [Fact]
-    public async Task A_delete_cancelled_while_it_waits_for_another_operation_logs_nothing()
+    public Task A_delete_cancelled_while_it_waits_for_another_operation_logs_nothing() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var release = fixture.Gate();
@@ -264,10 +264,10 @@ public sealed class MessageActionsViewModelTests
         Assert.Empty(fixture.Receiver.Completed);
         Assert.False(actions.IsDeletePending);
         Assert.DoesNotContain(fixture.Log, message => message.StartsWith("Delete", StringComparison.Ordinal));
-    }
+    });
 
     [Fact]
-    public async Task A_delete_that_cannot_run_tells_the_user_to_inspect_before_retrying()
+    public Task A_delete_that_cannot_run_tells_the_user_to_inspect_before_retrying() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var current = fixture.Rows[0].Delivery;
@@ -280,7 +280,7 @@ public sealed class MessageActionsViewModelTests
         Assert.Contains("Delete could not complete. Inspect the DLQ before retrying; no additional deletion is assumed.", fixture.Log);
         Assert.Empty(fixture.Receiver.Completed);
         Assert.False(actions.IsDeletePending);
-    }
+    });
 
     [Fact]
     public async Task Replay_shows_for_dead_letter_messages_and_counts_the_checked_ones()
@@ -324,7 +324,7 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
-    public async Task Replay_shows_replaying_and_blocks_delete_until_the_review_ends()
+    public Task Replay_shows_replaying_and_blocks_delete_until_the_review_ends() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         MessageActionsViewModel? actions = null;
@@ -354,7 +354,7 @@ public sealed class MessageActionsViewModelTests
         Assert.Empty(fixture.Sender.Sends);
         Assert.False(actions.IsReplayPending);
         Assert.Equal(0, host.HistoryShown);
-    }
+    });
 
     [Fact]
     public async Task A_running_batch_shows_its_progress_and_stops_after_the_message_being_sent()
@@ -685,7 +685,7 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
-    public async Task Nothing_starts_without_a_usable_selection_or_while_the_other_action_runs()
+    public Task Nothing_starts_without_a_usable_selection_or_while_the_other_action_runs() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var host = new Host();
@@ -705,10 +705,10 @@ public sealed class MessageActionsViewModelTests
 
         Assert.Single(host.DeleteRequests);
         Assert.Empty(host.ReviewRequests);
-    }
+    });
 
     [Fact]
-    public async Task Delete_logs_uncertain_outcomes_and_locks_it_could_not_release_as_warnings()
+    public Task Delete_logs_uncertain_outcomes_and_locks_it_could_not_release_as_warnings() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -722,10 +722,10 @@ public sealed class MessageActionsViewModelTests
         AssertWarning(fixture, "Delete: 0 confirmed, 1 not confirmed.");
         AssertWarning(fixture, "Some other DLQ messages stay locked until their lock expires, usually within 1 min. Nothing was changed; "
             + "they become available again by themselves.");
-    }
+    });
 
     [Fact]
-    public async Task Delete_of_a_replayed_original_warns_when_its_cleanup_cannot_be_saved()
+    public Task Delete_of_a_replayed_original_warns_when_its_cleanup_cannot_be_saved() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -737,10 +737,10 @@ public sealed class MessageActionsViewModelTests
 
         Assert.Contains("Delete: 1 confirmed, 0 not confirmed.", fixture.Log);
         AssertWarning(fixture, "Deletion is confirmed, but replay-counter cleanup could not be saved. It remains pending in this session.");
-    }
+    });
 
     [Fact]
-    public async Task Delete_results_are_not_logged_when_the_connection_changed_while_deleting()
+    public Task Delete_results_are_not_logged_when_the_connection_changed_while_deleting() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
@@ -754,7 +754,7 @@ public sealed class MessageActionsViewModelTests
         Assert.DoesNotContain(fixture.Log, message => message.StartsWith("Delete", StringComparison.Ordinal)
             || message.StartsWith("DLQ ", StringComparison.Ordinal));
         Assert.False(actions.IsDeletePending);
-    }
+    });
 
     [Fact]
     public async Task A_replay_that_was_not_sent_continues_with_the_next_and_counts_every_result()
