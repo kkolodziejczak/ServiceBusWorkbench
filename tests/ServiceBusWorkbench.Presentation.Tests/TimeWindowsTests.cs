@@ -8,13 +8,40 @@ public sealed class TimeWindowsTests
 
     private static DateTimeOffset At(int hour, int minute, int dayOffset = 0) => Day.AddDays(dayOffset).AddHours(hour).AddMinutes(minute);
 
+    // Central European time: UTC+1, and UTC+2 from the last Sunday of March 02:00 to the last Sunday of October 03:00.
+    internal static readonly TimeZoneInfo Central = TimeZoneInfo.CreateCustomTimeZone("Test Central", TimeSpan.FromHours(1),
+        "Test Central", "Test Central", "Test Central Summer", [TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+            DateTime.MinValue.Date, DateTime.MaxValue.Date, TimeSpan.FromHours(1),
+            TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 5, DayOfWeek.Sunday),
+            TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 3, 0, 0), 10, 5, DayOfWeek.Sunday))]);
+
+    [Fact]
+    public void On_the_days_clocks_change_today_has_23_or_25_hours_and_yesterday_ends_at_its_own_midnight()
+    {
+        // 29 March 2026 starts at UTC+1 and ends at UTC+2.
+        var spring = TimeWindows.Presets(new DateTimeOffset(2026, 3, 29, 12, 0, 0, TimeSpan.Zero), Central);
+        var springMidnight = new DateTimeOffset(2026, 3, 29, 0, 0, 0, TimeSpan.FromHours(1));
+        Assert.Equal(new TimeWindow(springMidnight, new DateTimeOffset(2026, 3, 30, 0, 0, 0, TimeSpan.FromHours(2)).AddTicks(-1)),
+            spring.Single(preset => preset.Label == "Today").Window);
+        Assert.Equal(TimeSpan.FromHours(23), spring[2].Window.End.AddTicks(1) - spring[2].Window.Start);
+        Assert.Equal(new TimeWindow(springMidnight.AddDays(-1), springMidnight.AddTicks(-1)), spring[3].Window);
+
+        // 25 October 2026 starts at UTC+2 and ends at UTC+1; the day after it starts at UTC+1.
+        var autumn = TimeWindows.Presets(new DateTimeOffset(2026, 10, 26, 12, 0, 0, TimeSpan.Zero), Central);
+        var autumnMidnight = new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.FromHours(2));
+        Assert.Equal(new TimeWindow(autumnMidnight, new DateTimeOffset(2026, 10, 26, 0, 0, 0, TimeSpan.FromHours(1)).AddTicks(-1)),
+            autumn[3].Window);
+        Assert.Equal(TimeSpan.FromHours(25), autumn[3].Window.End.AddTicks(1) - autumn[3].Window.Start);
+        Assert.Equal(autumn[3].Window, TimeWindows.DayOf(new DateTimeOffset(2026, 10, 25, 22, 30, 0, TimeSpan.Zero), Central));
+    }
+
     [Fact]
     public void Hour_presets_end_now_and_today_and_yesterday_run_midnight_to_midnight_in_the_display_zone()
     {
         var now = At(15, 30);
         var offset = TimeSpan.FromHours(2);
 
-        var presets = TimeWindows.Presets(now, offset);
+        var presets = TimeWindows.Presets(now, TimeZoneInfo.CreateCustomTimeZone("Plus two", offset, "Plus two", "Plus two"));
 
         Assert.Equal(["Last 1 h", "Last 4 h", "Today", "Yesterday"], presets.Select(preset => preset.Label));
         Assert.Equal(new TimeWindow(now.AddHours(-1), now), presets[0].Window);

@@ -118,7 +118,7 @@ public sealed class TimeWindowPicker : ObservableObject
     public TimeWindow Today => DayOf(clock.GetUtcNow());
 
     /// <summary>The day of <paramref name="instant"/> in the display zone, from midnight to midnight.</summary>
-    public TimeWindow DayOf(DateTimeOffset instant) => TimeWindows.Today(instant, Offset(instant));
+    public TimeWindow DayOf(DateTimeOffset instant) => TimeWindows.DayOf(instant, DisplayZone);
 
     /// <summary>Removes the window without applying anything to the list.</summary>
     public void Clear()
@@ -149,7 +149,7 @@ public sealed class TimeWindowPicker : ObservableObject
     {
         var current = times();
         var now = clock.GetUtcNow();
-        Presets = TimeWindows.Presets(now, Offset(now))
+        Presets = TimeWindows.Presets(now, DisplayZone)
             .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Window == window)).ToArray();
         Custom = new(window is not null && !Presets.Any(preset => preset.IsCurrent));
         Range = StripRange(current);
@@ -213,7 +213,9 @@ public sealed class TimeWindowPicker : ObservableObject
 
     private bool Local => preferences().TimestampDisplay == TimestampDisplay.Local;
 
-    private TimeSpan Offset(DateTimeOffset instant) => Local ? clock.LocalTimeZone.GetUtcOffset(instant) : TimeSpan.Zero;
+    private TimeZoneInfo DisplayZone => Local ? clock.LocalTimeZone : TimeZoneInfo.Utc;
+
+    private TimeSpan Offset(DateTimeOffset instant) => DisplayZone.GetUtcOffset(instant);
 
     private DateTimeOffset Display(DateTimeOffset instant) => instant.ToOffset(Offset(instant));
 

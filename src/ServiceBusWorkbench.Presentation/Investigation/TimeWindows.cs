@@ -29,25 +29,32 @@ public static class TimeWindows
         .. new[] { 1, 2, 7, 14, 28, 91, 182, 364 }.Select(days => TimeSpan.FromDays(days))
     ];
 
-    /// <param name="offset">The display zone's offset from UTC, which decides where today and yesterday start.</param>
-    public static IReadOnlyList<TimeWindowPreset> Presets(DateTimeOffset now, TimeSpan offset)
+    /// <param name="zone">The display zone, which decides where today and yesterday start.</param>
+    public static IReadOnlyList<TimeWindowPreset> Presets(DateTimeOffset now, TimeZoneInfo zone)
     {
-        var today = Today(now, offset);
+        var today = DayOf(now, zone);
         return
         [
             new("Last 1 h", new(now.AddHours(-1), now)),
             new("Last 4 h", new(now.AddHours(-4), now)),
             new("Today", today),
-            new("Yesterday", new(today.Start.AddDays(-1), today.Start.AddTicks(-1)))
+            new("Yesterday", DayOf(today.Start.AddTicks(-1), zone))
         ];
     }
 
-    /// <summary>Today in the display zone, from midnight to midnight.</summary>
-    public static TimeWindow Today(DateTimeOffset now, TimeSpan offset)
+    /// <summary>
+    /// The day of <paramref name="instant"/> in <paramref name="zone"/>, from its midnight to the last moment before the
+    /// next one, so a day the clocks change has 23 or 25 hours.
+    /// </summary>
+    public static TimeWindow DayOf(DateTimeOffset instant, TimeZoneInfo zone)
     {
-        var midnight = new DateTimeOffset(now.ToOffset(offset).Date, offset);
-        return new(midnight, midnight.AddDays(1).AddTicks(-1));
+        ArgumentNullException.ThrowIfNull(zone);
+        var date = TimeZoneInfo.ConvertTime(instant, zone).Date;
+        return new(Midnight(date, zone), Midnight(date.AddDays(1), zone).AddTicks(-1));
     }
+
+    // The date is a wall-clock time of the zone; where the clocks skip its midnight, the zone's standard offset is used.
+    private static DateTimeOffset Midnight(DateTime date, TimeZoneInfo zone) => new(date, zone.GetUtcOffset(date));
 
     /// <summary>Counts the times in each of <paramref name="bins"/> equal parts of <paramref name="range"/>; others are left out.</summary>
     public static int[] Histogram(IEnumerable<DateTimeOffset> times, TimeWindow range, int bins)
