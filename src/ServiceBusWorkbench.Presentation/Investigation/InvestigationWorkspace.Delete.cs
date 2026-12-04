@@ -36,7 +36,6 @@ public sealed partial class InvestigationWorkspace
         if (session is null || Volatile.Read(ref disposeStarted) != 0 || targets.Any(target => target.Identity.ConnectionGeneration != generation))
             throw new InvalidOperationException("Reconnect and select current DLQ deliveries before deleting.");
         var profile = SelectedProfile;
-        long deleteGeneration = generation;
         string broker = ReplayNamespace.Fingerprint(profile.Connection);
         var deleter = new DlqDeliveryDeleter(source => createDeleteReceiver(profile.Connection, source));
         var result = await deleter.DeleteAsync(targets, cancellationToken, progress);

@@ -54,6 +54,18 @@ public sealed class DeleteBannerTests
         Assert.Equal("Some messages are still locked. They will be available again in about a minute.", banner.Warning);
     }
 
+    [Fact]
+    public void Deletions_whose_outcome_is_uncertain_are_counted_in_the_summary()
+    {
+        var partial = Result(4, 5, rounds: 1, scanned: 5);
+        var result = partial with { Outcomes = [.. partial.Outcomes.Take(4),
+            new DlqDeleteOutcome(new(1, Fulfillment, MessageBucket.DeadLetter, 5), DlqDeleteStatus.Uncertain)] };
+
+        var banner = DeleteBanner.Finished(result, TimeSpan.FromSeconds(3), stopped: false);
+
+        Assert.Equal("Deleted 4 of 5 in 1 round · 3 s · 1 uncertain", banner.Title);
+    }
+
     private static DlqDeleteResult Result(int confirmed, int total, int rounds, int scanned, bool cleanupIncomplete = false) =>
         new(Enumerable.Range(1, total).Select(sequence => new DlqDeleteOutcome(
                 new(1, Fulfillment, MessageBucket.DeadLetter, sequence),

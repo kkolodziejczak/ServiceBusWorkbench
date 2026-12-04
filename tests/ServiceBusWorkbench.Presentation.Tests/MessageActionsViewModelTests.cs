@@ -216,11 +216,7 @@ public sealed class MessageActionsViewModelTests
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
         var hold = fixture.Gate();
-        fixture.Receiver.Complete = async (_, token) =>
-        {
-            try { await Task.Delay(Timeout.Infinite, token); }
-            finally { await hold.Task; }
-        };
+        fixture.Receiver.Complete = (_, _) => hold.Task;
         fixture.Check(0, 1);
 
         Task deleting = actions.DeleteAsync();
@@ -240,7 +236,8 @@ public sealed class MessageActionsViewModelTests
         hold.SetResult();
         await deleting.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.False(actions.IsDeletePending);
-        Assert.Empty(fixture.Receiver.Completed);
+        // The complete already sent finishes; no further one starts.
+        Assert.Equal([1L], fixture.Receiver.Completed);
         Assert.DoesNotContain(fixture.Log, message => message.StartsWith("Delete could not complete", StringComparison.Ordinal));
     });
 
@@ -729,7 +726,7 @@ public sealed class MessageActionsViewModelTests
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var waits = new List<TimeSpan>();
         var expired = new TaskCompletionSource();
-        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(), wait: span => { waits.Add(span); return expired.Task; });
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(), wait: (span, _) => { waits.Add(span); return expired.Task; });
         fixture.Receiver.Abandon = _ => throw new TimeoutException();
         fixture.Check(0);
 
@@ -750,7 +747,7 @@ public sealed class MessageActionsViewModelTests
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var expired = new TaskCompletionSource();
-        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(), wait: _ => expired.Task);
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(), wait: (_, _) => expired.Task);
         fixture.Receiver.Abandon = _ => throw new TimeoutException();
         fixture.Check(0);
         await actions.DeleteAsync();
@@ -780,21 +777,122 @@ public sealed class MessageActionsViewModelTests
     });
 
     [Fact]
-    public Task Delete_results_are_not_logged_when_the_connection_changed_while_deleting() => OneThread.RunAsync(async () =>
+    public Task A_delete_interrupted_by_a_disconnect_still_logs_and_sums_up_what_it_deleted() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
         Task? disconnecting = null;
         fixture.Receiver.Complete = (_, _) => { disconnecting ??= fixture.Workspace.DisconnectAsync(); return Task.CompletedTask; };
-        fixture.Check(0);
+        fixture.Check(0, 1);
 
         await actions.DeleteAsync();
         await disconnecting!;
 
-        Assert.DoesNotContain(fixture.Log, message => message.StartsWith("Delete", StringComparison.Ordinal)
-            || message.StartsWith("DLQ ", StringComparison.Ordinal));
+        Assert.Contains("DLQ orders / sequence 1: deleted.", fixture.Log);
+        Assert.Contains("Delete: 1 confirmed, 1 not confirmed.", fixture.Log);
+        Assert.StartsWith("Stopped: deleted 1 of 2 in 1 round", actions.DeleteBanner!.Title);
         Assert.False(actions.IsDeletePending);
     });
+
+    [Fact]
+    public Task A_delete_interrupted_by_a_profile_switch_logs_what_it_deleted_but_shows_no_summary_over_the_other_profile() =>
+        OneThread.RunAsync(async () =>
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var other = await AddProfileAsync(fixture);
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
+        Task<bool>? switching = null;
+        fixture.Receiver.Complete = (_, _) => { switching ??= fixture.Workspace.SwitchProfileAsync(other); return Task.CompletedTask; };
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+        Assert.True(await switching!);
+
+        Assert.Contains("DLQ orders / sequence 1: deleted.", fixture.Log);
+        Assert.Contains("Delete: 1 confirmed, 0 not confirmed.", fixture.Log);
+        Assert.Null(actions.DeleteBanner);
+    });
+
+    [Fact]
+    public Task Rows_deleted_while_the_window_is_busy_leave_the_list_in_one_update() => OneThread.RunAsync(async () =>
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        // A closing window reads nothing afterwards, so every list update counted below comes from the delete itself.
+        fixture.Receiver.Complete = (_, _) => { host.IsClosing = true; return Task.CompletedTask; };
+        fixture.Check(0, 1, 2);
+        int updates = 0;
+        fixture.Workspace.Browse.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary)) updates++; };
+
+        await actions.DeleteAsync();
+        for (int turn = 0; turn < 5; turn++) await Task.Yield();
+
+        Assert.Empty(fixture.Rows);
+        // One update for the three deletions reported while the window was busy, one when the delete ends.
+        Assert.Equal(2, updates);
+    });
+
+    [Fact]
+    public Task The_lock_note_minute_starts_when_the_summary_appears_not_after_the_list_is_read_again() => OneThread.RunAsync(async () =>
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var events = new List<string>();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(),
+            wait: (_, token) => { events.Add("wait"); return Task.Delay(Timeout.Infinite, token); });
+        fixture.Receiver.Abandon = _ => throw new TimeoutException();
+        fixture.Peeks.BeforePeek = () => { events.Add("read"); return Task.CompletedTask; };
+        fixture.Check(0);
+
+        await actions.DeleteAsync();
+
+        Assert.Equal("wait", events[0]);
+        Assert.Contains("read", events);
+    });
+
+    [Fact]
+    public Task The_summary_closes_and_its_lock_timer_stops_when_another_list_is_shown() => OneThread.RunAsync(async () =>
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var timers = new List<CancellationToken>();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(),
+            wait: (_, token) => { timers.Add(token); return Task.Delay(Timeout.Infinite, token); });
+        fixture.Receiver.Abandon = _ => throw new TimeoutException();
+        fixture.Check(0);
+        await actions.DeleteAsync();
+        Assert.NotNull(actions.DeleteBanner);
+
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: false);
+
+        Assert.Null(actions.DeleteBanner);
+        Assert.True(Assert.Single(timers).IsCancellationRequested);
+    });
+
+    [Fact]
+    public Task Closing_the_summary_stops_its_lock_timer() => OneThread.RunAsync(async () =>
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var timers = new List<CancellationToken>();
+        var actions = new MessageActionsViewModel(fixture.Workspace, new Host(),
+            wait: (_, token) => { timers.Add(token); return Task.Delay(Timeout.Infinite, token); });
+        fixture.Receiver.Abandon = _ => throw new TimeoutException();
+        fixture.Check(0);
+        await actions.DeleteAsync();
+
+        actions.CloseDeleteBanner();
+
+        Assert.True(Assert.Single(timers).IsCancellationRequested);
+    });
+
+    private static async Task<InvestigationProfile> AddProfileAsync(WorkspaceFixture fixture)
+    {
+        var other = new InvestigationProfile("other", fixture.Workspace.SelectedProfile.Connection with { Name = "Other" });
+        await fixture.Workspace.ApplyPreferencesAsync(fixture.Workspace.Preferences with
+        {
+            Profiles = [.. fixture.Workspace.Preferences.Profiles, other], AutoConnectOnSwitch = false
+        });
+        return other;
+    }
 
     [Fact]
     public async Task A_replay_that_was_not_sent_continues_with_the_next_and_counts_every_result()

@@ -24,6 +24,9 @@ public partial class InvestigationWindow
         }
     }
 
+    /// <summary>Shows the window in front, also from the tray, when the app is launched again on the same profile store.</summary>
+    public void BringToFront() => RestoreFromTray();
+
     private void RestoreFromTray()
     {
         if (closing || closePending) return;
