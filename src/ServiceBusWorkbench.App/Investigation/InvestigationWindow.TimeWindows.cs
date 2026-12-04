@@ -9,12 +9,15 @@ using ServiceBusWorkbench.Presentation.Investigation;
 
 namespace ServiceBusWorkbench.App.Investigation;
 
-/// <summary>Time windows 1: the time window pill and its panel, Shift+click and Ctrl+click on rows, Load and select window.</summary>
+/// <summary>
+/// Time windows 1: the time window pill and its panel, where a window is a preview until Apply loads what it is
+/// missing and checks it; Cancel, Esc or a click outside put back the applied window. Also Shift+click and Ctrl+click
+/// on rows.
+/// </summary>
 public partial class InvestigationWindow
 {
     private MessageRow? rangeAnchor;
-
-    private Button SelectWindowButton => (Button)TimeWindowChooser.Trailing!;
+    private bool closingApplied;
 
     private void InitializeTimeWindows()
     {
@@ -23,6 +26,10 @@ public partial class InvestigationWindow
         TimeWindowStrip.StartMoved += timeWindows.Picker.MoveStart;
         TimeWindowStrip.EndMoved += timeWindows.Picker.MoveEnd;
         timeWindows.PropertyChanged += TimeWindowsChanged;
+        timeWindows.Picker.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TimeWindowPicker.HasWindow)) UpdateTimeWindowSurface();
+        };
         workspace.Surface.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is "" or nameof(InvestigationSurface.IsSearch)) UpdateTimeWindowSurface();
@@ -49,21 +56,44 @@ public partial class InvestigationWindow
         bool summary = shown && timeWindows.HasWindow;
         TimeWindowSummary.Visibility = summary ? Visibility.Visible : Visibility.Collapsed;
         SelectedCountText.Visibility = summary ? Visibility.Collapsed : Visibility.Visible;
-        SelectWindowButton.Visibility = summary || timeWindows.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         string label = timeWindows.IsLoading
-            ? $"Stop loading ({timeWindows.Loaded.ToString("N0", CultureInfo.CurrentCulture)} loaded)" : "Load and select window";
-        SelectWindowButton.Content = label;
-        AutomationProperties.SetName(SelectWindowButton, label);
+            ? $"Stop ({timeWindows.Loaded.ToString("N0", CultureInfo.CurrentCulture)} loaded)" : "Apply";
+        TimeWindowApplyButton.Content = label;
+        TimeWindowApplyButton.IsEnabled = timeWindows.IsLoading || timeWindows.Picker.HasWindow;
+        AutomationProperties.SetName(TimeWindowApplyButton, label);
         TimeWindowLoadedNoteText.Text = timeWindows.LoadedNote ?? "";
         TimeWindowLoadedNote.Visibility = timeWindows.LoadedNote is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void TimeWindowPill_Click(object sender, RoutedEventArgs e) => TimeWindowPopup.IsOpen = true;
 
-    private async void SelectWindow_Click(object sender, RoutedEventArgs e)
+    private async void TimeWindowApply_Click(object sender, RoutedEventArgs e)
     {
-        if (timeWindows.IsLoading) timeWindows.StopLoading();
-        else await workspace.RunReadAsync(timeWindows.SelectAllInWindowAsync);
+        if (timeWindows.IsLoading)
+        {
+            timeWindows.StopLoading();
+            return;
+        }
+        await workspace.RunReadAsync(timeWindows.ApplyAsync);
+        if (!timeWindows.HasWindow || !TimeWindowPopup.IsOpen) return;
+        closingApplied = true;
+        TimeWindowPopup.IsOpen = false;
+        closingApplied = false;
+    }
+
+    private void TimeWindowCancel_Click(object sender, RoutedEventArgs e) => TimeWindowPopup.IsOpen = false;
+
+    private void TimeWindowPanel_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        TimeWindowPopup.IsOpen = false;
+        e.Handled = true;
+    }
+
+    // Closing without Apply, by Cancel, Esc or a click outside, puts back the applied window.
+    private void TimeWindowPopup_Closed(object? sender, EventArgs e)
+    {
+        if (!closingApplied) timeWindows.Cancel();
     }
 
     /// <summary>A plain click sets the anchor; Shift+click checks the rows from it, Ctrl+click checks or unchecks one.</summary>

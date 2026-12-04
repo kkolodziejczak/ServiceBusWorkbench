@@ -7,16 +7,11 @@ namespace ServiceBusWorkbench.App.Investigation;
 
 /// <summary>
 /// Presets, From/To and the input error of a <see cref="TimeWindowPicker"/>, its DataContext (Time windows
-/// 1 and 2). <see cref="Trailing"/> is shown after From/To, for the list's own window action.
+/// 1 and 2).
 /// </summary>
 public partial class TimeWindowChooser : UserControl
 {
-    public static readonly DependencyProperty TrailingProperty =
-        DependencyProperty.Register(nameof(Trailing), typeof(object), typeof(TimeWindowChooser));
-
     public TimeWindowChooser() => InitializeComponent();
-
-    public object? Trailing { get => GetValue(TrailingProperty); set => SetValue(TrailingProperty, value); }
 
     private TimeWindowPicker? Picker => DataContext as TimeWindowPicker;
 

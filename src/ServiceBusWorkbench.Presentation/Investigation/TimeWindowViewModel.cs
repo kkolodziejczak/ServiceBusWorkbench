@@ -5,15 +5,18 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
 /// <summary>
-/// Selects dead-letter messages by enqueue time (Time windows 1): a chosen window checks exactly the loaded messages
-/// inside it, and Load and select window loads pages until one ends after the window. While more messages can be
-/// loaded, a note says only the loaded ones are shown. Only the rows the list's filters show count.
+/// Selects dead-letter messages by enqueue time (Time windows 1 v8): the picker only previews a window; Apply loads the
+/// pages the window may be missing, checks exactly the messages inside it and makes it the list's window, and Cancel
+/// puts back the window applied before. While the list has more messages than are loaded, a note says so. Only the
+/// rows the list's filters show count.
 /// </summary>
 public sealed class TimeWindowViewModel : ObservableObject
 {
     private readonly InvestigationWorkspace workspace;
     private MessageBrowseWorkflow Browse => workspace.Browse;
     private CancellationTokenSource? loading;
+    private TimeWindow? applied;
+    private bool cancelled;
     private bool isAvailable;
     private int loaded;
 
@@ -21,9 +24,8 @@ public sealed class TimeWindowViewModel : ObservableObject
     {
         this.workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         ArgumentNullException.ThrowIfNull(filters);
-        Picker = new TimeWindowPicker(Times, () => workspace.Preferences, workspace.Clock,
-            window => Browse.SetChecked(row => Enqueued(row) is { } time && window.Contains(time)));
-        Picker.PropertyChanged += PickerChanged;
+        // Choosing in the picker is a preview; the list changes only on Apply.
+        Picker = new TimeWindowPicker(Times, () => workspace.Preferences, workspace.Clock, _ => { });
         Browse.PropertyChanged += BrowseChanged;
         workspace.PropertyChanged += WorkspaceChanged;
         filters.Applied += Recompute;
@@ -35,35 +37,50 @@ public sealed class TimeWindowViewModel : ObservableObject
     /// <summary>Only a dead-letter list with loaded messages has time windows.</summary>
     public bool IsAvailable { get => isAvailable; private set => SetProperty(ref isAvailable, value); }
 
-    public bool HasWindow => Picker.HasWindow;
+    /// <summary>Whether a window has been applied to the list.</summary>
+    public bool HasWindow => applied is not null;
 
-    /// <summary>"40 selected · 10:00–10:39 UTC" while a window is set.</summary>
-    public string Summary => Picker.HasWindow
-        ? $"{Browse.SelectedCount.ToString("N0", CultureInfo.CurrentCulture)} selected · {Picker.Span}" : "";
+    /// <summary>"40 selected · 10:00–10:39 UTC" while a window is applied.</summary>
+    public string Summary => applied is null ? ""
+        : $"{Browse.SelectedCount.ToString("N0", CultureInfo.CurrentCulture)} selected · {Span(applied)}";
 
-    /// <summary>The time window pill: "Enqueued (UTC) : 10:02–10:21", or "Any time" without a window.</summary>
+    /// <summary>The time window pill: "Enqueued (UTC) : 10:02–10:21", or "Any time" without an applied window.</summary>
     public string PillLabel => $"Enqueued ({Picker.Zone}) : "
-        + (Picker.HasWindow ? $"{Picker.StartLabel}–{Picker.EndLabel}" : "Any time");
+        + (applied is null ? "Any time" : $"{Picker.Clock(applied.Start)}–{Picker.Clock(applied.End)}");
 
     /// <summary>
-    /// "Only the 25 loaded messages are shown. …" while the list can load more, so the strip and a chosen window are not
-    /// taken for the whole queue; null once everything is loaded.
+    /// "50 of 412 messages loaded, so this window may be missing some. Apply loads them." while the list has more
+    /// messages than are loaded; without a DLQ count above the loaded ones it gives only the loaded count. Null once
+    /// everything is loaded.
     /// </summary>
-    public string? LoadedNote => Browse.HasMore
-        ? $"Only the {Browse.Messages.Count.ToString("N0", CultureInfo.CurrentCulture)} loaded messages are shown. Load and select window loads the rest of the window."
-        : null;
+    public string? LoadedNote
+    {
+        get
+        {
+            if (!Browse.HasMore) return null;
+            int count = Browse.Messages.Count;
+            string total = Browse.SelectedEntity?.Observation?.Counts.DeadLetter.Value is { } dlq && dlq > count
+                ? $" of {dlq.ToString("N0", CultureInfo.CurrentCulture)}" : "";
+            return $"{count.ToString("N0", CultureInfo.CurrentCulture)}{total} messages loaded, so this window may be missing some. Apply loads them.";
+        }
+    }
 
     public bool IsLoading => loading is not null;
 
-    /// <summary>How many messages are loaded while Load and select window reads more.</summary>
+    /// <summary>How many messages are loaded while Apply reads more.</summary>
     public int Loaded { get => loaded; private set => SetProperty(ref loaded, value); }
 
-    /// <summary>Loads pages until one has no message at or before the window's end, then checks the window's messages.</summary>
-    public async Task SelectAllInWindowAsync()
+    /// <summary>
+    /// Loads pages until one has no message at or before the window's end, then checks the window's messages and makes
+    /// it the list's window. A DLQ is in dead-letter order, not enqueue order, so one later message does not prove the
+    /// window complete; a whole page after it does. Stopped, it applies the window to what is loaded.
+    /// </summary>
+    public async Task ApplyAsync()
     {
         if (Picker.Window is not { } window || loading is not null) return;
         using var stop = new CancellationTokenSource();
         loading = stop;
+        cancelled = false;
         OnPropertyChanged(nameof(IsLoading));
         try
         {
@@ -77,12 +94,32 @@ public sealed class TimeWindowViewModel : ObservableObject
         {
             loading = null;
             OnPropertyChanged(nameof(IsLoading));
-            if (Picker.Window is { } current) Picker.Choose(current);
+            if (!cancelled) Apply(window);
         }
     }
 
-    /// <summary>Ends Load and select window after the page being read.</summary>
+    /// <summary>Ends Apply after the page being read.</summary>
     public void StopLoading() => loading?.Cancel();
+
+    /// <summary>Stops any loading without applying, and puts back the window applied before, or none.</summary>
+    public void Cancel()
+    {
+        cancelled = true;
+        StopLoading();
+        if (applied is null) Picker.Clear();
+        else Picker.Choose(applied);
+    }
+
+    private void Apply(TimeWindow window)
+    {
+        applied = window;
+        Browse.SetChecked(row => Enqueued(row) is { } time && window.Contains(time));
+        OnPropertyChanged(nameof(HasWindow));
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(PillLabel));
+    }
+
+    private string Span(TimeWindow window) => $"{Picker.Clock(window.Start)}–{Picker.Clock(window.End)} {Picker.Zone}";
 
     private IReadOnlyList<DateTimeOffset> Times() => Browse.IsDeadLetter
         ? Browse.Messages.Where(row => !row.IsFilteredOut).Select(Enqueued).OfType<DateTimeOffset>().ToArray() : [];
@@ -93,27 +130,20 @@ public sealed class TimeWindowViewModel : ObservableObject
         IsAvailable = Times().Count > 0;
     }
 
-    private void PickerChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(TimeWindowPicker.HasWindow)) OnPropertyChanged(nameof(HasWindow));
-        else if (e.PropertyName == nameof(TimeWindowPicker.Span))
-        {
-            OnPropertyChanged(nameof(Summary));
-            OnPropertyChanged(nameof(PillLabel));
-        }
-    }
-
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary)) Recompute();
+        else if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
         if (e.PropertyName is nameof(MessageBrowseWorkflow.CountSummary) or nameof(MessageBrowseWorkflow.CanLoadMore))
             OnPropertyChanged(nameof(LoadedNote));
-        else if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
     }
 
     private void WorkspaceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(InvestigationWorkspace.Preferences)) Picker.Recompute();
+        if (e.PropertyName != nameof(InvestigationWorkspace.Preferences)) return;
+        Picker.Recompute();
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(PillLabel));
     }
 
     private static DateTimeOffset? Enqueued(MessageRow row) => row.Delivery.Message.EnqueuedTime;

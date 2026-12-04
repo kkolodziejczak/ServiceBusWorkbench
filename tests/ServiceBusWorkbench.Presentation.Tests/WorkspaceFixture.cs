@@ -42,14 +42,17 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
     /// <summary>Whether namespace discovery reaches every source; an incomplete one connects with a warning.</summary>
     public bool DiscoveryComplete { get; set; } = true;
 
+    public long OrdersDeadLetterCount { get; private init; } = 3;
+
     /// <summary>Runs before each namespace discovery; a discovery waits for it.</summary>
     public Func<Task> BeforeDiscovery { get; set; } = () => Task.CompletedTask;
 
     public IReadOnlyList<MessageRow> Rows => Workspace.Browse.Messages;
 
-    public static async Task<WorkspaceFixture> OpenAsync()
+    /// <param name="deadLetterCount">The DLQ count the broker reports for the orders queue.</param>
+    public static async Task<WorkspaceFixture> OpenAsync(long deadLetterCount = 3)
     {
-        var fixture = new WorkspaceFixture();
+        var fixture = new WorkspaceFixture { OrdersDeadLetterCount = deadLetterCount };
         await fixture.Workspace.InitializeAsync();
         if (!fixture.Workspace.IsConnected) await fixture.Workspace.ConnectAsync();
         await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
@@ -171,7 +174,7 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
             await fixture.BeforeDiscovery().WaitAsync(cancellationToken);
             return new EntityDiscoverySnapshot([
                 Observe(new ServiceBusEntityNode(EntityKind.Queue, "orders", null, new(0, 3, 0, 3),
-                    new("orders", "Active", null, null, null, null, null, null, null)), deadLetter: 3),
+                    new("orders", "Active", null, null, null, null, null, null, null)), deadLetter: fixture.OrdersDeadLetterCount),
                 Observe(new ServiceBusEntityNode(EntityKind.Topic, "order-events", null, new(0, 0, 0, 0),
                     new("order-events", "Active", null, null, null, null, null, null, null)), deadLetter: 0),
                 Observe(new ServiceBusEntityNode(EntityKind.Subscription, "billing", "order-events", new(0, 0, 0, 0),

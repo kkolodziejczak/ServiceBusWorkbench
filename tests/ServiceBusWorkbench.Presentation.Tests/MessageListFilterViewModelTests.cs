@@ -97,8 +97,10 @@ public sealed class MessageListFilterViewModelTests
         Filter(filters, "application:tenant", "contoso");
 
         windows.Picker.Choose(new(Start, Start.AddHours(1)));
+        await windows.ApplyAsync();
 
-        Assert.Equal(16, fixture.Workspace.Browse.SelectedCount);
+        // Apply loads the rest of the hour (to message 100), and checks only the contoso ones of 1–60.
+        Assert.Equal(20, fixture.Workspace.Browse.SelectedCount);
         Assert.All(fixture.Rows.Where(row => row.IsSelected), row => Assert.False(row.IsFilteredOut));
     }
 }

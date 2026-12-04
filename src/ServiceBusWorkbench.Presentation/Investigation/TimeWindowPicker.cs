@@ -105,6 +105,16 @@ public sealed class TimeWindowPicker : ObservableObject
         Recompute();
     }
 
+    /// <summary>Removes the window without applying anything to the list.</summary>
+    public void Clear()
+    {
+        Window = null;
+        InputError = null;
+        SetProperty(ref fromText, "", nameof(FromText));
+        SetProperty(ref toText, "", nameof(ToText));
+        Recompute();
+    }
+
     /// <summary>Moves the start line to a fraction of the strip, to the nearest minute, never past the end.</summary>
     public void MoveStart(double fraction)
     {

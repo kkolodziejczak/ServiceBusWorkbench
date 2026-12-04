@@ -40,7 +40,7 @@ public sealed class TimeWindowRenderTests
     [InlineData(1100, 800)]
     [InlineData(980, 640)]
     [Trait("TestCategory", "UiRender")]
-    public void Choosing_a_window_checks_its_messages_and_shows_the_span_and_load_and_select(int width, int height) => OnSta(() =>
+    public void A_window_previews_until_apply_checks_its_messages_and_cancel_puts_back_the_applied_one(int width, int height) => OnSta(() =>
     {
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()), null, (_, _) => null!, BaselineClock.Instance);
@@ -63,16 +63,32 @@ public sealed class TimeWindowRenderTests
             Wait(() => popup.IsOpen);
             popup.Child.UpdateLayout();
             var chooser = (TimeWindowChooser)window.FindName("TimeWindowChooser");
-            var selectWindow = (Button)chooser.Trailing!;
+            var apply = (Button)window.FindName("TimeWindowApplyButton");
+            var cancel = (Button)window.FindName("TimeWindowCancelButton");
+            var picker = (TimeWindowPicker)chooser.DataContext;
             Assert.Equal(["Last 1 h", "Last 4 h", "Today", "Yesterday"],
                 ((ItemsControl)Part(chooser, "TimeWindowPresets")).Items.Cast<TimeWindowChoice>().Select(choice => choice.Label));
-            Assert.Equal(Visibility.Collapsed, selectWindow.Visibility);
+            Assert.False(apply.IsEnabled);
             // All 25 messages are loaded, so there is no note about unloaded ones.
             Assert.Equal(Visibility.Collapsed, ((FrameworkElement)window.FindName("TimeWindowLoadedNote")).Visibility);
 
-            ((TimeWindowPicker)chooser.DataContext).Choose(new(Day.AddHours(10).AddMinutes(2), Day.AddHours(10).AddMinutes(21)));
-            Wait(() => workspace.Browse.SelectedCount == 20);
+            // A chosen window is a preview: nothing is checked and the pill keeps Any time until Apply.
+            picker.Choose(new(Day.AddHours(10).AddMinutes(2), Day.AddHours(10).AddMinutes(21)));
+            Wait(() => apply.IsEnabled);
+            Assert.Equal(0, workspace.Browse.SelectedCount);
+            Assert.Equal("Enqueued (UTC) : Any time", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
+            window.UpdateLayout();
+            popup.Child.UpdateLayout();
+            foreach (var element in new[] { Part(chooser, "TimeWindowFrom"), Part(chooser, "TimeWindowTo"),
+                (FrameworkElement)window.FindName("TimeWindowStrip"), apply, cancel })
+                AssertInside((FrameworkElement)popup.Child, element);
+            foreach (string name in new[] { "TimeWindowPill", "MessageFilterPills", "DeleteButton", "LoadSplit" })
+                AssertInside(window, (FrameworkElement)window.FindName(name));
+            VisualBaseline.AssertMatches(window, $"time-windows-chosen-{width}x{height}", popup);
 
+            // Apply checks the window's messages and closes the panel; the window is one pill and the list keeps its room.
+            Invoke(apply);
+            Wait(() => !popup.IsOpen && workspace.Browse.SelectedCount == 20);
             Assert.Equal(Enumerable.Range(1, 20).Select(sequence => (long)sequence),
                 workspace.Browse.Messages.Where(row => row.IsSelected).Select(row => row.Key.SequenceNumber).Order());
             var summary = (TextBlock)window.FindName("TimeWindowSummary");
@@ -80,30 +96,25 @@ public sealed class TimeWindowRenderTests
             Assert.Equal("20 selected · 10:02–10:21 UTC", summary.Text);
             Assert.Equal("Enqueued (UTC) : 10:02–10:21", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
             Assert.Equal(Visibility.Collapsed, ((TextBlock)window.FindName("SelectedCountText")).Visibility);
-            Assert.Equal(Visibility.Visible, selectWindow.Visibility);
-            Assert.Equal("Load and select window", selectWindow.Content);
-            window.UpdateLayout();
-            popup.Child.UpdateLayout();
-            foreach (var element in new[] { Part(chooser, "TimeWindowFrom"), Part(chooser, "TimeWindowTo"),
-                (FrameworkElement)window.FindName("TimeWindowStrip"), selectWindow })
-                AssertInside((FrameworkElement)popup.Child, element);
-            foreach (string name in new[] { "TimeWindowPill", "MessageFilterPills", "DeleteButton", "LoadSplit" })
-                AssertInside(window, (FrameworkElement)window.FindName(name));
-            VisualBaseline.AssertMatches(window, $"time-windows-chosen-{width}x{height}", popup);
-
-            // Closed, the window is one pill and the list keeps its room.
-            popup.IsOpen = false;
             window.UpdateLayout();
             Assert.Contains(workspace.Browse.Messages, row => RowVisible(window, row));
             VisualBaseline.AssertMatches(window, $"time-windows-pill-{width}x{height}");
 
             // Moved apart, each handle carries its own time tag.
-            popup.IsOpen = true;
+            Invoke((Button)pill.Child);
+            Wait(() => popup.IsOpen);
             var strip = (TimeStrip)window.FindName("TimeWindowStrip");
-            ((TimeWindowPicker)strip.DataContext).MoveEnd(0.75);
+            picker.MoveEnd(0.75);
             popup.Child.UpdateLayout();
             Assert.NotEqual("10:21", strip.EndLabel);
             VisualBaseline.AssertMatches(window, $"time-windows-strip-apart-{width}x{height}", popup);
+
+            // Cancel closes the panel and puts back the applied window.
+            Invoke(cancel);
+            Wait(() => !popup.IsOpen);
+            Assert.Equal("10:21", strip.EndLabel);
+            Assert.Equal(20, workspace.Browse.SelectedCount);
+            Assert.Equal("Enqueued (UTC) : 10:02–10:21", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
         }
         finally
         {
@@ -197,7 +208,7 @@ public sealed class TimeWindowRenderTests
             timePopup.Child.UpdateLayout();
             var note = (FrameworkElement)window.FindName("TimeWindowLoadedNote");
             Assert.Equal(Visibility.Visible, note.Visibility);
-            Assert.Equal("Only the 50 loaded messages are shown. Load and select window loads the rest of the window.",
+            Assert.Equal("50 messages loaded, so this window may be missing some. Apply loads them.",
                 ((TextBlock)window.FindName("TimeWindowLoadedNoteText")).Text);
             AssertInside((FrameworkElement)timePopup.Child, note);
             VisualBaseline.AssertMatches(window, $"time-windows-note-{width}x{height}", timePopup);
