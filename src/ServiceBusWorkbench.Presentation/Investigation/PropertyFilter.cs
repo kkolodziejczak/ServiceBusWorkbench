@@ -43,10 +43,12 @@ public sealed record PropertyFilter
     } + string.Join(", ", Values);
 
     /// <param name="value">The shown text of the property, or null when the item does not have it.</param>
+    /// <remarks>The editor offers <see cref="None"/> with every operator; with contains, too, it matches a missing value.</remarks>
     public bool Matches(string? value) => Operator switch
     {
         FilterOperator.Equals => Values.Contains(value ?? None, StringComparer.Ordinal),
         FilterOperator.NotEquals => !Values.Contains(value ?? None, StringComparer.Ordinal),
-        _ => value is not null && Values.Any(part => value.Contains(part, StringComparison.OrdinalIgnoreCase))
+        _ => value is null ? Values.Contains(None, StringComparer.Ordinal)
+            : Values.Any(part => value.Contains(part, StringComparison.OrdinalIgnoreCase))
     };
 }

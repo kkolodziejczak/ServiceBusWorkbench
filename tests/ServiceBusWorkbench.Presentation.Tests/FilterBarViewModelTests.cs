@@ -108,6 +108,16 @@ public sealed class FilterBarViewModelTests
     }
 
     [Fact]
+    public void Contains_with_the_offered_none_value_matches_a_missing_value_like_equal_does()
+    {
+        var filter = new PropertyFilter(Region, FilterOperator.Contains, ["we", PropertyFilter.None]);
+
+        Assert.True(filter.Matches(null));
+        Assert.True(filter.Matches("west"));
+        Assert.False(filter.Matches("east"));
+    }
+
+    [Fact]
     public void Editing_a_pill_starts_from_its_values_and_removing_it_matches_everything_again()
     {
         var (bar, changes) = Open();
