@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
 /// <summary>A period of enqueue times; both ends belong to it.</summary>
@@ -73,29 +75,57 @@ public static class TimeWindows
     /// </summary>
     /// <remarks>
     /// Steps are counted on the zone's clock from midnight, so hours stay round and days start at midnight also when
-    /// the clocks change; a time the clocks skip gets no tick. A range longer than the steps reach gets whole multiples
-    /// of the longest step.
+    /// the clocks change; a time the clocks skip gets no tick, and a round time of an hour the clocks repeat gets one
+    /// in each pass the range covers. A range longer than the steps reach gets whole multiples of the longest step.
     /// </remarks>
     public static IReadOnlyList<DateTimeOffset> Ticks(TimeWindow range, int maxTicks, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
-        DateTime start = WallClock(range.Start, zone), end = WallClock(range.End, zone);
-        var step = TickSteps.FirstOrDefault(step => CountOf(start, end, step) <= maxTicks);
-        if (step == TimeSpan.Zero)
+        if (maxTicks < 1) return [];
+        // Counted on a clock that does not change, so a minute step over years is never listed.
+        DateTime start = WallClock(range.Start, zone), end = start + (range.End - range.Start);
+        foreach (var step in StepsFor(range, maxTicks))
         {
-            long longest = TickSteps[^1].Ticks;
-            step = TimeSpan.FromTicks(longest * (long)Math.Ceiling(
-                (end - start).Ticks / (double)(longest * Math.Max(1, maxTicks - 1))));
+            if (CountOf(start, end, step) > maxTicks) continue;
+            var ticks = TicksOn(range, step, zone);
+            if (ticks.Count <= maxTicks) return ticks;
         }
+        throw new UnreachableException(); // The steps grow until one is longer than the range, which ticks at most once.
+    }
+
+    // The listed steps, then ever longer multiples of the longest one.
+    private static IEnumerable<TimeSpan> StepsFor(TimeWindow range, int maxTicks)
+    {
+        foreach (var step in TickSteps) yield return step;
+        long longest = TickSteps[^1].Ticks;
+        for (long multiple = Math.Max(2, (long)Math.Ceiling(
+                 (range.End - range.Start).Ticks / (double)(longest * Math.Max(1, maxTicks - 1)))); ; multiple++)
+            yield return TimeSpan.FromTicks(longest * multiple);
+    }
+
+    // The instants in the range whose wall-clock time is a round time of the step: each offset the zone's clock can
+    // show offers the round times of its own wall-clock span, and keeps those the clock shows under that offset.
+    private static List<DateTimeOffset> TicksOn(TimeWindow range, TimeSpan step, TimeZoneInfo zone)
+    {
         var ticks = new List<DateTimeOffset>();
-        for (var tick = FirstTick(start, step); tick <= end; tick += step)
+        foreach (var offset in Offsets(zone))
         {
-            if (zone.IsInvalidTime(tick)) continue;
-            var instant = new DateTimeOffset(tick, zone.GetUtcOffset(tick));
-            if (range.Contains(instant)) ticks.Add(instant);
+            DateTime end = range.End.ToOffset(offset).DateTime;
+            for (var tick = FirstTick(range.Start.ToOffset(offset).DateTime, step); tick <= end; tick += step)
+            {
+                var instant = new DateTimeOffset(tick, offset);
+                if (zone.GetUtcOffset(instant) == offset) ticks.Add(instant);
+            }
         }
+        ticks.Sort();
         return ticks;
     }
+
+    private static IEnumerable<TimeSpan> Offsets(TimeZoneInfo zone) => zone.GetAdjustmentRules()
+        .SelectMany(rule => new[] { rule.BaseUtcOffsetDelta, rule.BaseUtcOffsetDelta + rule.DaylightDelta })
+        .Append(TimeSpan.Zero)
+        .Select(delta => zone.BaseUtcOffset + delta)
+        .Distinct();
 
     private static DateTime WallClock(DateTimeOffset instant, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(instant, zone).DateTime;
 

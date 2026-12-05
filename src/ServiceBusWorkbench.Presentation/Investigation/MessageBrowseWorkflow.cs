@@ -272,7 +272,8 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     /// <paramref name="stop"/> is cancelled; the page being read always finishes. It reads only the list it started
     /// on: another read running, or the list opened again (another entity, bucket or connection, or the same one from
     /// the start), interrupts it without asking <paramref name="another"/>. A page that fails throws; one the broker
-    /// did not send in time, without anyone stopping the read, throws a <see cref="TimeoutException"/> that says so.
+    /// did not send in time throws a <see cref="TimeoutException"/> that says so, unless <paramref name="stop"/> was
+    /// cancelled meanwhile, which makes it a stop.
     /// </summary>
     /// <remarks>
     /// The pages are one read: the list is busy until the last page, and its count, filters and strip are announced
@@ -295,8 +296,13 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
             while (true)
             {
                 if (stop.IsCancellationRequested) return PagesLoaded.Stopped;
-                if (await ReadPageAsync(list, pageSize?.Invoke() ?? PageSize(), operationVersion) is not { } added)
-                    return PagesLoaded.Interrupted;
+                IReadOnlyList<MessageRow>? added;
+                try { added = await ReadPageAsync(list, pageSize?.Invoke() ?? PageSize(), operationVersion, stop); }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested && operationVersion == version)
+                {
+                    return PagesLoaded.Stopped; // The page being read ran out of time after the user stopped the read.
+                }
+                if (added is null) return PagesLoaded.Interrupted;
                 if (!another(added)) return PagesLoaded.Finished;
                 if (operationVersion != version || pager != list) return PagesLoaded.Interrupted;
                 if (!HasMore) return PagesLoaded.Finished;
@@ -319,13 +325,14 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     /// otherwise the list would skip them.
     /// </summary>
     /// <returns>The rows the page added, or null when the read was stopped or replaced.</returns>
-    private async Task<IReadOnlyList<MessageRow>?> ReadPageAsync(DeliveryPager list, int take, int operationVersion)
+    private async Task<IReadOnlyList<MessageRow>?> ReadPageAsync(DeliveryPager list, int take, int operationVersion,
+        CancellationToken stop)
     {
         using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
         readCancellation = cancellation;
         IReadOnlyList<MessageDelivery> deliveries;
         try { deliveries = await list.LoadNextAsync(take, cancellation.Token); }
-        catch (OperationCanceledException) when (operationVersion == version)
+        catch (OperationCanceledException) when (operationVersion == version && !stop.IsCancellationRequested)
         {
             // Nobody stopped this read, so the broker gave up on it or it ran out of time.
             throw new TimeoutException("The list could not be loaded further: the broker did not send the next page in time.");

@@ -100,4 +100,28 @@ public sealed class TimeWindowsTests
         Assert.False(window.Contains(At(11, 0).AddTicks(1)));
         Assert.Throws<ArgumentException>(() => new TimeWindow(At(11, 0), At(10, 0)));
     }
+
+    // 25 October 2026: at 03:00 UTC+2 the clocks go back to 02:00 UTC+1, so 02:00–02:59 comes twice.
+    private static DateTimeOffset Summer(int hour, int minute) => new(2026, 10, 25, hour, minute, 0, TimeSpan.FromHours(2));
+    private static DateTimeOffset Winter(int hour, int minute) => new(2026, 10, 25, hour, minute, 0, TimeSpan.FromHours(1));
+
+    [Fact]
+    public void A_range_across_the_repeated_hour_gets_the_round_times_of_both_passes()
+    {
+        // Twenty minutes whose clock ends are reversed: 02:50 summer time to 02:10 winter time.
+        var ticks = TimeWindows.Ticks(new TimeWindow(Summer(2, 50), Winter(2, 10)), 6, Central);
+
+        Assert.Equal([Summer(2, 50), Summer(2, 55), Winter(2, 0), Winter(2, 5), Winter(2, 10)], ticks);
+        Assert.Equal([TimeSpan.FromHours(2), TimeSpan.FromHours(2), TimeSpan.FromHours(1), TimeSpan.FromHours(1), TimeSpan.FromHours(1)],
+            ticks.Select(tick => tick.Offset));
+    }
+
+    [Fact]
+    public void A_range_wholly_inside_either_pass_of_the_repeated_hour_gets_its_round_times()
+    {
+        Assert.Equal([Summer(2, 15), Summer(2, 30), Summer(2, 45)],
+            TimeWindows.Ticks(new TimeWindow(Summer(2, 15), Summer(2, 45)), 6, Central));
+        Assert.Equal([Winter(2, 15), Winter(2, 30), Winter(2, 45)],
+            TimeWindows.Ticks(new TimeWindow(Winter(2, 15), Winter(2, 45)), 6, Central));
+    }
 }

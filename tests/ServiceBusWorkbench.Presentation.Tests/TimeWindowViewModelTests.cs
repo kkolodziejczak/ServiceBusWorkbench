@@ -277,6 +277,42 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task Stop_while_a_slow_page_runs_out_of_time_applies_what_is_loaded_and_logs_nothing()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        // The page in flight ends cancelled after the user pressed Stop, as a page past its read timeout does.
+        fixture.Peeks.BeforePeek = () => { windows.StopLoading(); return Task.FromCanceled(new CancellationToken(canceled: true)); };
+        int logged = fixture.Workspace.Activity.Count;
+
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+
+        Assert.Equal(logged, fixture.Workspace.Activity.Count);
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.Equal(50, Checked(fixture).Length);
+        Assert.True(windows.HasWindow);
+        Assert.False(windows.IsLoading);
+    }
+
+    [Fact]
+    public async Task Cancel_while_a_slow_page_runs_out_of_time_applies_nothing_and_logs_nothing()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        fixture.Peeks.BeforePeek = () => { windows.Cancel(); return Task.FromCanceled(new CancellationToken(canceled: true)); };
+        int logged = fixture.Workspace.Activity.Count;
+
+        await fixture.Workspace.RunReadAsync(windows.ApplyAsync);
+
+        Assert.Equal(logged, fixture.Workspace.Activity.Count);
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.Empty(Checked(fixture));
+        Assert.False(windows.HasWindow);
+    }
+
+    [Fact]
     public async Task Apply_stops_and_applies_nothing_when_the_list_is_opened_again_between_pages()
     {
         var (fixture, windows) = await OpenAsync();
