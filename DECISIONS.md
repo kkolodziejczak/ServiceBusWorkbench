@@ -100,7 +100,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-081 | accepted | DLQ | A Custom chip after the presets marks a window the user typed or dragged |
 | DEC-082 | accepted | Replay | A reviewed replay ID must be unique: not the original's ID, not used by any replay in the namespace's history, not repeated in the batch |
 | DEC-083 | accepted | Replay | A replay copy's absence unlocks Delete original only after a check once saw that copy |
-| DEC-084 | accepted | App | One app instance per profile store; a second launch brings the running window to the front |
+| DEC-084 | accepted | App | One app instance per profile store, held by a lock file in the store's folder; a second launch brings the running window to the front |
 | DEC-085 | accepted | Connections | The administration endpoint must be on the runtime endpoint's host; only the port may differ |
 
 ## DEC-001 — Replay is non-destructive by default
@@ -702,9 +702,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 ## DEC-084 - One app instance per profile store; a second launch brings the running window to the front
 
 - Status: accepted, 2026-12-04; the branch review found that two running instances overwrite each other's saved replay history, which can drop the attempt that blocks Delete original. The user chose one instance (3a).
-- Decision: the app holds a named mutex derived from its profile-store path. A second launch with the same store signals the running instance, which brings its main window to the front, and exits; a launch with another --profile-store-path starts normally (UI smoke tests use their own paths).
-- Because: one writer per settings file keeps every save complete.
-- Consequences: see `src/ServiceBusWorkbench.App/SingleInstance.cs`.
+- Amended 2026-12-05: the second review found that a named mutex keyed by the path string let two writers in, through a second Windows session (`Local\` names are per session) or another spelling of one folder (junction, subst drive, short name, UNC path), and that the default store moved from its former folder before the mutex was taken. The user's instruction was to fix the review's important findings.
+- Decision: the app holds an exclusive file lock (`FileShare.None`, for its lifetime) on `<store file>.lock` in the profile store's folder, taken before the store is read, written or moved from its former folder; for the default store that is the current folder's path. A second launch with the same store signals the running instance, which brings its main window to the front, and exits; a launch with another --profile-store-path starts normally (UI smoke tests use their own paths). When the lock fails for another reason, such as access denied, a message says the profile store could not be opened and why, and the app does not start.
+- Because: one writer per settings file keeps every save complete, and only the file system knows that two spellings or two sessions reach the same file.
+- Consequences: see `src/ServiceBusWorkbench.App/SingleInstance.cs`. Bringing the window to the front stays a best-effort named event keyed by the path string; it may miss an instance in another session or reached through another spelling, which then just stays where it is. The `.lock` file stays in the folder after exit.
 
 ## DEC-085 - The administration endpoint must be on the runtime endpoint's host; only the port may differ
 

@@ -46,8 +46,18 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     /// <summary>The file the preferences are kept in.</summary>
     public string FilePath => filePath;
 
-    public static ProtectedWorkspacePreferencesStore CreateDefault() =>
-        CreateDefault(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    private static string LocalApplicationData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+    /// <summary>
+    /// Where the default store keeps its preferences once moved from the former product folder. The app takes the
+    /// store's single-instance lock on this path before <see cref="CreateDefault()"/> reads or moves anything.
+    /// </summary>
+    public static string DefaultFilePath() => DefaultFilePath(LocalApplicationData);
+
+    public static string DefaultFilePath(string localApplicationData) =>
+        Path.Combine(localApplicationData, "ServiceBusWorkbench", FileName);
+
+    public static ProtectedWorkspacePreferencesStore CreateDefault() => CreateDefault(LocalApplicationData);
 
     /// <summary>
     /// The product was called Service Bus Emulator Explorer before; preferences saved under that name move to the
@@ -56,7 +66,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     /// </summary>
     public static ProtectedWorkspacePreferencesStore CreateDefault(string localApplicationData)
     {
-        string filePath = Path.Combine(localApplicationData, "ServiceBusWorkbench", FileName);
+        string filePath = DefaultFilePath(localApplicationData);
         string formerFilePath = Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer", FileName);
         if (!File.Exists(filePath) && File.Exists(formerFilePath))
         {

@@ -10,21 +10,29 @@ namespace ServiceBusWorkbench.App;
 /// on the same store would overwrite the replay history the first one recorded. A second launch therefore asks the
 /// running instance to come to the front and does not start; a launch on another store starts on its own.
 /// </summary>
+/// <remarks>
+/// Ownership is an exclusive lock on <c>&lt;store file&gt;.lock</c> next to the store, held for the instance's lifetime.
+/// The file system resolves every spelling of the folder (junction, subst drive, short name, UNC path) to one file and
+/// the lock spans Windows sessions, which a name derived from the path string does not (DEC-084).
+/// </remarks>
 public sealed class SingleInstance : IDisposable
 {
     private const int AnyProcess = -1;
-    private readonly Mutex ownership;
-    private readonly EventWaitHandle activation;
-    private readonly RegisteredWaitHandle listening;
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockViolation = unchecked((int)0x80070021);
+    private readonly FileStream ownership;
+    private readonly EventWaitHandle? activation;
+    private readonly RegisteredWaitHandle? listening;
 
-    private SingleInstance(Mutex ownership, EventWaitHandle activation, Action activate)
+    private SingleInstance(FileStream ownership, EventWaitHandle? activation, Action activate)
     {
         this.ownership = ownership;
         this.activation = activation;
-        listening = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => activate(), null, Timeout.Infinite, executeOnlyOnce: false);
+        if (activation is not null)
+            listening = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => activate(), null, Timeout.Infinite, executeOnlyOnce: false);
     }
 
-    /// <summary>The name every launch derives from the store path; the same for every spelling of one path.</summary>
+    /// <summary>The activation name every launch derives from the store path; the same for every spelling of one path string.</summary>
     public static string NameFor(string storePath)
     {
         byte[] path = Encoding.UTF8.GetBytes(Path.GetFullPath(storePath).ToUpperInvariant());
@@ -34,25 +42,68 @@ public sealed class SingleInstance : IDisposable
     /// <summary>
     /// Takes the store for this launch, or, when another instance has it, asks that instance to come to the front and
     /// returns <c>null</c>. <paramref name="activate"/> runs on a pool thread each time a later launch asks.
+    /// Call it before the store is read, written or migrated.
     /// </summary>
+    /// <exception cref="IOException">The store's folder or lock file cannot be opened for a reason other than a running instance.</exception>
+    /// <exception cref="UnauthorizedAccessException">The store's folder or lock file is not accessible.</exception>
     public static SingleInstance? Acquire(string storePath, Action activate)
     {
-        string name = NameFor(storePath);
-        // A signal sent before the running instance listens stays set until it does.
-        var activation = new EventWaitHandle(false, EventResetMode.AutoReset, name + "-activate");
-        var ownership = new Mutex(false, name, out bool createdNew);
-        if (createdNew) return new SingleInstance(ownership, activation, activate);
-        ownership.Dispose();
+        string fullPath = Path.GetFullPath(storePath);
+        // Opened before the lock, so a later launch's signal finds the event this instance listens on.
+        EventWaitHandle? activation = OpenActivation(fullPath);
+        try
+        {
+            FileStream? ownership = TryLock(fullPath + ".lock");
+            if (ownership is not null) return new SingleInstance(ownership, activation, activate);
+        }
+        catch
+        {
+            activation?.Dispose();
+            throw;
+        }
+
         AllowSetForegroundWindow(AnyProcess); // Windows only lets the running instance take the front with this launch's consent.
-        activation.Set();
-        activation.Dispose();
+        activation?.Set();
+        activation?.Dispose();
         return null;
+    }
+
+    /// <summary>
+    /// Bringing the running window to the front is a convenience: the event is local to the Windows session and keyed
+    /// by the path string, so it may miss the owner, and a failure to open it does not stop the launch.
+    /// </summary>
+    private static EventWaitHandle? OpenActivation(string storePath)
+    {
+        try
+        {
+            // A signal sent before the running instance listens stays set until it does.
+            return new EventWaitHandle(false, EventResetMode.AutoReset, NameFor(storePath) + "-activate");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Returns the held lock, or <c>null</c> when another instance holds it.</summary>
+    private static FileStream? TryLock(string lockPath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(lockPath)!);
+        try
+        {
+            // Never deleted: deleting on close would make a racing launch see "access denied" instead of a holder.
+            return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException exception) when (exception.HResult is SharingViolation or LockViolation)
+        {
+            return null;
+        }
     }
 
     public void Dispose()
     {
-        listening.Unregister(null);
-        activation.Dispose();
+        listening?.Unregister(null);
+        activation?.Dispose();
         ownership.Dispose();
     }
 

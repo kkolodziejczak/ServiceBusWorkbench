@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using ServiceBusWorkbench.Core.ServiceBus;
@@ -19,16 +20,31 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        var store = CreateStore(e.Args);
-        // A second launch on the same profile store brings the running instance to the front instead (P1-3).
-        _instance = SingleInstance.Acquire(store.FilePath,
-            () => Dispatcher.BeginInvoke(() => (MainWindow as InvestigationWindow)?.BringToFront()));
+        string? requestedStorePath = FindOptionValue(e.Args, ProfileStorePathOption);
+        if (string.IsNullOrWhiteSpace(requestedStorePath)) requestedStorePath = null;
+        string storePath = requestedStorePath ?? ProtectedWorkspacePreferencesStore.DefaultFilePath();
+        // One instance per profile store (DEC-084), taken before the store is read, written or moved from its
+        // former folder; a second launch on the same store brings the running instance to the front instead.
+        try
+        {
+            _instance = SingleInstance.Acquire(storePath,
+                () => Dispatcher.BeginInvoke(() => (MainWindow as InvestigationWindow)?.BringToFront()));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show($"The profile store {storePath} could not be opened, so Service Bus Workbench did not start.{Environment.NewLine}{Environment.NewLine}{exception.Message}",
+                "Service Bus Workbench", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown();
+            return;
+        }
         if (_instance is null)
         {
             Shutdown();
             return;
         }
 
+        var store = requestedStorePath is null ? ProtectedWorkspacePreferencesStore.CreateDefault()
+            : new ProtectedWorkspacePreferencesStore(requestedStorePath);
         _serviceProvider = CreateServices(store);
         var window = _serviceProvider.GetRequiredService<InvestigationWindow>();
         MainWindow = window;
@@ -40,13 +56,6 @@ public partial class App : Application
             window.OpenMessageWorkbenchPrototype();
         else
             window.HideMessageWorkbench();
-    }
-
-    private static ProtectedWorkspacePreferencesStore CreateStore(string[] args)
-    {
-        var path = FindOptionValue(args, ProfileStorePathOption);
-        return string.IsNullOrWhiteSpace(path) ? ProtectedWorkspacePreferencesStore.CreateDefault()
-            : new ProtectedWorkspacePreferencesStore(path);
     }
 
     private static ServiceProvider CreateServices(ProtectedWorkspacePreferencesStore store)
