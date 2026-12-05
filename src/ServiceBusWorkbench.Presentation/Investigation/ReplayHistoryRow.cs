@@ -111,7 +111,7 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
     private const string MayHaveExpired = "May have expired";
     private string MayHaveExpiredReason =>
         Attempt.Copies.Where(copy => copy.State == ReplayCopyState.MayHaveExpired).Min(copy => copy.ExpiresAtUtc) is { } ended
-            ? $"Its time to live ended {Format(ended)}, before this check."
+            ? $"Its time to live ended {Format(ended)}, before or within minutes of this check."
         : Attempt.UnseenCopies is not null ? "A copy in another subscription may have expired before this check."
         : "It was seen before the app recorded time to live, so its absence does not prove it was processed.";
 
