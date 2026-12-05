@@ -295,6 +295,8 @@ public sealed class InvestigationPreferencesTests
         Assert.False((await store.LoadAsync(CancellationToken.None)).Preferences.WasConnected);
         Assert.True(File.Exists(Path.Combine(localApplicationData, "ServiceBusWorkbench", "connection-profiles.json")));
         Assert.False(Directory.Exists(Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer")));
+        // The app locks this path before the move (DEC-084), so the lock and the moved file are one store.
+        Assert.Equal(ProtectedWorkspacePreferencesStore.DefaultFilePath(localApplicationData), store.FilePath);
     }
 
     [Fact]
