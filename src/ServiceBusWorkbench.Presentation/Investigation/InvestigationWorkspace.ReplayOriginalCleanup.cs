@@ -34,7 +34,7 @@ public sealed partial class InvestigationWorkspace
             Log("Original cleanup is unavailable while a related replay send is uncertain or unconfirmed.", true);
             return null;
         }
-        await ObserveReplayAttemptsAsync(related, token);
+        await ObserveReplayAttemptsAsync(related, token, fresh: true);
         token.ThrowIfCancellationRequested();
         var blocking = RelatedReplayAttempts(attempt).Where(item => item.SendStatus != ReplaySendStatus.NotSent && !item.CopyGone).ToArray();
         if (blocking.Length > 0)

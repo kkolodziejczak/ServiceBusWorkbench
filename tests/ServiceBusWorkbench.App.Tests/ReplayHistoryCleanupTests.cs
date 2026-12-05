@@ -222,6 +222,25 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task PrepareCleanup_StartsAFreshCheckSoAPausedOneCannotKeepTheOriginalBlocked()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Gone(Attempt(delivery, Family(delivery), 1, "replay-one"));
+        var store = new Store(attempt) { DeliveryBudget = 1_000 };
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.Active, Enumerable.Range(1, 1_500).Select(sequence => Message($"other-{sequence}", sequence)).ToArray());
+        messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+        await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory);
+        Assert.False(workspace.StatusCheck!.IsRunning);
+        // The other messages are processed before the delete is prepared, so one fresh press reads both buckets; continuing
+        // the paused check would read them in two presses, which cannot prove absence.
+        messages.Add(Source, MessageBucket.Active);
+
+        Assert.NotNull(await workspace.PrepareReplayCleanupAsync(workspace.CurrentReplayHistory.Single()));
+    }
+
+    [Fact]
     public async Task DeleteOriginal_StaysBlockedWhenTheSeenCopyExpiredBeforeTheCheckThatMissedIt()
     {
         var delivery = OriginalDelivery();
