@@ -21,6 +21,9 @@ public sealed record TimeWindow
 /// <summary>A named period: the last hours up to now, or a whole day.</summary>
 public sealed record TimeWindowPreset(string Label, TimeWindow Window);
 
+/// <summary>The strip's axis: its ticks, and whether they are whole days, which show their date instead of 00:00.</summary>
+public sealed record TimeAxis(IReadOnlyList<DateTimeOffset> Ticks, bool Dates);
+
 /// <summary>The rules behind time windows: presets, the strip's bars and its axis.</summary>
 public static class TimeWindows
 {
@@ -71,24 +74,28 @@ public static class TimeWindows
 
     /// <summary>
     /// The round times of <paramref name="zone"/>'s clock inside <paramref name="range"/>, on the smallest step that
-    /// gives at most <paramref name="maxTicks"/>.
+    /// gives at most <paramref name="maxTicks"/>, and whether that step is whole days.
     /// </summary>
     /// <remarks>
     /// Steps are counted on the zone's clock from midnight, so hours stay round and days start at midnight also when
     /// the clocks change; a time the clocks skip gets no tick, and a round time of an hour the clocks repeat gets one
-    /// in each pass the range covers. A range longer than the steps reach gets whole multiples of the longest step.
+    /// in each pass the range covers, except that a date whose midnight repeats gets one day tick, where it starts. A
+    /// range longer than the steps reach gets whole multiples of the longest step.
     /// </remarks>
-    public static IReadOnlyList<DateTimeOffset> Ticks(TimeWindow range, int maxTicks, TimeZoneInfo zone)
+    public static TimeAxis Axis(TimeWindow range, int maxTicks, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
-        if (maxTicks < 1) return [];
+        if (maxTicks < 1) return new([], false);
         // Counted on a clock that does not change, so a minute step over years is never listed.
         DateTime start = WallClock(range.Start, zone), end = start + (range.End - range.Start);
         foreach (var step in StepsFor(range, maxTicks))
         {
             if (CountOf(start, end, step) > maxTicks) continue;
+            bool days = step >= TimeSpan.FromDays(1);
             var ticks = TicksOn(range, step, zone);
-            if (ticks.Count <= maxTicks) return ticks;
+            // Each tick carries the offset the zone's clock shows then, so its date is the date on that clock.
+            if (days) ticks = [.. ticks.DistinctBy(tick => tick.Date)];
+            if (ticks.Count <= maxTicks) return new(ticks, days);
         }
         throw new UnreachableException(); // The steps grow until one is longer than the range, which ticks at most once.
     }

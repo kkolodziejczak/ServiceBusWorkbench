@@ -685,6 +685,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Amended 2026-12-04 after the branch review: Today and Yesterday follow the display zone's clock changes, so those days have 23 or 25 hours. Strip ticks over long ranges use multiples of the longest step, at most six. The loaded note uses the counted DLQ total on the emulator.
 - Amended 2026-12-05 (the user's instruction of 2026-12-05 to fix the review's findings): strip ticks fall on round times of the display zone's clock, so in Local time hour ticks stay round and day ticks stay on midnights, each date shown once, across a clock change; a time the clocks skip gets no tick.
 - Amended 2026-12-05 (review round 3; the user's instruction of 2026-12-05 to fix the review's important findings): a range in or across the hour the clocks repeat when they go back gets the round times of each pass it covers, for example 02:50 summer time to 02:10 winter time ticks 02:50, 02:55, 02:00, 02:05 and 02:10, still at most six.
+- Amended 2026-12-05 (issue #68): where the clocks go back at midnight, as in Havana, day ticks still show each date once, at the first midnight, and the axis shows dates because its step is a day or more, not because its first two ticks are a day apart; within such a night the times of both passes are still ticked.
 
 ## DEC-081 - A Custom chip after the presets marks a window the user typed or dragged
 

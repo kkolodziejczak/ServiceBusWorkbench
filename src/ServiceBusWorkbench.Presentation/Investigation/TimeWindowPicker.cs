@@ -188,12 +188,9 @@ public sealed class TimeWindowPicker : ObservableObject
         Bars = counts.Select((count, index) => new TimeStripBar((double)count / tallest,
             window is { } chosenWindow && Overlaps(chosenWindow, Range.Start.AddTicks((long)(span * index / BarCount)),
                 Range.Start.AddTicks((long)(span * (index + 1) / BarCount))))).ToArray();
-        var ticks = TimeWindows.Ticks(Range, MaxTicks, DisplayZone);
-        // Ticks a day or more apart on the clock are all midnights, so they show their date instead of 00:00. The clock
-        // is compared because a day the clocks change lasts 23 or 25 hours.
-        bool days = ticks.Count > 1 && Display(ticks[1]).DateTime - Display(ticks[0]).DateTime >= TimeSpan.FromDays(1);
-        Ticks = ticks.Select(tick => new TimeStripTick(Fraction(tick),
-            days ? DateDisplay.Date(Display(tick).DateTime, preferences().DateFormat) : Clock(tick))).ToArray();
+        var axis = TimeWindows.Axis(Range, MaxTicks, DisplayZone);
+        Ticks = axis.Ticks.Select(tick => new TimeStripTick(Fraction(tick),
+            axis.Dates ? DateDisplay.Date(Display(tick).DateTime, preferences().DateFormat) : Clock(tick))).ToArray();
         OnPropertyChanged(nameof(HasWindow));
         OnPropertyChanged(nameof(StartLabel));
         OnPropertyChanged(nameof(EndLabel));
