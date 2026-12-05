@@ -84,20 +84,21 @@ public sealed partial record ReplayAttempt
             || (CopySeen && Copies.Count == 0));
 
     /// <summary>
-    /// This attempt with a new observation. Each listed copy is present, with its bucket and expiry. A complete check
-    /// decides every present copy it no longer lists, and the expiry of unseen copies; gone and may-have-expired are final.
+    /// This attempt with a new observation. Each listed copy is present, with its bucket and expiry. A check that read
+    /// every bucket in one press decides every present copy it no longer lists, and the expiry of unseen copies; gone and
+    /// may-have-expired are final. An attempt seen before copies were recorded first takes its saved sightings as copies
+    /// of unknown expiry, so a new sighting of one copy cannot erase what is unknown about the others.
     /// </summary>
     public ReplayAttempt Observed(ReplayObservation observation)
     {
-        var known = Copies.ToDictionary(Key);
+        var (known, unseen) = Copies.Count == 0 && CopySeen ? SeenBeforeCopiesWereRecorded() : (Copies.ToDictionary(Key), UnseenCopies);
         foreach (var location in observation.Locations)
         {
             if (location.SequenceNumber is not { } sequence) continue;
             if (known.TryGetValue((location.Source, sequence), out var copy) && copy.State != ReplayCopyState.Present) continue;
             known[(location.Source, sequence)] = new(location.Source, sequence, location.Bucket, location.ExpiresAtUtc, ReplayCopyState.Present);
         }
-        var unseen = UnseenCopies;
-        if (observation.IsComplete)
+        if (observation.IsComplete && observation.ReadInOnePress)
         {
             var listed = observation.Locations.Select(location => (location.Source, location.SequenceNumber)).ToHashSet();
             foreach (var copy in known.Values.Where(copy => copy.State == ReplayCopyState.Present
@@ -112,6 +113,20 @@ public sealed partial record ReplayAttempt
                 unseen = MayHaveExpiredBy(pending.ExpiresAtUtc, observation.CheckedAtUtc) ? pending with { MayHaveExpired = true } : null;
         }
         return this with { CopySeen = CopySeen, Observation = observation, Copies = known.Values.ToArray(), UnseenCopies = unseen };
+    }
+
+    // Saved sightings with a sequence number become present copies whose expiry is unknown until a check lists them again;
+    // a topic replay whose sightings cannot be told apart keeps an unknown expiry for the copies behind them.
+    private (Dictionary<(EntityAddress, long), ReplayCopy>, ReplayUnseenCopies?) SeenBeforeCopiesWereRecorded()
+    {
+        var saved = Observation?.Locations ?? [];
+        var known = new Dictionary<(EntityAddress, long), ReplayCopy>();
+        foreach (var location in saved)
+            if (location.SequenceNumber is { } sequence)
+                known[(location.Source, sequence)] = new(location.Source, sequence, location.Bucket,
+                    location.Bucket == MessageBucket.DeadLetter ? null : location.ExpiresAtUtc, ReplayCopyState.Present);
+        bool untold = known.Count == 0 || saved.Any(location => location.SequenceNumber is null);
+        return (known, untold && OriginalSource.Kind == EntityKind.Subscription ? UnseenCopies ?? new(null) : UnseenCopies);
     }
 
     // An unknown expiry may have passed.

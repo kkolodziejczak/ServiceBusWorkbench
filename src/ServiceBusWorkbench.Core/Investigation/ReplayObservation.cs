@@ -7,8 +7,10 @@ namespace ServiceBusWorkbench.Core.Investigation;
 /// and in histories saved before it was recorded.</param>
 public sealed record ReplayLocation(EntityAddress Source, MessageBucket Bucket, string State, long? SequenceNumber = null,
     DateTimeOffset? ExpiresAtUtc = null);
+/// <param name="ReadInOnePress">Every bucket was read in one press, so a copy it does not list was not there. A check
+/// finished over several presses is complete about what it found, but may have missed a copy that moved meanwhile.</param>
 public sealed record ReplayObservation(DateTimeOffset CheckedAtUtc, bool IsComplete, int SourceCount,
-    int ScannedDeliveries, IReadOnlyList<ReplayLocation> Locations, string? Limitation = null)
+    int ScannedDeliveries, IReadOnlyList<ReplayLocation> Locations, string? Limitation = null, bool ReadInOnePress = true)
 {
     public bool IsAbsent => IsComplete && Locations.Count == 0;
 

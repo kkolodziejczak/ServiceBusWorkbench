@@ -150,7 +150,7 @@ public sealed class ReplayStatusScan
             string? reason = limitation
                 ?? (missingDestinations.Contains(replay.Destination) ? $"The replay destination {replay.Destination.Name} was not found in the namespace."
                 : found.Length > 0 || readingPresses == 1 ? null : ReadInSeveralPresses);
-            return new ReplayObservation(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason);
+            return new ReplayObservation(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason, readingPresses == 1);
         }));
     }
 

@@ -286,6 +286,29 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task DeleteOriginal_IsOfferedPastAHiddenSiblingThatTheHistoryCannotCheckAndPreparingChecksItAfresh()
+    {
+        var delivery = OriginalDelivery();
+        var family = Family(delivery) with { LastAttempt = 2 };
+        var mine = Gone(Attempt(delivery, family, 1, "replay-one"));
+        // A hidden sibling whose last observation no longer proves absence: the history cannot check it.
+        var hidden = Attempt(delivery, family, 2, "replay-two") with
+        {
+            HiddenFromHistory = true, CopySeen = true,
+            Observation = new(DateTimeOffset.UtcNow, false, 1, 1, [], "A copy was deleted after this check.")
+        };
+        var store = new Store(mine, hidden);
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.Active, ReplayCopy(hidden, 31));
+        messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+
+        Assert.True(workspace.CanReviewReplayOriginalCleanup(mine));
+        // The fresh check finds the hidden sibling's copy, so the delete is not prepared.
+        Assert.Null(await workspace.PrepareReplayCleanupAsync(mine));
+    }
+
+    [Fact]
     public async Task PrepareCleanup_IsBlockedByAPresentReplayOfTheSameOriginalFromAnotherProfileOfTheNamespace()
     {
         var delivery = OriginalDelivery();

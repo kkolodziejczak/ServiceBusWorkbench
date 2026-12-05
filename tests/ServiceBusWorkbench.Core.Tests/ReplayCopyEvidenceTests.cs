@@ -94,6 +94,44 @@ public sealed class ReplayCopyEvidenceTests
         Assert.False(topicReplay.CopiesDeleted([Copy(topicReplay, Billing, 1)]).CopyGone);
     }
 
+    [Fact]
+    public void A_sighting_saved_before_copies_were_recorded_is_not_erased_by_a_new_sighting_of_another_copy()
+    {
+        // Saved by an older version: billing was seen active, with no expiry recorded.
+        var older = Attempt() with { Observation = Complete(Expires.AddHours(-3), Active(Billing, 1, null)) };
+
+        var shippingOnly = older.Observed(Complete(Expires.AddHours(1), DeadLetter(Shipping, 2)));
+        var gone = shippingOnly.Observed(Complete(Expires.AddHours(2)));
+
+        Assert.Equal(ReplayCopyState.MayHaveExpired, shippingOnly.Copies.Single(copy => copy.Source == Billing).State);
+        Assert.True(gone.CopyMayHaveExpired);
+        Assert.False(gone.CopyGone);
+    }
+
+    [Fact]
+    public void Topic_sightings_saved_without_sequence_numbers_leave_the_unseen_copies_expiry_unknown()
+    {
+        var older = Attempt() with { Observation = Complete(Expires.AddHours(-3), new ReplayLocation(Billing, MessageBucket.Active, "Main queue")) };
+
+        var gone = older.Observed(Complete(Expires.AddHours(1), DeadLetter(Shipping, 2))).Observed(Complete(Expires.AddHours(2)));
+
+        Assert.True(gone.CopyMayHaveExpired);
+    }
+
+    [Fact]
+    public void A_check_finished_over_several_presses_does_not_decide_a_copy_it_did_not_list()
+    {
+        var seen = Attempt().Observed(Complete(Expires.AddHours(-3), DeadLetter(Billing, 1), Active(Shipping, 2, Expires)));
+
+        // Shipping's copy was read in an earlier press than the one that finished the check; it may have moved.
+        var resumed = seen.Observed(Complete(Expires.AddHours(-2), DeadLetter(Billing, 1)) with { ReadInOnePress = false });
+        var gone = resumed.Observed(Complete(Expires.AddHours(1)));
+
+        Assert.Equal(ReplayCopyState.Present, resumed.Copies.Single(copy => copy.Source == Shipping).State);
+        Assert.True(gone.CopyMayHaveExpired);
+        Assert.False(gone.CopyGone);
+    }
+
     private static MessageDelivery Copy(ReplayAttempt attempt, EntityAddress source, long sequence)
     {
         var family = attempt.Reservation.Family;
