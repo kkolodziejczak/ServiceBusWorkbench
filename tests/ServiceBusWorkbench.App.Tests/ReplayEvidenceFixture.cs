@@ -14,6 +14,9 @@ internal static class ReplayEvidenceFixture
         var seen = new ReplayObservation(absent.CheckedAtUtc.AddMinutes(-10), true, 1, 1,
             [new ReplayLocation(source, MessageBucket.Active, "Main queue", sequence, DateTimeOffset.MaxValue)], ReadSources: [source],
             SourceTimeToLive: TimeSpan.MaxValue);
-        return attempt.Observed(seen).Observed(absent with { ReadSources = absent.ReadSources ?? [source] });
+        return attempt.Observed(seen).Observed(absent with
+        {
+            ReadSources = absent.ReadSources ?? [source], SourceTimeToLive = absent.SourceTimeToLive ?? TimeSpan.MaxValue
+        });
     }
 }

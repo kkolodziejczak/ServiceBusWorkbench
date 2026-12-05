@@ -196,6 +196,9 @@ public sealed partial record ReplayAttempt : IJsonOnDeserialized
     void IJsonOnDeserialized.OnDeserialized()
     {
         if (evidence == ReplayCopyEvidence.None) evidence = SavedShapeEvidence();
+        // A check saved without its sources' time to live, as before #69, cannot show that no source's own time to live
+        // had ended, so the copies count as covered again only after a new check (limit L1).
+        else if (evidence.Covered && Observation?.SourceTimeToLive is null) evidence = evidence with { Covered = false };
         savedCopySeen = null;
         savedCopies = null;
         savedUnseenCopies = null;
