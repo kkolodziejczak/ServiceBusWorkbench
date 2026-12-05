@@ -159,6 +159,37 @@ public sealed class InvestigationDlqDeleteRoundTests
     }
 
     [Fact]
+    public async Task Three_rounds_in_a_row_cut_by_time_without_a_deletion_end_the_delete_and_report_the_limit()
+    {
+        // The same prefix of other messages returns to the head of the queue after each release, so further rounds would
+        // read it again and stall again until the total read limit.
+        var broker = new Broker(9, 10, 2) { BatchSize = 2, StallAtSequence = 2, Stalls = int.MaxValue };
+        var result = await new DlqDeliveryDeleter(broker.Open, roundTime: TimeSpan.FromMilliseconds(50), maxTotalScanned: 40)
+            .DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.NotAttempted, Assert.Single(result.Outcomes).Status);
+        Assert.True(result.ScanLimitReached);
+        Assert.Equal(3, result.Rounds);
+        Assert.Empty(broker.Locked);
+    }
+
+    [Fact]
+    public async Task Every_queue_gets_long_enough_to_find_it_empty_however_many_queues_share_the_round()
+    {
+        // Seven queues split 700 ms into 100 ms each, shorter than the 250 ms a receive waits before it returns empty.
+        var queues = Enumerable.Range(1, 7)
+            .Select(index => (Source: new EntityAddress(EntityKind.Queue, "queue-" + index),
+                Broker: new Broker(index) { LockedUntilWait = { index }, EmptyReceiveWait = TimeSpan.FromMilliseconds(250) }))
+            .ToArray();
+        var deleter = new DlqDeliveryDeleter(Sources(queues), roundTime: TimeSpan.FromMilliseconds(700),
+            delay: (_, _) => { foreach (var queue in queues) queue.Broker.LockedUntilWait.Clear(); return Task.CompletedTask; });
+        var result = await deleter.DeleteAsync([.. queues.Select((queue, index) => Delivery(index + 1, queue.Source))], default);
+
+        Assert.All(result.Outcomes, outcome => Assert.Equal(DlqDeleteStatus.Confirmed, outcome.Status));
+        Assert.False(result.ScanLimitReached);
+    }
+
+    [Fact]
     public async Task A_queue_that_fails_once_is_read_again_in_the_next_round()
     {
         var broker = new Broker(9, 2) { FailedReceives = 1 };
@@ -358,6 +389,8 @@ public sealed class InvestigationDlqDeleteRoundTests
         public Action? BeforeComplete { get; init; }
         public int BatchSize { get; init; } = int.MaxValue;
         public TimeSpan AbandonDelay { get; init; }
+        /// <summary>How long a receive waits for a first message before it returns an empty batch.</summary>
+        public TimeSpan EmptyReceiveWait { get; init; }
         public int MostConcurrentAbandons { get; private set; }
         public int AbandonCalls { get; private set; }
 
@@ -386,6 +419,7 @@ public sealed class InvestigationDlqDeleteRoundTests
                     broker.Stalls--;
                     await Task.Delay(Timeout.Infinite, token);
                 }
+                if (batch.Length == 0 && broker.EmptyReceiveWait > TimeSpan.Zero) await Task.Delay(broker.EmptyReceiveWait, token);
                 lock (broker.gate) foreach (long sequence in batch) broker.Locked.Add(sequence);
                 mine.AddRange(batch);
                 return batch.Select(Message).ToArray();

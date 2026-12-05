@@ -29,9 +29,9 @@ public interface IDlqDeleteReceiver : IAsyncDisposable
 /// <summary>
 /// Targets only captured DLQ deliveries, in rounds: each round reads up to its limit of deliveries for its own time limit,
 /// both shared between the queues it reads, and releases every non-target lock it took before the next round starts.
-/// Rounds continue while they delete something, run out of time after reading something, or must read a queue that failed
-/// once again; a round that read its whole limit and deleted nothing is followed by one that may read twice as far. All
-/// rounds together read at most the total limit.
+/// Rounds continue while they delete something, run out of time after reading something (at most three times in a row
+/// without a deletion), or must read a queue that failed once again; a round that read its whole limit and deleted nothing
+/// is followed by one that may read twice as far. All rounds together read at most the total limit.
 /// </summary>
 public sealed class DlqDeliveryDeleter
 {
@@ -40,6 +40,12 @@ public sealed class DlqDeliveryDeleter
     private const int ReceiveBatch = 100;
     private const int ParallelReleases = 16;
     private const int TotalRoundLimits = 10;
+    private const int MaxTimeCutsWithoutDeletion = 3;
+    /// <summary>
+    /// Every queue gets at least this much of a round, or the whole round when that is shorter: a receive waits up to
+    /// 5 seconds for a first message, and only the empty batch that follows lets the round look for locked targets.
+    /// </summary>
+    private static readonly TimeSpan MinimumQueueTime = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DefaultReleaseTime = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ReleaseTimePerMessage = TimeSpan.FromMilliseconds(5);
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(10);
@@ -77,7 +83,7 @@ public sealed class DlqDeliveryDeleter
         var run = new DeleteRun(targets, progress);
         var pending = targets.ToList();
         var locked = new List<MessageDelivery>();
-        int readLimit = maxScannedDeliveries;
+        int readLimit = maxScannedDeliveries, timeCutsWithoutDeletion = 0;
         bool cleanupIncomplete = false, limitReached = false, timeRanOut = false, waitedForLocks = false;
         while (!cancellationToken.IsCancellationRequested && run.Scanned < maxTotalScanned)
         {
@@ -101,8 +107,11 @@ public sealed class DlqDeliveryDeleter
             // Released messages return to the head of the queue, so only a wider round reads past them.
             bool widen = round.Deleted == 0 && round.LimitReached;
             if (widen) readLimit = (int)Math.Min(2L * readLimit, int.MaxValue);
-            // A round cut by time goes on while it reads something, so the total read limit still ends the delete.
-            bool again = round.Deleted > 0 || widen || round.RetryFailed || (round.OutOfTime && round.Scanned > 0);
+            // A round cut by time goes on while it reads something, but only a few times in a row without deleting anything:
+            // the released prefix it read returns to the head of the queue, so the next round would read the same prefix.
+            timeCutsWithoutDeletion = round.Deleted > 0 ? 0 : timeCutsWithoutDeletion + (round.OutOfTime ? 1 : 0);
+            bool again = round.Deleted > 0 || widen || round.RetryFailed
+                || (round.OutOfTime && round.Scanned > 0 && timeCutsWithoutDeletion < MaxTimeCutsWithoutDeletion);
             timeRanOut |= !again && round.OutOfTime;
             pending = again ? pending.Where(target => round.CutShort.Contains(target.Identity)).ToList() : [];
         }
@@ -132,9 +141,11 @@ public sealed class DlqDeliveryDeleter
         {
             var group = sources[index];
             // Each queue gets an equal share of what is left of the limit and the time, so no queue starves another;
-            // a queue never gets less time than an equal share of the whole round, even after a slow release.
+            // a queue never gets less time than an equal share of the whole round, even after a slow release, nor less than
+            // the minimum, even when many queues then make the round longer.
             int sourcesLeft = sources.Length - index, share = (readLimit - result.Scanned + sourcesLeft - 1) / sourcesLeft;
-            var timeShare = TimeSpan.FromTicks(Math.Max(roundTime.Ticks / sources.Length, (roundTime - clock.Elapsed).Ticks / sourcesLeft));
+            var timeShare = TimeSpan.FromTicks(Math.Max(Math.Min(roundTime.Ticks, MinimumQueueTime.Ticks),
+                Math.Max(roundTime.Ticks / sources.Length, (roundTime - clock.Elapsed).Ticks / sourcesLeft)));
             using var sourceTime = CancellationTokenSource.CreateLinkedTokenSource(stop);
             sourceTime.CancelAfter(timeShare);
             var remaining = group.ToDictionary(target => target.Identity.SequenceNumber);
