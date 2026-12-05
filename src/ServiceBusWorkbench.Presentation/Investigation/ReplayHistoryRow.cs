@@ -69,6 +69,7 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
             return !observation.IsComplete ? "Scan incomplete. " + (observation.Limitation ?? "Absence has not been established.")
                 : AbsentNeverSeen ? NeverSeenReason
                 : Attempt.CopyMayHaveExpired ? MayHaveExpiredReason
+                : AbsentNotCovered ? NotCoveredReason
                 : "";
         }
     }
@@ -93,6 +94,9 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
                 : Attempt.CopyMayHaveExpired
                     ? "Not found in active messages or DLQ during the last complete scan. " + MayHaveExpiredReason
                         + " It may not have been processed, so Delete original stays unavailable."
+                : AbsentNotCovered
+                    ? "Not found in active messages or DLQ during the last complete scan. " + NotCoveredReason
+                        + " Delete original stays unavailable."
                 : observation.IsAbsent ? "Not found in active messages or DLQ during the last complete scan. API processing is not verified."
                 : observation.Locations.Count > 0 ? "Last observed in: " + string.Join("; ", observation.Locations.Select(location =>
                     (location.Source.TopicName is null ? location.Source.Name : location.Source.TopicName + " / " + location.Source.Name)
@@ -106,13 +110,15 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
     }
     /// <summary>A complete check finds no copy, but no check ever saw one, so it may never have arrived (decision 4a).</summary>
     private bool AbsentNeverSeen => Attempt.Observation is { IsAbsent: true } && !Attempt.CopySeen;
+    /// <summary>A complete check finds no copy, but no check saw the copies while none could have expired (DEC-083).</summary>
+    private bool AbsentNotCovered => Attempt.Observation is { IsAbsent: true } && !Attempt.Evidence.Covered;
+    private const string NotCoveredReason =
+        "The replay was not seen by a complete check while it could still be processed, so its absence proves nothing.";
     private const string NeverSeen = "Never seen";
     private const string NeverSeenReason = "The replay was never seen in its destination.";
     private const string MayHaveExpired = "May have expired";
-    private string MayHaveExpiredReason =>
-        Attempt.Copies.Where(copy => copy.State == ReplayCopyState.MayHaveExpired).Min(copy => copy.ExpiresAtUtc) is { } ended
-            ? $"Its time to live ended {Format(ended)}, before or within minutes of this check."
-        : Attempt.UnseenCopies is not null ? "A copy in another subscription may have expired before this check."
+    private string MayHaveExpiredReason => Attempt.Evidence.EarliestExpiryUtc is { } ended && ended != ReplayCopyEvidence.UnknownExpiry
+        ? $"Its time to live ended {Format(ended)}, before or within minutes of this check."
         : "It was seen before the app recorded time to live, so its absence does not prove it was processed.";
 
     /// <summary>User-facing text for the allowlisted failure category saved with an attempt; never exception text.</summary>

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ServiceBusWorkbench.Core.ServiceBus;
 
 namespace ServiceBusWorkbench.Core.Investigation;
@@ -25,26 +27,35 @@ public sealed record ReplayStatusTarget(string MessageId, EntityAddress Destinat
     }
 }
 
-public enum ReplayCopyState { Present, Gone, MayHaveExpired, Deleted }
-
 /// <summary>
-/// One copy of a replay that a check or a delete saw. A copy is its source and sequence number: the same sequence number
-/// in either bucket is the same copy, moved to the DLQ.
+/// What checks and deletes proved about where an attempt's copies went (DEC-083). Each fact moves in one direction only,
+/// and only a check that finds no copy moves Delete original toward allowed.
 /// </summary>
-/// <param name="ExpiresAtUtc">When an active copy's time to live ends; DLQ and deleted copies have none.</param>
-public sealed record ReplayCopy(EntityAddress Source, long SequenceNumber, MessageBucket Bucket, DateTimeOffset? ExpiresAtUtc,
-    ReplayCopyState State);
+/// <param name="Covered">A complete check read in one press listed a copy while every copy it listed had more than
+/// <see cref="ReplayAttempt.ClockMargin"/> to live. A copy it did not list carries the same message time to live, so it had
+/// not expired either: it had already left (a subscription with a shorter time to live of its own is limit L1). Never
+/// undone.</param>
+/// <param name="EarliestExpiryUtc">The earliest time to live end of any Active copy a check listed: <c>null</c> while none
+/// was listed, <see cref="UnknownExpiry"/> when one had no recorded expiry. Only ever moves earlier.</param>
+/// <param name="SeenSources">Every queue or subscription a check listed a copy in or the app deleted one from. Only grows.</param>
+/// <param name="AbsentSinceUtc">When a complete one-press check that read every seen source first found no copy since the
+/// last sighting; any sighting clears it.</param>
+public sealed record ReplayCopyEvidence(bool Covered, DateTimeOffset? EarliestExpiryUtc, IReadOnlyList<EntityAddress> SeenSources,
+    DateTimeOffset? AbsentSinceUtc)
+{
+    /// <summary>An expiry that may already have passed at any time.</summary>
+    public static readonly DateTimeOffset UnknownExpiry = DateTimeOffset.MinValue;
 
-/// <summary>
-/// The copies of a topic replay that no check has seen, remembered when a subscription copy was deleted before any
-/// complete check: they expire when the deleted copy did (<c>null</c> when unknown).
-/// </summary>
-/// <param name="MayHaveExpired">The next complete check found no copy after that time, so one may have expired
-/// unprocessed; until then the expiry waits for that check.</param>
-public sealed record ReplayUnseenCopies(DateTimeOffset? ExpiresAtUtc, bool MayHaveExpired = false);
+    public static readonly ReplayCopyEvidence None = new(false, null, [], null);
 
-/// <summary>What checks and deletes proved about where an attempt's copies went (DEC-083).</summary>
-public sealed partial record ReplayAttempt
+    public bool Equals(ReplayCopyEvidence? other) => other is not null && Covered == other.Covered
+        && EarliestExpiryUtc == other.EarliestExpiryUtc && AbsentSinceUtc == other.AbsentSinceUtc
+        && SeenSources.SequenceEqual(other.SeenSources);
+
+    public override int GetHashCode() => HashCode.Combine(Covered, EarliestExpiryUtc, AbsentSinceUtc, SeenSources.Count);
+}
+
+public sealed partial record ReplayAttempt : IJsonOnDeserialized
 {
     /// <summary>Expiry is broker time and checks use the local clock, so a copy whose time to live ends within this margin
     /// of a check counts as possibly expired.</summary>
@@ -56,100 +67,73 @@ public sealed partial record ReplayAttempt
     public ReplayStatusTarget StatusTarget() => new(Reservation.MessageId, ReplayLineage.Destination(OriginalSource),
         new(Reservation.Family.FamilyId, Reservation.Family.LastAttempt));
 
-    private readonly IReadOnlyList<ReplayCopy> copies = Array.Empty<ReplayCopy>();
+    private ReplayCopyEvidence evidence = ReplayCopyEvidence.None;
 
-    /// <summary>Every copy a check or a delete saw, one per source and sequence number.</summary>
-    public IReadOnlyList<ReplayCopy> Copies { get => copies; init => copies = value is { Count: 0 } ? Array.Empty<ReplayCopy>() : value; }
+    /// <summary>What checks and deletes proved about this attempt's copies; only <see cref="Observed"/> and
+    /// <see cref="CopiesDeleted"/> change it.</summary>
+    [JsonInclude]
+    public ReplayCopyEvidence Evidence { get => evidence; private init => evidence = value; }
 
-    /// <summary>When copies of a topic replay that no check saw expire, or that one may have expired; see
-    /// <see cref="ReplayUnseenCopies"/>.</summary>
-    public ReplayUnseenCopies? UnseenCopies { get; init; }
-
-    /// <summary>
-    /// The copy was seen once and the latest complete check no longer finds any copy, none of which may have expired, so
-    /// they left their destination. A copy never seen may never have arrived, such as a topic replay no subscription took.
-    /// A queue replay has one copy, so deleting it proves it gone without a check; a topic replay may have copies in
-    /// subscriptions no delete touched.
-    /// </summary>
-    public bool CopyGone => CopySeen && !CopyMayHaveExpired && (Observation is { IsAbsent: true }
-        || (OriginalSource.Kind != EntityKind.Subscription && Copies.Any(copy => copy.State == ReplayCopyState.Deleted)));
+    /// <summary>A check listed a copy or the app deleted one. Display only: it says nothing about where the copies went.</summary>
+    [JsonIgnore]
+    public bool CopySeen => Evidence.SeenSources.Count > 0;
 
     /// <summary>
-    /// The latest complete check finds no copy, but one may have expired unprocessed: a copy's time to live had ended by
-    /// then, a subscription copy no check saw may have, or the copy was seen before copies were recorded, so its expiry is
-    /// unknown.
+    /// Every copy left its destination without expiring (DEC-083): a covering check saw the copies while they could not
+    /// have expired, and since then every check found none, the latest one included, from a time when no Active copy a
+    /// check ever listed could have expired yet. A copy never seen may never have arrived, such as a topic replay no
+    /// subscription took.
     /// </summary>
+    public bool CopyGone => Evidence is { Covered: true, AbsentSinceUtc: { } absent } && Observation is { IsAbsent: true }
+        && (Evidence.EarliestExpiryUtc is not { } expires || absent + ClockMargin < expires);
+
+    /// <summary>The latest check finds no copy, but one may have expired unprocessed before the copies were first found
+    /// missing: an Active copy's time to live had ended by then, or is unknown.</summary>
     public bool CopyMayHaveExpired => Observation is { IsAbsent: true }
-        && (Copies.Any(copy => copy.State == ReplayCopyState.MayHaveExpired) || UnseenCopies is not null
-            || (CopySeen && Copies.Count == 0));
+        && Evidence is { AbsentSinceUtc: { } absent, EarliestExpiryUtc: { } expires } && absent + ClockMargin >= expires;
 
-    /// <summary>
-    /// This attempt with a new observation. Each listed copy is present, with its bucket and expiry. A check that read
-    /// every bucket in one press decides every present copy it no longer lists, and the expiry of unseen copies; gone and
-    /// may-have-expired are final. An attempt seen before copies were recorded first takes its saved sightings as copies
-    /// of unknown expiry, so a new sighting of one copy cannot erase what is unknown about the others.
-    /// </summary>
+    /// <summary>This attempt with a new observation. A check that lists a copy is a sighting; a complete one-press check
+    /// that lists none and read every source a copy was seen in marks the copies absent; any other check proves nothing.</summary>
     public ReplayAttempt Observed(ReplayObservation observation)
     {
-        var (known, unseen) = Copies.Count == 0 && CopySeen ? SeenBeforeCopiesWereRecorded() : (Copies.ToDictionary(Key), UnseenCopies);
-        foreach (var location in observation.Locations)
-        {
-            if (location.SequenceNumber is not { } sequence) continue;
-            if (known.TryGetValue((location.Source, sequence), out var copy) && copy.State != ReplayCopyState.Present) continue;
-            known[(location.Source, sequence)] = new(location.Source, sequence, location.Bucket, location.ExpiresAtUtc, ReplayCopyState.Present);
-        }
-        if (observation.IsComplete && observation.ReadInOnePress)
-        {
-            var listed = observation.Locations.Select(location => (location.Source, location.SequenceNumber)).ToHashSet();
-            foreach (var copy in known.Values.Where(copy => copy.State == ReplayCopyState.Present
-                         && !listed.Contains((copy.Source, copy.SequenceNumber))).ToArray())
-                known[Key(copy)] = copy with
-                {
-                    State = copy.Bucket == MessageBucket.DeadLetter || !MayHaveExpiredBy(copy.ExpiresAtUtc, observation.CheckedAtUtc)
-                        ? ReplayCopyState.Gone : ReplayCopyState.MayHaveExpired
-                };
-            // A listed copy says nothing about a sibling in another subscription, so only the check time decides.
-            if (unseen is { MayHaveExpired: false } pending)
-                unseen = MayHaveExpiredBy(pending.ExpiresAtUtc, observation.CheckedAtUtc) ? pending with { MayHaveExpired = true } : null;
-        }
-        return this with { CopySeen = CopySeen, Observation = observation, Copies = known.Values.ToArray(), UnseenCopies = unseen };
+        var facts = Evidence;
+        if (observation.Locations.Count > 0) facts = Sighted(facts, observation);
+        else if (observation.IsAbsent && facts.SeenSources.All((observation.ReadSources ?? []).Contains))
+            facts = facts with { AbsentSinceUtc = facts.AbsentSinceUtc ?? observation.CheckedAtUtc };
+        return this with { Observation = observation, Evidence = facts };
     }
 
-    // Saved sightings with a sequence number become present copies whose expiry is unknown until a check lists them again;
-    // a topic replay whose sightings cannot be told apart keeps an unknown expiry for the copies behind them.
-    private (Dictionary<(EntityAddress, long), ReplayCopy>, ReplayUnseenCopies?) SeenBeforeCopiesWereRecorded()
-    {
-        var saved = Observation?.Locations ?? [];
-        var known = new Dictionary<(EntityAddress, long), ReplayCopy>();
-        foreach (var location in saved)
-            if (location.SequenceNumber is { } sequence)
-                known[(location.Source, sequence)] = new(location.Source, sequence, location.Bucket,
-                    location.Bucket == MessageBucket.DeadLetter ? null : location.ExpiresAtUtc, ReplayCopyState.Present);
-        bool untold = known.Count == 0 || saved.Any(location => location.SequenceNumber is null);
-        return (known, untold && OriginalSource.Kind == EntityKind.Subscription ? UnseenCopies ?? new(null) : UnseenCopies);
-    }
+    // A sighting covers only when the check proves the whole copy set was visible while still alive: a sibling carries the
+    // same message time to live as the copies listed, so it had not expired either. A dead-lettered copy keeps its
+    // message's expiry, so it counts too.
+    private static ReplayCopyEvidence Sighted(ReplayCopyEvidence facts, ReplayObservation observation) => new(
+        facts.Covered || (observation.IsComplete && observation.ReadInOnePress && observation.Locations.All(location =>
+            location.ExpiresAtUtc is { } expires && observation.CheckedAtUtc + ClockMargin < expires)),
+        observation.Locations.Where(location => location.Bucket == MessageBucket.Active)
+            .Aggregate(facts.EarliestExpiryUtc, (earliest, location) => Earlier(earliest, location.ExpiresAtUtc ?? ReplayCopyEvidence.UnknownExpiry)),
+        SeenAlso(facts, observation.Locations.Select(location => location.Source)),
+        null);
 
-    // An unknown expiry may have passed.
-    private static bool MayHaveExpiredBy(DateTimeOffset? expiresAtUtc, DateTimeOffset checkedAtUtc) =>
-        expiresAtUtc is not { } expires || expires <= checkedAtUtc + ClockMargin;
+    private static DateTimeOffset Earlier(DateTimeOffset? earliest, DateTimeOffset expires) =>
+        earliest is { } known && known < expires ? known : expires;
+
+    private static IReadOnlyList<EntityAddress> SeenAlso(ReplayCopyEvidence facts, IEnumerable<EntityAddress> sources) =>
+        facts.SeenSources.Union(sources).ToArray();
 
     /// <summary>
-    /// This attempt after these confirmed DLQ deletes: each of its own copies among them is deleted and stops being listed.
-    /// A topic replay deleted before any complete check remembers when its unseen copies expire. Only a check establishes
-    /// absence, so an observation left without locations no longer counts as complete; the row is hidden when the delete
-    /// removed what the last complete check listed (DEC-070).
+    /// This attempt after these confirmed DLQ deletes. Deleting one of its own copies is a sighting of that copy, never a
+    /// check: it proves nothing about copies elsewhere, so Delete original waits for a later check that finds none. The
+    /// row is hidden when the delete removed what the last complete check listed (DEC-070).
     /// </summary>
     public ReplayAttempt CopiesDeleted(IEnumerable<MessageDelivery> deleted)
     {
         var target = StatusTarget();
         var gone = deleted.Where(target.IsCopy).ToArray();
         if (gone.Length == 0) return this;
-        // Saved sightings of an attempt seen before copies were recorded are kept, as a check would keep them.
-        var (known, unseen) = Copies.Count == 0 && CopySeen ? SeenBeforeCopiesWereRecorded() : (Copies.ToDictionary(Key), UnseenCopies);
-        foreach (var copy in gone)
-            known[(copy.Identity.Source, copy.Identity.SequenceNumber)] = new(copy.Identity.Source, copy.Identity.SequenceNumber,
-                copy.Identity.Bucket, null, ReplayCopyState.Deleted);
-        var updated = this with { CopySeen = true, Copies = known.Values.ToArray(), UnseenCopies = UnseenAfterDelete(gone, unseen) };
+        var updated = this with
+        {
+            Evidence = Evidence with { SeenSources = SeenAlso(Evidence, gone.Select(copy => copy.Identity.Source)), AbsentSinceUtc = null }
+        };
         if (Observation is not { } observation) return updated;
         var remaining = observation.Locations.Where(location => !gone.Any(copy => IsDeletedCopy(location, copy))).ToArray();
         if (remaining.Length == observation.Locations.Count) return updated;
@@ -161,32 +145,61 @@ public sealed partial record ReplayAttempt
         };
     }
 
-    // A subscription copy deleted before any complete check may have siblings in subscriptions no check read; they
-    // expire with it, so the earliest such expiry is kept until a complete check resolves it.
-    private ReplayUnseenCopies? UnseenAfterDelete(IReadOnlyList<MessageDelivery> gone, ReplayUnseenCopies? unseen)
-    {
-        if (OriginalSource.Kind != EntityKind.Subscription || Observation is { IsComplete: true } || unseen is { MayHaveExpired: true })
-            return unseen;
-        var expiries = gone.Select(copy => copy.Message.ExpiresAt?.ToUniversalTime()).ToList();
-        if (unseen is { } pending) expiries.Add(pending.ExpiresAtUtc);
-        return new(expiries.Contains(null) ? null : expiries.Min());
-    }
-
     // A location is the deleted copy when it has its sequence number in its source, in either bucket: a copy seen active
     // may have been dead-lettered since. A location saved without a sequence number is matched by its DLQ source.
     private static bool IsDeletedCopy(ReplayLocation location, MessageDelivery copy) => location.Source == copy.Identity.Source
         && (location.SequenceNumber is { } sequence ? sequence == copy.Identity.SequenceNumber : location.Bucket == MessageBucket.DeadLetter);
 
-    private static (EntityAddress Source, long SequenceNumber) Key(ReplayCopy copy) => (copy.Source, copy.SequenceNumber);
-
-    private void ValidateCopies()
+    private void ValidateEvidence()
     {
-        if (Copies is null || Copies.Any(copy => copy is null || copy.Source is null || copy.SequenceNumber < 0
-                || !Enum.IsDefined(copy.Bucket) || !Enum.IsDefined(copy.State)
-                || (copy.Bucket == MessageBucket.DeadLetter && copy.ExpiresAtUtc is not null))
-            || Copies.Select(Key).Distinct().Count() != Copies.Count
-            || Copies.Any(copy => ReplayLineage.Destination(copy.Source) != ReplayLineage.Destination(OriginalSource))
-            || (UnseenCopies is not null && OriginalSource.Kind != EntityKind.Subscription))
-            throw new ArgumentException("Invalid saved replay copies.");
+        var destination = ReplayLineage.Destination(OriginalSource);
+        if (Evidence.SeenSources is not { } seen || seen.Any(source => source is null || ReplayLineage.Destination(source) != destination)
+            || seen.Distinct().Count() != seen.Count)
+            throw new ArgumentException("Invalid saved replay evidence.");
+    }
+
+    // Histories saved before replay evidence (DEC-083): master's sightings, then this branch's per-copy states. They are
+    // read once, where the file enters, and never written again.
+    private bool? savedCopySeen;
+    private IReadOnlyList<SavedCopy>? savedCopies;
+    private JsonElement? savedUnseenCopies;
+
+    [JsonInclude, JsonPropertyName("copySeen"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private bool? SavedCopySeen { get => savedCopySeen; init => savedCopySeen = value; }
+
+    [JsonInclude, JsonPropertyName("copies"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private IReadOnlyList<SavedCopy>? SavedCopies { get => savedCopies; init => savedCopies = value; }
+
+    [JsonInclude, JsonPropertyName("unseenCopies"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private JsonElement? SavedUnseenCopies { get => savedUnseenCopies; init => savedUnseenCopies = value; }
+
+    private sealed record SavedCopy(EntityAddress Source, MessageBucket Bucket, DateTimeOffset? ExpiresAtUtc, SavedCopyState State);
+
+    private enum SavedCopyState { Present, Gone, MayHaveExpired, Deleted }
+
+    // A file written by this version always has evidence other than none: an attempt that listed or deleted a copy saw a
+    // source. So an attempt that loads without any is an older file, or one that never saw a copy, which converts to none.
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (evidence == ReplayCopyEvidence.None) evidence = SavedShapeEvidence();
+        savedCopySeen = null;
+        savedCopies = null;
+        savedUnseenCopies = null;
+    }
+
+    // A saved file proves no copy was ever covered. The sources it saw stay seen and its expiries stay known; any saved
+    // uncertainty makes the expiry unknown for good.
+    private ReplayCopyEvidence SavedShapeEvidence()
+    {
+        var copies = savedCopies ?? [];
+        var locations = Observation?.Locations ?? [];
+        var activeExpiries = copies.Where(copy => copy.Bucket == MessageBucket.Active).Select(copy => copy.ExpiresAtUtc)
+            .Concat(locations.Where(location => location.Bucket == MessageBucket.Active).Select(location => location.ExpiresAtUtc))
+            .ToArray();
+        bool unknown = copies.Any(copy => copy.State == SavedCopyState.MayHaveExpired)
+            || savedUnseenCopies is { ValueKind: not JsonValueKind.Null }
+            || ((savedCopySeen == true || locations.Count > 0) && copies.Count == 0) || activeExpiries.Contains(null);
+        return new(false, unknown ? ReplayCopyEvidence.UnknownExpiry : activeExpiries.Min(),
+            copies.Select(copy => copy.Source).Concat(locations.Select(location => location.Source)).Distinct().ToArray(), null);
     }
 }

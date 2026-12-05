@@ -48,14 +48,14 @@ public sealed partial class InvestigationWorkspace
         .Select(attempt => attempt.StatusTarget()).Distinct().ToArray();
 
     // Each press continues the last check while it covers the same replays in the same destinations on the same
-    // connection (DEC-071).
-    private async Task ObserveReplayAttemptsAsync(IReadOnlyList<ReplayAttempt> attempts, CancellationToken token)
+    // connection (DEC-071); a fresh check starts over, so its own press can prove absence.
+    private async Task ObserveReplayAttemptsAsync(IReadOnlyList<ReplayAttempt> attempts, CancellationToken token, bool fresh = false)
     {
         var currentSession = session ?? throw new InvalidOperationException("Connect before checking replay status.");
         long observedGeneration = generation;
         var targets = StatusTargets(attempts);
         if (targets.Length == 0) return;
-        if (statusScan is null || !statusScan.CanContinue(targets, observedGeneration))
+        if (fresh || statusScan is null || !statusScan.CanContinue(targets, observedGeneration))
             statusScan = new ReplayStatusScan(currentSession.Browser, currentSession.Messages, targets, observedGeneration, clock);
         var scan = statusScan;
         ShowStatusCheck(new(scan.ScannedDeliveries, scan.SourceCount, true), observedGeneration);

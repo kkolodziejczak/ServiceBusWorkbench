@@ -109,9 +109,10 @@ public sealed class DlqDeliveryDeleter
             if (widen) readLimit = (int)Math.Min(2L * readLimit, int.MaxValue);
             // A round cut by time goes on while it reads something, but only a few times in a row without deleting anything:
             // the released prefix it read returns to the head of the queue, so the next round would read the same prefix.
+            // That limit holds whatever else would continue, such as another queue reaching its read share.
             timeCutsWithoutDeletion = round.Deleted > 0 ? 0 : timeCutsWithoutDeletion + (round.OutOfTime ? 1 : 0);
-            bool again = round.Deleted > 0 || widen || round.RetryFailed
-                || (round.OutOfTime && round.Scanned > 0 && timeCutsWithoutDeletion < MaxTimeCutsWithoutDeletion);
+            bool again = round.Deleted > 0 || (timeCutsWithoutDeletion < MaxTimeCutsWithoutDeletion
+                && (widen || round.RetryFailed || (round.OutOfTime && round.Scanned > 0)));
             timeRanOut |= !again && round.OutOfTime;
             pending = again ? pending.Where(target => round.CutShort.Contains(target.Identity)).ToList() : [];
         }

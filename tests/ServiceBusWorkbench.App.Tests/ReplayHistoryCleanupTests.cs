@@ -222,6 +222,45 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task DeleteOriginal_StaysBlockedWhenTheAppDeletedTheQueueCopyBeforeAnyCheckSawIt()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Attempt(delivery, Family(delivery), 1, "replay-one");
+        var store = new Store(attempt);
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
+        var copy = CopyReceived(attempt, 30);
+        await using var workspace = await OpenAsync(store, messages, new Receiver { Deliver = copy });
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        var prepared = await workspace.PrepareReplayCleanupAsync(workspace.CurrentReplayAttempts.Single());
+
+        // A delete is a sighting only (D1): a copy with the same lineage may have expired unseen.
+        Assert.Null(prepared);
+        Assert.True(Assert.Single(store.Saved.ReplayAttempts).Observation!.IsAbsent);
+        Assert.Contains(workspace.Activity, entry => entry.Message.Contains("its absence proves nothing"));
+    }
+
+    [Fact]
+    public async Task PrepareCleanup_StartsAFreshCheckSoAPausedOneCannotKeepTheOriginalBlocked()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Gone(Attempt(delivery, Family(delivery), 1, "replay-one"));
+        var store = new Store(attempt) { DeliveryBudget = 1_000 };
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.Active, Enumerable.Range(1, 1_500).Select(sequence => Message($"other-{sequence}", sequence)).ToArray());
+        messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+        await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory);
+        Assert.False(workspace.StatusCheck!.IsRunning);
+        // The other messages are processed before the delete is prepared, so one fresh press reads both buckets; continuing
+        // the paused check would read them in two presses, which cannot prove absence.
+        messages.Add(Source, MessageBucket.Active);
+
+        Assert.NotNull(await workspace.PrepareReplayCleanupAsync(workspace.CurrentReplayHistory.Single()));
+    }
+
+    [Fact]
     public async Task DeleteOriginal_StaysBlockedWhenTheSeenCopyExpiredBeforeTheCheckThatMissedIt()
     {
         var delivery = OriginalDelivery();
@@ -233,7 +272,6 @@ public sealed class ReplayHistoryCleanupTests
         messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
         await using var workspace = await OpenAsync(store, messages, new Receiver());
         await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory);
-        Assert.Equal(expires, Assert.Single(Assert.Single(store.Saved.ReplayAttempts).Copies).ExpiresAtUtc);
         messages.Add(Source, MessageBucket.Active);
 
         var prepared = await workspace.PrepareReplayCleanupAsync(workspace.CurrentReplayHistory.Single());
@@ -248,44 +286,6 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
-    public async Task DeletingACopyForgetsItsExpirySoTheNextCompleteCheckFindsItGone()
-    {
-        var original = OriginalDelivery();
-        var expired = DateTimeOffset.UtcNow.AddMinutes(-5);
-        var attempt = Attempt(original, Family(original), 1, "replay-one").Observed(new(DateTimeOffset.UtcNow.AddMinutes(-10), false, 1, 1,
-            [new ReplayLocation(Source, MessageBucket.Active, "Main queue", 30, expired)], "Paused."));
-        var store = new Store(attempt);
-        var copy = CopyReceived(attempt, 30);
-        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
-
-        await workspace.DeleteAsync([Delivery(copy)]);
-        await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory);
-
-        var saved = Assert.Single(store.Saved.ReplayAttempts);
-        Assert.Equal(new ReplayCopy(Source, 30, MessageBucket.DeadLetter, null, ReplayCopyState.Deleted), Assert.Single(saved.Copies));
-        Assert.True(saved.CopyGone);
-    }
-
-    [Fact]
-    public async Task DeletingOneCopyKeepsTheExpiryOfTheCopyStillListed()
-    {
-        var original = OriginalDelivery();
-        var expires = DateTimeOffset.UtcNow.AddMinutes(-5);
-        var attempt = Attempt(original, Family(original), 1, "replay-one").Observed(new(DateTimeOffset.UtcNow, true, 1, 2, [
-            new ReplayLocation(Source, MessageBucket.Active, "Main queue", 30, expires.AddHours(1)),
-            new ReplayLocation(Source, MessageBucket.Active, "Main queue", 31, expires)]));
-        var store = new Store(attempt);
-        var copy = CopyReceived(attempt, 30);
-        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
-
-        await workspace.DeleteAsync([Delivery(copy)]);
-
-        var saved = Assert.Single(store.Saved.ReplayAttempts);
-        Assert.Equal(expires, saved.Copies.Single(copy => copy.State == ReplayCopyState.Present).ExpiresAtUtc);
-        Assert.Equal(31, Assert.Single(saved.Observation!.Locations).SequenceNumber);
-    }
-
-    [Fact]
     public async Task DeleteOriginal_IsOfferedPastAHiddenSiblingThatTheHistoryCannotCheckAndPreparingChecksItAfresh()
     {
         var delivery = OriginalDelivery();
@@ -294,7 +294,7 @@ public sealed class ReplayHistoryCleanupTests
         // A hidden sibling whose last observation no longer proves absence: the history cannot check it.
         var hidden = Attempt(delivery, family, 2, "replay-two") with
         {
-            HiddenFromHistory = true, CopySeen = true,
+            HiddenFromHistory = true,
             Observation = new(DateTimeOffset.UtcNow, false, 1, 1, [], "A copy was deleted after this check.")
         };
         var store = new Store(mine, hidden);
@@ -383,7 +383,10 @@ public sealed class ReplayHistoryCleanupTests
             "found" => Attempt(delivery, Family(delivery), 1, "replay-one") with { Observation = FoundObservation() },
             "not-sent" => Gone(Attempt(delivery, Family(delivery), 1, "replay-one", ReplaySendStatus.NotSent)),
             "never-seen" => Attempt(delivery, Family(delivery), 1, "replay-one") with { Observation = CompleteAbsence() },
-            "may-have-expired" => Attempt(delivery, Family(delivery), 1, "replay-one") with { CopySeen = true, Observation = CompleteAbsence() },
+            "may-have-expired" => Attempt(delivery, Family(delivery), 1, "replay-one")
+                .Observed(new(DateTimeOffset.UtcNow.AddMinutes(-10), true, 1, 1,
+                    [new ReplayLocation(Source, MessageBucket.Active, "Main queue", 30, DateTimeOffset.UtcNow.AddMinutes(-5))], ReadSources: [Source]))
+                .Observed(CompleteAbsence() with { ReadSources = [Source] }),
             _ => throw new ArgumentOutOfRangeException(nameof(state))
         };
         await using var workspace = await OpenAsync(new Store(attempt), new Messages(), new Receiver());
@@ -515,27 +518,6 @@ public sealed class ReplayHistoryCleanupTests
             Assert.Equal(first.OriginalSequenceNumber, prepared.Original.Identity.SequenceNumber);
             Assert.Equal(first.OriginalFingerprint, ReplayLineage.Fingerprint(prepared.Original));
         }
-    }
-
-    [Fact]
-    public async Task ACopySeenBeforeCopiesWereRecordedKeepsTheOriginalAfterAFreshCompleteAbsence()
-    {
-        var delivery = OriginalDelivery();
-        var family = Family(delivery);
-        var attempt = Attempt(delivery, family, 1, "replay-one") with { Observation = FoundObservation() };
-        var store = new Store(attempt);
-        var messages = new Messages();
-        messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
-        await using var workspace = await OpenAsync(store, messages, new Receiver());
-
-        PreparedReplayCleanup? prepared = await workspace.PrepareReplayCleanupAsync(attempt);
-
-        // Its expiry is unknown, so its absence does not prove it was processed.
-        Assert.Null(prepared);
-        var refreshed = Assert.Single(store.Saved.ReplayAttempts);
-        Assert.True(refreshed.Observation!.IsAbsent);
-        Assert.True(refreshed.CopyMayHaveExpired);
-        Assert.Contains(workspace.Activity, entry => entry.Message.Contains("may have expired unprocessed"));
     }
 
     [Theory]
@@ -894,30 +876,6 @@ public sealed class ReplayHistoryCleanupTests
         Assert.True(Assert.Single(store.Saved.ReplayAttempts).CopyMayHaveExpired);
     }
 
-    [Theory]
-    [InlineData(-1, false)]
-    [InlineData(60, true)]
-    public async Task DeleteOriginal_AfterASubscriptionCopyWasDeletedBeforeAnyCheckWaitsForUnseenCopiesToOutliveTheCheck(
-        int deletedCopyExpiresInMinutes, bool expectedPrepared)
-    {
-        var original = new MessageDelivery(new DeliveryIdentity(1, Billing, MessageBucket.DeadLetter, 7), Explorer(OriginalReceived));
-        var attempt = Attempt(original, Family(original), 1, "replay-one");
-        var store = new Store(attempt);
-        var messages = new Messages();
-        messages.Add(Billing, MessageBucket.DeadLetter, Explorer(OriginalReceived));
-        // Shipping took a copy too; no check saw it, and it expires when the deleted billing copy does.
-        var copy = CopyReceived(attempt, 30, DateTimeOffset.UtcNow.AddMinutes(deletedCopyExpiresInMinutes));
-        await using var workspace = await OpenAsync(store, messages, new Receiver { Deliver = copy }, new Browser(OrderEvents, Billing, Shipping));
-        await workspace.DeleteAsync([Delivery(copy, Billing)]);
-
-        var prepared = await workspace.PrepareReplayCleanupAsync(attempt);
-
-        Assert.Equal(expectedPrepared, prepared is not null);
-        var saved = Assert.Single(store.Saved.ReplayAttempts);
-        Assert.Equal(!expectedPrepared, saved.CopyMayHaveExpired);
-        if (!expectedPrepared) Assert.Contains(workspace.Activity, entry => entry.Message.Contains("may have expired unprocessed"));
-    }
-
     [Fact]
     public async Task DeletingACopyAfterACompleteCheckThatListedNoCopyKeepsTheRow()
     {
@@ -934,7 +892,7 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
-    public async Task DeletingTheQueueCopyACompleteCheckListedHidesTheRowAndProvesItGoneWithoutInventingAnAbsence()
+    public async Task DeletingTheQueueCopyACompleteCheckListedHidesTheRowButProvesNothingAboutOtherCopies()
     {
         var original = OriginalDelivery();
         var attempt = Attempt(original, Family(original), 1, "replay-one").Observed(new(DateTimeOffset.UtcNow, true, 1, 1,
@@ -948,7 +906,8 @@ public sealed class ReplayHistoryCleanupTests
         var saved = Assert.Single(store.Saved.ReplayAttempts);
         Assert.True(saved.HiddenFromHistory);
         Assert.False(saved.Observation!.IsAbsent); // Only a check establishes absence.
-        Assert.True(saved.CopyGone); // A queue replay has one copy, and the app deleted it.
+        // A delete is a sighting only: a copy with the same lineage may still be in the queue (D1).
+        Assert.False(saved.CopyGone);
     }
 
     [Theory]
@@ -1014,12 +973,7 @@ public sealed class ReplayHistoryCleanupTests
         ReplayLineage.CreateMessage(OriginalDelivery(), attempt.Reservation).ApplicationProperties.ToDictionary();
 
     /// <summary>A replay whose copy a check saw and a later complete check found gone.</summary>
-    private static ReplayAttempt Gone(ReplayAttempt attempt) => attempt with
-    {
-        CopySeen = true,
-        Copies = [new ReplayCopy(attempt.OriginalSource, 30, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)],
-        Observation = CompleteAbsence()
-    };
+    private static ReplayAttempt Gone(ReplayAttempt attempt) => attempt.GoneBy(CompleteAbsence());
 
     private static MessageDelivery Delivery(ServiceBusReceivedMessage message, EntityAddress? source = null) => new(
         new DeliveryIdentity(1, source ?? Source, MessageBucket.DeadLetter, message.SequenceNumber), Explorer(message));

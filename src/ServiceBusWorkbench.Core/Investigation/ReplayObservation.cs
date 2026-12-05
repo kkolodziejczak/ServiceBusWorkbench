@@ -3,16 +3,21 @@ using ServiceBusWorkbench.Core.ServiceBus;
 namespace ServiceBusWorkbench.Core.Investigation;
 
 /// <param name="SequenceNumber">The copy's sequence number; <c>null</c> in histories saved before it was recorded.</param>
-/// <param name="ExpiresAtUtc">When an active copy's time to live ends; <c>null</c> for a DLQ copy, which does not expire,
-/// and in histories saved before it was recorded.</param>
+/// <param name="ExpiresAtUtc">When the copy's message time to live ends. A dead-lettered copy keeps its message's expiry
+/// though it no longer expires in the DLQ. <c>null</c> in histories saved before it was recorded, and for DLQ copies in
+/// histories saved before replay evidence (DEC-083).</param>
 public sealed record ReplayLocation(EntityAddress Source, MessageBucket Bucket, string State, long? SequenceNumber = null,
     DateTimeOffset? ExpiresAtUtc = null);
 /// <param name="ReadInOnePress">Every bucket was read in one press, so a copy it does not list was not there. A check
 /// finished over several presses is complete about what it found, but may have missed a copy that moved meanwhile.</param>
+/// <param name="ReadSources">The destination's queue or subscriptions the check read; <c>null</c> when not recorded, which
+/// proves no source was read.</param>
 public sealed record ReplayObservation(DateTimeOffset CheckedAtUtc, bool IsComplete, int SourceCount,
-    int ScannedDeliveries, IReadOnlyList<ReplayLocation> Locations, string? Limitation = null, bool ReadInOnePress = true)
+    int ScannedDeliveries, IReadOnlyList<ReplayLocation> Locations, string? Limitation = null, bool ReadInOnePress = true,
+    IReadOnlyList<EntityAddress>? ReadSources = null)
 {
-    public bool IsAbsent => IsComplete && Locations.Count == 0;
+    /// <summary>One press read every bucket of the destination to its end and found no copy.</summary>
+    public bool IsAbsent => IsComplete && ReadInOnePress && Locations.Count == 0;
 
     public void Validate()
     {
@@ -25,6 +30,7 @@ public sealed record ReplayObservation(DateTimeOffset CheckedAtUtc, bool IsCompl
                 throw new ArgumentException("Invalid saved replay location.");
             _ = ReplayLineage.Destination(location.Source);
         }
+        foreach (var source in ReadSources ?? []) _ = ReplayLineage.Destination(source);
     }
 }
 public sealed record ReplayObservationBatch(IReadOnlyDictionary<ReplayStatusTarget, ReplayObservation> Observations);

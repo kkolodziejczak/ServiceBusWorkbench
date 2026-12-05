@@ -368,21 +368,23 @@ public sealed class ReplayHistoryViewModelTests
     // Yesterday, as Now sees it: three replays sent 10:05–10:30 and two sent 14:12–14:14.
     private static DateTimeOffset At(int hour, int minute) => new(Now.Date.AddDays(-1).AddHours(hour).AddMinutes(minute), TimeSpan.Zero);
 
-    private static FakeHistory SentYesterday()
-    {
-        var source = new EntityAddress(EntityKind.Queue, "orders");
-        ReplayObservation Seen(params ReplayLocation[] locations) => new(Now.AddMinutes(-30), true, 1, 10, locations);
-        return new FakeHistory(
-            Attempt(1) with { SentAtUtc = At(10, 5), Observation = Seen(new ReplayLocation(source, MessageBucket.DeadLetter, "DLQ")) },
-            Attempt(2) with { SentAtUtc = At(10, 20), Observation = Seen(new ReplayLocation(source, MessageBucket.Active, "Main queue")) },
-            Attempt(3) with
-            {
-                SentAtUtc = At(10, 30), CopySeen = true, Observation = Seen(),
-                Copies = [new ReplayCopy(source, 30, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)]
-            },
-            Attempt(4) with { SentAtUtc = At(14, 12) },
-            Attempt(5) with { SentAtUtc = At(14, 14) });
-    }
+    private static readonly EntityAddress Orders = new(EntityKind.Queue, "orders");
+
+    // A complete one-press check of the orders queue, half an hour ago unless given.
+    private static ReplayObservation Seen(params ReplayLocation[] locations) => Checked(Now.AddMinutes(-30), locations);
+
+    private static ReplayObservation Checked(DateTimeOffset at, params ReplayLocation[] locations) =>
+        new(at, true, 1, 10, locations, ReadSources: [Orders]);
+
+    private static ReplayLocation ActiveCopy(DateTimeOffset? expires) => new(Orders, MessageBucket.Active, "Main queue", 30, expires);
+
+    private static FakeHistory SentYesterday() => new(
+        Attempt(1) with { SentAtUtc = At(10, 5), Observation = Seen(new ReplayLocation(Orders, MessageBucket.DeadLetter, "DLQ")) },
+        Attempt(2) with { SentAtUtc = At(10, 20), Observation = Seen(ActiveCopy(DateTimeOffset.MaxValue)) },
+        // Seen with a long time to live, then found gone.
+        (Attempt(3) with { SentAtUtc = At(10, 30) }).Observed(Checked(Now.AddHours(-2), ActiveCopy(DateTimeOffset.MaxValue))).Observed(Seen()),
+        Attempt(4) with { SentAtUtc = At(14, 12) },
+        Attempt(5) with { SentAtUtc = At(14, 14) });
 
     private static string[] Ids(IEnumerable<ReplayHistoryRow> rows) => rows.Select(row => row.OriginalMessageId).ToArray();
 
@@ -406,7 +408,7 @@ public sealed class ReplayHistoryViewModelTests
     public void A_window_counts_a_replay_never_seen_in_its_destination_apart_from_one_not_found()
     {
         var history = SentYesterday();
-        history.Attempts[2] = history.Attempts[2] with { CopySeen = false };
+        history.Attempts[2] = (Attempt(3) with { SentAtUtc = At(10, 30) }).Observed(Seen());
         var viewModel = Open(history);
 
         viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
@@ -415,34 +417,33 @@ public sealed class ReplayHistoryViewModelTests
     }
 
     [Fact]
-    public void A_window_counts_a_replay_whose_seen_copy_expired_before_the_check_apart_from_one_not_found()
+    public void A_replay_seen_only_by_a_paused_check_says_its_absence_proves_nothing()
     {
         var history = SentYesterday();
-        history.Attempts[2] = history.Attempts[2] with
-        {
-            Copies = [new ReplayCopy(history.Attempts[2].OriginalSource, 30, MessageBucket.Active, Now.AddHours(-1), ReplayCopyState.MayHaveExpired)]
-        };
+        history.Attempts[2] = (Attempt(3) with { SentAtUtc = At(10, 30) })
+            .Observed(Checked(Now.AddHours(-2), ActiveCopy(DateTimeOffset.MaxValue)) with { IsComplete = false, Limitation = "Paused." })
+            .Observed(Seen());
         var viewModel = Open(history);
 
-        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
-
-        Assert.Equal("3 replays · 1 back in DLQ · 1 still active · 1 may have expired · checked 09:00 UTC", viewModel.WindowSummary);
         var row = viewModel.Rows.Single(candidate => candidate.OriginalMessageId == "order-3");
-        Assert.Equal("May have expired", row.Observation);
-        Assert.StartsWith("Its time to live ended ", row.ObservationReason);
+
+        Assert.Equal("Not found", row.Observation);
+        Assert.Equal("The replay was not seen by a complete check while it could still be processed, so its absence proves nothing.",
+            row.ObservationReason);
+        Assert.Contains("Delete original stays unavailable", row.Detail);
+        Assert.False(row.CanDeleteOriginal);
     }
 
     [Theory]
-    [InlineData(true, "A copy in another subscription may have expired before this check.")]
-    [InlineData(false, "It was seen before the app recorded time to live, so its absence does not prove it was processed.")]
-    public void A_seen_replay_whose_absence_may_be_an_unseen_or_unrecorded_expiry_may_have_expired(bool unseenSibling, string reason)
+    [InlineData(-60, "Its time to live ended ")]
+    [InlineData(null, "It was seen before the app recorded time to live, so its absence does not prove it was processed.")]
+    public void A_window_counts_a_replay_whose_seen_copy_may_have_expired_before_the_check_apart_from_one_not_found(
+        int? expiresInMinutes, string reason)
     {
         var history = SentYesterday();
-        history.Attempts[2] = history.Attempts[2] with
-        {
-            Copies = unseenSibling ? history.Attempts[2].Copies : [],
-            UnseenCopies = unseenSibling ? new(Now.AddHours(-1), MayHaveExpired: true) : null
-        };
+        history.Attempts[2] = (Attempt(3) with { SentAtUtc = At(10, 30) })
+            .Observed(Checked(Now.AddHours(-2), ActiveCopy(expiresInMinutes is { } minutes ? Now.AddMinutes(minutes) : null)))
+            .Observed(Seen());
         var viewModel = Open(history);
 
         viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
@@ -450,7 +451,7 @@ public sealed class ReplayHistoryViewModelTests
         Assert.Equal("3 replays · 1 back in DLQ · 1 still active · 1 may have expired · checked 09:00 UTC", viewModel.WindowSummary);
         var row = viewModel.Rows.Single(candidate => candidate.OriginalMessageId == "order-3");
         Assert.Equal("May have expired", row.Observation);
-        Assert.Equal(reason, row.ObservationReason);
+        Assert.StartsWith(reason, row.ObservationReason);
     }
 
     [Fact]
