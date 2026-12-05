@@ -602,7 +602,7 @@ public sealed class InvestigationReplayRenderTests
 
         private static EntityObservation Observation(EntityKind kind, string name, string? topic) => new(
             new ServiceBusEntityNode(kind, name, topic, new EntityRuntimeCounts(2, 2, 0, 4),
-                new EntityMetadata(name, "Active", null, null, null, null, null, null, null)),
+                new EntityMetadata(name, "Active", null, null, null, null, TimeSpan.MaxValue, null, null)),
             new(new(2, CountAvailability.Known), new(2, CountAvailability.Known), new(0, CountAvailability.Known)));
     }
 

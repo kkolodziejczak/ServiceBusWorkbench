@@ -195,7 +195,7 @@ public sealed partial class ReplayWindowsTests
             LogExpanded = false
         };
         var queue = new ServiceBusEntityNode(EntityKind.Queue, "orders", null,
-            new EntityRuntimeCounts(0, 1, 0, 1), new EntityMetadata("orders", "Active", null, null, null, null, null, null, null));
+            new EntityRuntimeCounts(0, 1, 0, 1), new EntityMetadata("orders", "Active", null, null, null, null, TimeSpan.MaxValue, null, null));
         var snapshot = new EntityDiscoverySnapshot(
             [new EntityObservation(queue, new EntityCountObservation(
                 new(null, CountAvailability.Known), new(null, CountAvailability.Known), new(null, CountAvailability.Known)))],
