@@ -162,6 +162,11 @@ public sealed class TimeWindowViewModel : ObservableObject
         applied = window;
         appliedPreset = Picker.Preset;
         Browse.SetChecked(row => Enqueued(row) is { } time && window.Contains(time));
+        AnnounceWindow();
+    }
+
+    private void AnnounceWindow()
+    {
         OnPropertyChanged(nameof(HasWindow));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(PillLabel));
@@ -172,9 +177,7 @@ public sealed class TimeWindowViewModel : ObservableObject
     {
         applied = null;
         appliedPreset = null;
-        OnPropertyChanged(nameof(HasWindow));
-        OnPropertyChanged(nameof(Summary));
-        OnPropertyChanged(nameof(PillLabel));
+        AnnounceWindow();
         OnPropertyChanged(nameof(CanApply));
     }
 
@@ -202,9 +205,7 @@ public sealed class TimeWindowViewModel : ObservableObject
         if (applied is null && Picker.Window is null) return;
         applied = null;
         Picker.Clear();
-        OnPropertyChanged(nameof(HasWindow));
-        OnPropertyChanged(nameof(Summary));
-        OnPropertyChanged(nameof(PillLabel));
+        AnnounceWindow();
     }
 
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)
