@@ -38,8 +38,8 @@ public sealed partial class ReplayWindowsTests
                 ReplayAttempts = [topic,
                     preferences.ReplayAttempts[3] with { RequestedAtUtc = now.AddMinutes(-1) },
                     preferences.ReplayAttempts[0] with { RequestedAtUtc = now.AddMinutes(-2), Observation = null },
-                    preferences.ReplayAttempts[1] with { RequestedAtUtc = now.AddMinutes(-3), SendStatus = ReplaySendStatus.Confirmed, SentAtUtc = now.AddMinutes(-3), CopySeen = true, Observation = new ReplayObservation(now, true, 3, 30, []),
-                        Copies = [new ReplayCopy(preferences.ReplayAttempts[1].OriginalSource, 9, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)] }]
+                    (preferences.ReplayAttempts[1] with { RequestedAtUtc = now.AddMinutes(-3), SendStatus = ReplaySendStatus.Confirmed, SentAtUtc = now.AddMinutes(-3), Observation = null })
+                        .GoneBy(new ReplayObservation(now, true, 3, 30, []), 9)]
             };
             var workspace = CreateWorkspace(new CapturingReplaySender(), initialPreferences: preferences);
             ReplayHistoryWindow? window = null;

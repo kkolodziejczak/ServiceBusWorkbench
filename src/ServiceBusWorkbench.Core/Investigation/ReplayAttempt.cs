@@ -12,15 +12,6 @@ public sealed partial record ReplayAttempt(Guid AttemptId, string ProfileId, str
     ReplaySendStatus SendStatus, DateTimeOffset? SentAtUtc = null)
 {
     public ReplayObservation? Observation { get; init; }
-
-    private readonly bool copySeen;
-
-    /// <summary>
-    /// Whether a check, or a delete of the copy, has seen the replay copy at least once. Histories saved before this was
-    /// recorded count an observation that lists a location.
-    /// </summary>
-    public bool CopySeen { get => copySeen || Observation is { Locations.Count: > 0 }; init => copySeen = value; }
-
     public ReplayOriginalStatus OriginalStatus { get; init; }
     public bool HiddenFromHistory { get; init; }
     public ReplaySendFailure SendFailure { get; init; }
@@ -41,7 +32,7 @@ public sealed partial record ReplayAttempt(Guid AttemptId, string ProfileId, str
         ReplayLineage.ValidateFamily(Reservation.Family);
         _ = ReplayLineage.Destination(OriginalSource);
         Observation?.Validate();
-        ValidateCopies();
+        ValidateEvidence();
     }
 
     private static bool IsFingerprint(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);

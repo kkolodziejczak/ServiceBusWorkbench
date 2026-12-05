@@ -29,12 +29,12 @@ public sealed partial class ReplayWindowsTests
     public void Replay_history_projection_tells_a_copy_gone_from_one_never_seen(bool seen, string state, bool problem)
     {
         WorkspacePreferences preferences = CreateStatusStatePreferences();
-        ReplayAttempt attempt = preferences.ReplayAttempts[0] with
+        ReplayAttempt sent = preferences.ReplayAttempts[1] with
         {
-            SendStatus = ReplaySendStatus.Confirmed, SentAtUtc = DateTimeOffset.UtcNow, SendFailure = ReplaySendFailure.None,
-            CopySeen = seen, Observation = new ReplayObservation(DateTimeOffset.UtcNow, true, 1, 4, []),
-            Copies = seen ? [new ReplayCopy(preferences.ReplayAttempts[0].OriginalSource, 9, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)] : []
+            SendStatus = ReplaySendStatus.Confirmed, SentAtUtc = DateTimeOffset.UtcNow, SendFailure = ReplaySendFailure.None, Observation = null
         };
+        var absent = new ReplayObservation(DateTimeOffset.UtcNow, true, 1, 4, [], ReadSources: [sent.OriginalSource]);
+        ReplayAttempt attempt = seen ? sent.GoneBy(absent, 9) : sent.Observed(absent);
 
         ReplayHistoryRow row = new(attempt, preferences);
 
@@ -733,10 +733,9 @@ public sealed partial class ReplayWindowsTests
             ReplayFamilies = new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["replay-windows"] = [family, topicFamily] },
             ReplayAttempts =
             [
-                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, uncertainObservation) with
+                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, null).GoneBy(uncertainObservation, 40) with
                 {
-                    SendFailure = ReplaySendFailure.Timeout, CopySeen = true,
-                    Copies = [new ReplayCopy(FakeMessages.Queue, 40, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)]
+                    SendFailure = ReplaySendFailure.Timeout
                 },
                 Create("replay-not-sent", 2, ReplaySendStatus.NotSent, null),
                 Create("replay-incomplete", 1, ReplaySendStatus.Confirmed, incompleteObservation),

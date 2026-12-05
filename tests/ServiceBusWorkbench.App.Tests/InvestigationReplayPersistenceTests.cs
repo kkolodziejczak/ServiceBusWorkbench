@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using ServiceBusWorkbench.App.Investigation.Settings;
 using ServiceBusWorkbench.Core.Connection;
@@ -77,121 +78,98 @@ public sealed class InvestigationReplayPersistenceTests
     }
 
     [Fact]
-    public async Task Protected_round_trip_remembers_a_seen_copy_and_older_files_count_only_a_saved_location_as_seen()
+    public async Task Protected_round_trip_keeps_a_replay_found_gone_deletable_and_a_never_seen_one_blocked()
     {
         using var fixture = new PreferencesFile();
         var family = Family("first", "private-order-123", EntityKind.Queue);
-        var orders = new EntityAddress(EntityKind.Queue, "orders");
-        var gone = Attempt("first", family, "first-replay-1", ReplaySendStatus.Confirmed) with
-        {
-            CopySeen = true, Observation = new(DateTimeOffset.UtcNow, true, 1, 0, [])
-        };
-        var located = Attempt("first", family, "first-replay-2", ReplaySendStatus.Confirmed) with
-        {
-            Observation = new(DateTimeOffset.UtcNow, true, 1, 1, [new ReplayLocation(orders, MessageBucket.Active, "Main queue", 4)])
-        };
-        var neverSeen = Attempt("first", family, "first-replay-3", ReplaySendStatus.Confirmed) with
-        {
-            Observation = new(DateTimeOffset.UtcNow, true, 1, 0, [])
-        };
+        var absent = new ReplayObservation(DateTimeOffset.Parse("2026-10-05T11:15:00Z"), true, 1, 0, [], ReadSources: [family.OriginalSource]);
+        var gone = Attempt("first", family, "first-replay-1", ReplaySendStatus.Confirmed).GoneBy(absent);
+        var neverSeen = Attempt("first", family, "first-replay-2", ReplaySendStatus.Confirmed).Observed(absent);
         var preferences = Preferences(new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["first"] = [family] })
-            with { ReplayAttempts = [gone, located, neverSeen] };
-        await new ProtectedWorkspacePreferencesStore(fixture.Path).SaveAsync(preferences, CancellationToken.None);
-
-        var saved = (await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None)).Preferences.ReplayAttempts;
-        Assert.Equal([true, true, false], saved.Select(attempt => attempt.CopySeen));
-        Assert.Equal(4, saved[1].Observation!.Locations[0].SequenceNumber);
-
-        // A file written before the app recorded sightings has no copySeen and no sequence numbers.
-        var envelope = JsonNode.Parse(await File.ReadAllTextAsync(fixture.Path))!;
-        var attempts = JsonNode.Parse(ProtectedText("Unprotect", envelope["settings"]!["replayAttempts"]!.GetValue<string>()))!;
-        foreach (var attempt in attempts.AsArray()) attempt!.AsObject().Remove("copySeen");
-        attempts[1]!["observation"]!["locations"]![0]!.AsObject().Remove("sequenceNumber");
-        envelope["settings"]!["replayAttempts"] = ProtectedText("Protect", attempts.ToJsonString());
-        await File.WriteAllTextAsync(fixture.Path, envelope.ToJsonString());
-
-        var older = (await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None)).Preferences.ReplayAttempts;
-
-        Assert.Equal([false, true, false], older.Select(attempt => attempt.CopySeen));
-        Assert.Null(older[1].Observation!.Locations[0].SequenceNumber);
-    }
-
-    [Fact]
-    public async Task Protected_round_trip_keeps_the_evidence_of_each_copy_and_of_unseen_copies()
-    {
-        using var fixture = new PreferencesFile();
-        var family = Family("first", "private-order-123", EntityKind.Subscription);
-        var shipping = new EntityAddress(EntityKind.Subscription, "shipping", family.OriginalSource.TopicName);
-        var expires = DateTimeOffset.Parse("2026-10-05T11:15:00Z");
-        ReplayCopy[] copies =
-        [
-            new(family.OriginalSource, 4, MessageBucket.Active, expires, ReplayCopyState.MayHaveExpired),
-            new(shipping, 5, MessageBucket.DeadLetter, null, ReplayCopyState.Deleted)
-        ];
-        var attempt = Attempt("first", family, "first-replay-1", ReplaySendStatus.Confirmed) with
-        {
-            CopySeen = true, Copies = copies, UnseenCopies = new(expires, MayHaveExpired: true),
-            Observation = new(expires.AddHours(1), true, 2, 10, [])
-        };
-        var preferences = Preferences(new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["first"] = [family] })
-            with { ReplayAttempts = [attempt] };
+            with { ReplayAttempts = [gone, neverSeen] };
         await new ProtectedWorkspacePreferencesStore(fixture.Path).SaveAsync(preferences, CancellationToken.None);
 
         var loaded = await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None);
 
         Assert.Null(loaded.Warning);
-        var saved = Assert.Single(loaded.Preferences.ReplayAttempts);
-        Assert.Equal(copies, saved.Copies);
-        Assert.Equal(attempt.UnseenCopies, saved.UnseenCopies);
-        Assert.True(saved.CopyMayHaveExpired);
+        Assert.Equal([true, false], loaded.Preferences.ReplayAttempts.Select(attempt => attempt.CopyGone));
+        Assert.Equal([true, false], loaded.Preferences.ReplayAttempts.Select(attempt => attempt.CopySeen));
     }
 
-    [Fact]
-    public async Task Protected_history_with_a_copy_outside_the_replay_destination_is_rejected()
+    [Theory]
+    [InlineData("before sightings were recorded")]
+    [InlineData("with one expiry")]
+    [InlineData("with an unseen sibling")]
+    public async Task Protected_file_saved_before_replay_evidence_keeps_a_seen_replays_original_for_good(string shape)
     {
         using var fixture = new PreferencesFile();
         var family = Family("first", "private-order-123", EntityKind.Queue);
-        var attempt = Attempt("first", family, "first-replay-1", ReplaySendStatus.Confirmed) with
+        var checkedAt = DateTimeOffset.Parse("2026-10-05T11:15:00Z");
+        var seen = new ReplayLocation(family.OriginalSource, MessageBucket.Active, "Main queue");
+        await SaveOlderFileAsync(fixture, family, new ReplayObservation(checkedAt, true, 1, 1, [seen]), attempt =>
         {
-            Copies = [new(new EntityAddress(EntityKind.Queue, "payments"), 4, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)]
-        };
-        var preferences = Preferences(new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["first"] = [family] })
-            with { ReplayAttempts = [attempt] };
+            if (shape == "with one expiry") attempt["copyExpiresAtUtc"] = "2026-10-06T11:15:00Z";
+            if (shape == "with an unseen sibling")
+            {
+                attempt["copySeen"] = true;
+                attempt["unseenCopies"] = new JsonObject { ["expiresAtUtc"] = "2026-10-06T11:15:00Z" };
+                attempt["copies"] = new JsonArray(Copy(family.OriginalSource, "2026-10-06T11:15:00Z", state: 1));
+            }
+        });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new ProtectedWorkspacePreferencesStore(fixture.Path).SaveAsync(preferences, CancellationToken.None));
+        var older = Assert.Single((await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None)).Preferences.ReplayAttempts);
+
+        Assert.True(older.CopySeen);
+        // Its expiry is unknown, so even a check that sees the copy again and a later absence prove nothing.
+        var checkedAgain = older.GoneBy(new(checkedAt.AddHours(1), true, 1, 0, []));
+        Assert.True(checkedAgain.CopyMayHaveExpired);
+        Assert.False(checkedAgain.CopyGone);
     }
 
     [Fact]
-    public async Task Protected_file_from_before_copies_were_recorded_keeps_a_seen_replays_original_after_its_absence()
+    public async Task Protected_file_whose_copies_had_known_expiries_allows_delete_only_after_a_new_check_still_finds_a_copy()
     {
         using var fixture = new PreferencesFile();
         var family = Family("first", "private-order-123", EntityKind.Queue);
-        var attempt = Attempt("first", family, "first-replay-1", ReplaySendStatus.Confirmed) with
+        var checkedAt = DateTimeOffset.Parse("2026-10-05T11:15:00Z");
+        var absent = new ReplayObservation(checkedAt, true, 1, 0, [], ReadSources: [family.OriginalSource]);
+        // Saved as gone by the per-copy evidence this branch had before.
+        await SaveOlderFileAsync(fixture, family, absent with { ReadSources = null }, attempt =>
         {
-            Observation = new(DateTimeOffset.Parse("2026-10-05T11:15:00Z"), true, 1, 1,
-                [new ReplayLocation(family.OriginalSource, MessageBucket.Active, "Main queue", 4)])
-        };
+            attempt["copySeen"] = true;
+            attempt["copies"] = new JsonArray(Copy(family.OriginalSource, "2026-10-08T11:15:00Z", state: 1));
+        });
+
+        var older = Assert.Single((await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None)).Preferences.ReplayAttempts);
+
+        Assert.False(older.Observed(absent with { CheckedAtUtc = checkedAt.AddHours(1) }).CopyGone);
+        Assert.True(older.GoneBy(absent with { CheckedAtUtc = checkedAt.AddHours(1) }).CopyGone);
+    }
+
+    // Writes a file as an older version did: the attempt with this observation, no replay evidence, then older fields.
+    private static async Task SaveOlderFileAsync(PreferencesFile fixture, ReplayFamilyState family, ReplayObservation observation,
+        Action<JsonObject> older)
+    {
+        var attempt = Attempt("first", family, "first-replay-1", ReplaySendStatus.Confirmed) with { Observation = observation };
         var preferences = Preferences(new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["first"] = [family] })
             with { ReplayAttempts = [attempt] };
         await new ProtectedWorkspacePreferencesStore(fixture.Path).SaveAsync(preferences, CancellationToken.None);
-        // An older file has no copies, and may have the single expiry the app saved before.
         var envelope = JsonNode.Parse(await File.ReadAllTextAsync(fixture.Path))!;
         var attempts = JsonNode.Parse(ProtectedText("Unprotect", envelope["settings"]!["replayAttempts"]!.GetValue<string>()))!;
-        attempts[0]!.AsObject().Remove("copies");
-        attempts[0]!["copyExpiresAtUtc"] = "2026-10-06T11:15:00Z";
+        var saved = attempts[0]!.AsObject();
+        saved.Remove("evidence");
+        foreach (var location in saved["observation"]!["locations"]!.AsArray()) location!.AsObject().Remove("expiresAtUtc");
+        older(saved);
         envelope["settings"]!["replayAttempts"] = ProtectedText("Protect", attempts.ToJsonString());
         await File.WriteAllTextAsync(fixture.Path, envelope.ToJsonString());
-
-        var loaded = await new ProtectedWorkspacePreferencesStore(fixture.Path).LoadAsync(CancellationToken.None);
-
-        Assert.Null(loaded.Warning);
-        var older = Assert.Single(loaded.Preferences.ReplayAttempts);
-        Assert.Empty(older.Copies);
-        var absent = older.Observed(new(DateTimeOffset.Parse("2026-10-05T12:15:00Z"), true, 1, 1, []));
-        Assert.True(absent.CopyMayHaveExpired);
-        Assert.False(absent.CopyGone);
     }
+
+    // A copy as the per-copy evidence saved it: an Active copy with its expiry and state (1 = gone).
+    private static JsonObject Copy(EntityAddress source, string expiresAtUtc, int state) => new()
+    {
+        ["source"] = JsonSerializer.SerializeToNode(source, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+        ["sequenceNumber"] = 4, ["bucket"] = 0, ["expiresAtUtc"] = expiresAtUtc, ["state"] = state
+    };
 
     [Fact]
     public async Task Protected_attempt_without_hidden_flag_loads_as_visible()
