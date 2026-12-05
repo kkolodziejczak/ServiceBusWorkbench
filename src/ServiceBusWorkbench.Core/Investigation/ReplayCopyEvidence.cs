@@ -188,7 +188,7 @@ public sealed partial record ReplayAttempt : IJsonOnDeserialized
     }
 
     // A saved file proves no copy was ever covered. The sources it saw stay seen and its expiries stay known; any saved
-    // uncertainty makes the expiry unknown for good.
+    // uncertainty makes the expiry unknown for good, so Delete original stays blocked on that replay (DEC-083 D4).
     private ReplayCopyEvidence SavedShapeEvidence()
     {
         var copies = savedCopies ?? [];
