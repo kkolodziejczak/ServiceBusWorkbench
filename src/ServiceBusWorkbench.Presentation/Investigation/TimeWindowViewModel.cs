@@ -170,6 +170,7 @@ public sealed class TimeWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(HasWindow));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(PillLabel));
+        OnPropertyChanged(nameof(CanApply));
     }
 
     // Any time: the list has no window any more, and the messages it checked stay checked.
@@ -178,7 +179,6 @@ public sealed class TimeWindowViewModel : ObservableObject
         applied = null;
         appliedPreset = null;
         AnnounceWindow();
-        OnPropertyChanged(nameof(CanApply));
     }
 
     private string Span(TimeWindow window) => $"{Picker.Clock(window.Start)}–{Picker.Clock(window.End)} {Picker.Zone}";

@@ -91,6 +91,12 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
         TimeWindow.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(TimeWindowPicker.Span)) OnPropertyChanged(nameof(TimeWindowPillLabel));
+            // Any time removes the window without choosing one, so the window's summary and actions follow here.
+            if (e.PropertyName == nameof(TimeWindowPicker.Window))
+            {
+                OnPropertyChanged(nameof(WindowSummary));
+                UpdateActions();
+            }
         };
         source.PropertyChanged += SourceChanged;
         Refresh();

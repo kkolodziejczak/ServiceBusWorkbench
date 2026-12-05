@@ -79,6 +79,7 @@ public sealed class ReplayCopyEvidenceTests
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
         var saved = JsonSerializer.SerializeToNode(attempt, options)!.AsObject();
         saved["observation"]!.AsObject().Remove("sourceTimeToLive"); // As a build before #69 saved it.
+        saved["evidence"]!.AsObject().Remove("coverCountsSourceTimeToLive");
 
         var loaded = saved.Deserialize<ReplayAttempt>(options)!;
 
@@ -86,6 +87,18 @@ public sealed class ReplayCopyEvidenceTests
         Assert.False(loaded.CopyGone);
         var checkedAgain = Play(loaded, [Orders], [Check(T.AddHours(2), Active(Orders, 1, Long)), Check(T.AddHours(3))]);
         Assert.True(checkedAgain.CopyGone);
+    }
+
+    [Fact]
+    public void A_cover_stays_after_reload_when_a_later_check_lacked_a_source_time_to_live()
+    {
+        var attempt = Queue(Check(T, Active(Orders, 1, Long)), Unknown(Check(T.AddHours(1))));
+        Assert.True(attempt.CopyGone);
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+        var loaded = JsonSerializer.Deserialize<ReplayAttempt>(JsonSerializer.Serialize(attempt, options), options)!;
+
+        Assert.True(loaded.CopyGone); // Covered is never undone.
     }
 
     // A step is a status check or an app delete of a DLQ copy.

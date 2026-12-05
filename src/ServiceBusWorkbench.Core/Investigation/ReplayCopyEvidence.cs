@@ -48,6 +48,10 @@ public sealed record ReplayCopyEvidence(bool Covered, DateTimeOffset? EarliestEx
 
     public static readonly ReplayCopyEvidence None = new(false, null, [], null);
 
+    /// <summary>Written by builds whose covering check counts each source's own time to live (#69). A file without it
+    /// was covered by a check that could not, so on load the copies count as covered again only after a new check.</summary>
+    public bool CoverCountsSourceTimeToLive { get; init; }
+
     public bool Equals(ReplayCopyEvidence? other) => other is not null && Covered == other.Covered
         && EarliestExpiryUtc == other.EarliestExpiryUtc && AbsentSinceUtc == other.AbsentSinceUtc
         && SeenSources.SequenceEqual(other.SeenSources);
@@ -116,7 +120,10 @@ public sealed partial record ReplayAttempt : IJsonOnDeserialized
         var earliest = observation.Locations.Where(location => location.Bucket == MessageBucket.Active)
             .Aggregate(facts.EarliestExpiryUtc, (earliest, location) => Earlier(earliest,
                 Earlier(sourceExpiry ?? DateTimeOffset.MaxValue, location.ExpiresAtUtc ?? ReplayCopyEvidence.UnknownExpiry)));
-        return new(facts.Covered || covers, earliest, SeenAlso(facts, observation.Locations.Select(location => location.Source)), null);
+        return new(facts.Covered || covers, earliest, SeenAlso(facts, observation.Locations.Select(location => location.Source)), null)
+        {
+            CoverCountsSourceTimeToLive = true
+        };
     }
 
     // When every copy has expired in its source at the latest: the shortest source time to live from the request, which
@@ -196,9 +203,9 @@ public sealed partial record ReplayAttempt : IJsonOnDeserialized
     void IJsonOnDeserialized.OnDeserialized()
     {
         if (evidence == ReplayCopyEvidence.None) evidence = SavedShapeEvidence();
-        // A check saved without its sources' time to live, as before #69, cannot show that no source's own time to live
-        // had ended, so the copies count as covered again only after a new check (limit L1).
-        else if (evidence.Covered && Observation?.SourceTimeToLive is null) evidence = evidence with { Covered = false };
+        // A cover saved before #69 did not count the sources' own time to live, so the copies count as covered again only
+        // after a new check (limit L1).
+        else if (evidence is { Covered: true, CoverCountsSourceTimeToLive: false }) evidence = evidence with { Covered = false };
         savedCopySeen = null;
         savedCopies = null;
         savedUnseenCopies = null;

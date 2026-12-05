@@ -485,8 +485,16 @@ public sealed class ReplayHistoryViewModelTests
         var selected = viewModel.SelectedRows;
         Assert.NotEmpty(selected);
 
+        var announced = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => announced.Add(e.PropertyName);
+        bool commandsChanged = false;
+        viewModel.FindWindowCommand.CanExecuteChanged += (_, _) => commandsChanged = true;
+
         viewModel.TimeWindow.Clear(); // The Any time chip.
 
+        Assert.Contains(nameof(ReplayHistoryViewModel.WindowSummary), announced);
+        Assert.True(commandsChanged);
+        Assert.False(viewModel.FindWindowCommand.CanExecute(null));
         Assert.True(viewModel.TimeWindow.AnyTime.IsCurrent);
         Assert.Equal("Sent (UTC) : Any time", viewModel.TimeWindowPillLabel);
         Assert.Equal("", viewModel.WindowSummary);
