@@ -158,7 +158,8 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
     /// A replay leaves the history when its latest check was complete and saw only the copies now deleted; otherwise it
     /// stays and stops listing the deleted copy, since a never-checked or partly checked topic replay may have copies in
     /// other subscriptions. The attempt is only hidden, so its lineage still guards cleanup. Deleting a copy also proves it
-    /// was seen, and a paused status check forgets it, so continuing does not list it again.
+    /// was seen and that it did not expire, so only the copies still listed keep an expiry; a paused status check forgets
+    /// it, so continuing does not list it again.
     /// </summary>
     private ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string profileId, string broker,
         IEnumerable<MessageDelivery> deleted)
@@ -174,11 +175,15 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
             var gone = copies[attempt.Reservation.MessageId]
                 .Where(copy => ReplayLineage.Destination(copy.Identity.Source) == destination).ToArray();
             if (gone.Length == 0) return attempt;
-            var seen = attempt with { CopySeen = true };
+            var seen = attempt with { CopySeen = true, CopyExpiresAtUtc = null };
             if (attempt.Observation is not { } observation) return seen;
             var remaining = observation.Locations.Where(location => !gone.Any(copy => IsDeletedCopy(location, copy))).ToArray();
-            return remaining.Length == 0 && observation.IsComplete ? seen with { HiddenFromHistory = true }
-                : seen with { Observation = observation with { Locations = remaining } };
+            return seen with
+            {
+                Observation = observation with { Locations = remaining },
+                CopyExpiresAtUtc = ReplayAttempt.Expiry(remaining),
+                HiddenFromHistory = remaining.Length == 0 && observation.IsComplete
+            };
         }).ToArray();
     }
 

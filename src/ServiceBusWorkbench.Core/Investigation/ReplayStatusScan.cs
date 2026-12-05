@@ -170,5 +170,6 @@ public sealed class ReplayStatusScan
     private static ReplayLocation ToReplayLocation(MessageDelivery delivery) =>
         new(delivery.Identity.Source, delivery.Identity.Bucket,
             delivery.Identity.Bucket == MessageBucket.DeadLetter ? "Dead letter" : delivery.Message.BrokerState?.ToString() ?? "Main queue",
-            delivery.Identity.SequenceNumber);
+            delivery.Identity.SequenceNumber,
+            delivery.Identity.Bucket == MessageBucket.DeadLetter ? null : delivery.Message.ExpiresAt?.ToUniversalTime());
 }

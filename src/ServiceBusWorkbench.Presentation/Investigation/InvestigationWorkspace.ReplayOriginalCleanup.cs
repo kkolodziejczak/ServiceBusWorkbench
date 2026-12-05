@@ -35,7 +35,9 @@ public sealed partial class InvestigationWorkspace
         var blocking = RelatedReplayAttempts(attempt).Where(item => item.SendStatus != ReplaySendStatus.NotSent && !item.CopyGone).ToArray();
         if (blocking.Length > 0)
         {
-            Log(blocking.All(item => item.Observation?.IsAbsent == true)
+            Log(blocking.Any(item => item.CopyMayHaveExpired)
+                ? "Keep the original: the replay's time to live ended before the check, so it may have expired unprocessed."
+                : blocking.All(item => item.Observation?.IsAbsent == true)
                 ? "Keep the original: the replay was never seen in its destination, so it may never have arrived."
                 : "Keep the original: a replay is still present, or the Active/DLQ scan is incomplete.", true);
             return null;

@@ -411,6 +411,21 @@ public sealed class ReplayHistoryViewModelTests
     }
 
     [Fact]
+    public void A_window_counts_a_replay_whose_seen_copy_expired_before_the_check_apart_from_one_not_found()
+    {
+        var history = SentYesterday();
+        history.Attempts[2] = history.Attempts[2] with { CopyExpiresAtUtc = Now.AddHours(-1) };
+        var viewModel = Open(history);
+
+        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
+
+        Assert.Equal("3 replays · 1 back in DLQ · 1 still active · 1 may have expired · checked 09:00 UTC", viewModel.WindowSummary);
+        var row = viewModel.Rows.Single(candidate => candidate.OriginalMessageId == "order-3");
+        Assert.Equal("May have expired", row.Observation);
+        Assert.StartsWith("Its time to live ended ", row.ObservationReason);
+    }
+
+    [Fact]
     public void Find_replays_in_window_and_check_status_of_window_act_on_the_selected_rows_only()
     {
         var history = SentYesterday();

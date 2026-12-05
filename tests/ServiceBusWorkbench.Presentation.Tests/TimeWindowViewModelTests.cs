@@ -46,7 +46,7 @@ public sealed class TimeWindowViewModelTests
         await windows.ApplyAsync();
 
         Assert.Equal(Enumerable.Range(1, 40).Select(sequence => (long)sequence), Checked(fixture));
-        Assert.Equal(100, fixture.Rows.Count); // The second page has nothing up to 10:39, so reading stops there.
+        Assert.Equal(160, fixture.Rows.Count); // Apply reads the whole list.
         Assert.True(windows.HasWindow);
         Assert.Equal("40 selected · 10:00–10:39 UTC", windows.Summary);
         Assert.Equal("Enqueued (UTC) : 10:00–10:39", windows.PillLabel);
@@ -207,7 +207,7 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
-    public async Task Apply_loads_pages_until_one_ends_after_the_window_then_checks_its_rows()
+    public async Task Apply_loads_the_whole_list_then_checks_the_rows_in_the_window()
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
@@ -216,10 +216,28 @@ public sealed class TimeWindowViewModelTests
 
         await windows.ApplyAsync();
 
-        Assert.Equal(150, fixture.Rows.Count);
-        Assert.True(fixture.Workspace.Browse.CanLoadMore);
+        Assert.Equal(160, fixture.Rows.Count);
+        Assert.False(fixture.Workspace.Browse.CanLoadMore);
+        Assert.Null(windows.LoadedNote);
         Assert.Equal(Enumerable.Range(41, 40).Select(sequence => (long)sequence), Checked(fixture));
         Assert.False(windows.IsLoading);
+    }
+
+    [Fact]
+    public async Task Apply_finds_a_message_of_the_window_that_was_dead_lettered_after_whole_pages_of_later_ones()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        // The last message was enqueued at 10:05 but dead-lettered last, after two pages of later messages.
+        var late = ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{}"), messageId: "late",
+            sequenceNumber: 161, enqueuedTime: At(10, 5));
+        fixture.Peeks.DeadLetters = [.. Runs(10, 13, 15, 16), late];
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        windows.Picker.Choose(new(At(10, 0), At(10, 39)));
+
+        await windows.ApplyAsync();
+
+        Assert.Equal([.. Enumerable.Range(1, 40).Select(sequence => (long)sequence), 161L], Checked(fixture));
     }
 
     [Fact]

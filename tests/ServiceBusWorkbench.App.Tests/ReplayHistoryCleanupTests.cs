@@ -219,6 +219,75 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task DeleteOriginal_StaysBlockedWhenTheSeenCopyExpiredBeforeTheCheckThatMissedIt()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Attempt(delivery, Family(delivery), 1, "replay-one");
+        var store = new Store(attempt);
+        var messages = new Messages();
+        var expires = DateTimeOffset.UtcNow.AddSeconds(-1);
+        messages.Add(Source, MessageBucket.Active, Message("replay-one", 30) with { ExpiresAt = expires });
+        messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
+        await using var workspace = await OpenAsync(store, messages, new Receiver());
+        await workspace.CheckReplayStatusAsync(workspace.CurrentReplayHistory);
+        Assert.Equal(expires, Assert.Single(store.Saved.ReplayAttempts).CopyExpiresAtUtc);
+        messages.Add(Source, MessageBucket.Active);
+
+        var prepared = await workspace.PrepareReplayCleanupAsync(workspace.CurrentReplayHistory.Single());
+
+        Assert.Null(prepared);
+        var saved = Assert.Single(store.Saved.ReplayAttempts);
+        Assert.True(saved.Observation!.IsAbsent);
+        Assert.True(saved.CopyMayHaveExpired);
+        Assert.False(saved.CopyGone);
+        Assert.False(workspace.CanReviewReplayOriginalCleanup(saved));
+        Assert.Contains(workspace.Activity, entry => entry.Message.Contains("may have expired unprocessed"));
+    }
+
+    [Fact]
+    public async Task DeletingACopyForgetsItsExpirySoItsAbsenceStillCountsAsGone()
+    {
+        var original = OriginalDelivery();
+        var attempt = Attempt(original, Family(original), 1, "replay-one") with
+        {
+            CopyExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-5),
+            Observation = new(DateTimeOffset.UtcNow, true, 1, 1, [new ReplayLocation(Source, MessageBucket.Active, "Main queue", 30)])
+        };
+        var store = new Store(attempt);
+        var copy = CopyReceived("replay-one", 30);
+        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
+
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        var saved = Assert.Single(store.Saved.ReplayAttempts);
+        Assert.Null(saved.CopyExpiresAtUtc);
+        Assert.True(saved.CopyGone);
+    }
+
+    [Fact]
+    public async Task DeletingOneCopyKeepsTheExpiryOfTheCopyStillListed()
+    {
+        var original = OriginalDelivery();
+        var expires = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var attempt = Attempt(original, Family(original), 1, "replay-one") with
+        {
+            CopyExpiresAtUtc = expires,
+            Observation = new(DateTimeOffset.UtcNow, true, 1, 2, [
+                new ReplayLocation(Source, MessageBucket.Active, "Main queue", 30, expires.AddHours(1)),
+                new ReplayLocation(Source, MessageBucket.Active, "Main queue", 31, expires)])
+        };
+        var store = new Store(attempt);
+        var copy = CopyReceived("replay-one", 30);
+        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
+
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        var saved = Assert.Single(store.Saved.ReplayAttempts);
+        Assert.Equal(expires, saved.CopyExpiresAtUtc);
+        Assert.Equal(31, Assert.Single(saved.Observation!.Locations).SequenceNumber);
+    }
+
+    [Fact]
     public async Task PrepareCleanup_IsBlockedByAPresentReplayOfTheSameOriginalFromAnotherProfileOfTheNamespace()
     {
         var delivery = OriginalDelivery();

@@ -3,7 +3,10 @@ using ServiceBusWorkbench.Core.ServiceBus;
 namespace ServiceBusWorkbench.Core.Investigation;
 
 /// <param name="SequenceNumber">The copy's sequence number; <c>null</c> in histories saved before it was recorded.</param>
-public sealed record ReplayLocation(EntityAddress Source, MessageBucket Bucket, string State, long? SequenceNumber = null);
+/// <param name="ExpiresAtUtc">When an active copy's time to live ends; <c>null</c> for a DLQ copy, which does not expire,
+/// and in histories saved before it was recorded.</param>
+public sealed record ReplayLocation(EntityAddress Source, MessageBucket Bucket, string State, long? SequenceNumber = null,
+    DateTimeOffset? ExpiresAtUtc = null);
 public sealed record ReplayObservation(DateTimeOffset CheckedAtUtc, bool IsComplete, int SourceCount,
     int ScannedDeliveries, IReadOnlyList<ReplayLocation> Locations, string? Limitation = null)
 {

@@ -249,13 +249,14 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
     private static string Replays(int count) => count == 1 ? "1 replay" : count.ToString("N0", CultureInfo.CurrentCulture) + " replays";
 
     /// <summary>What a replay's last check saw, in the order the window summary lists them.</summary>
-    private enum ObservedState { BackInDeadLetter, StillActive, NotFound, NeverSeen, NotChecked, Unavailable }
+    private enum ObservedState { BackInDeadLetter, StillActive, NotFound, MayHaveExpired, NeverSeen, NotChecked, Unavailable }
 
     private static ObservedState StateOf(ReplayHistoryRow row) => row.Attempt.Observation switch
     {
         null => ObservedState.NotChecked,
         _ when row.HasDeadLetterCopy => ObservedState.BackInDeadLetter,
         { Locations.Count: > 0 } => ObservedState.StillActive,
+        { IsAbsent: true } when row.Attempt.CopyMayHaveExpired => ObservedState.MayHaveExpired,
         { IsAbsent: true } when row.Attempt.CopySeen => ObservedState.NotFound,
         { IsAbsent: true } => ObservedState.NeverSeen,
         _ => ObservedState.Unavailable
@@ -266,6 +267,7 @@ public sealed class ReplayHistoryViewModel : ObservableObject, IDisposable
         ObservedState.BackInDeadLetter => "back in DLQ",
         ObservedState.StillActive => "still active",
         ObservedState.NotFound => "not found",
+        ObservedState.MayHaveExpired => "may have expired",
         ObservedState.NeverSeen => "never seen",
         ObservedState.NotChecked => "not checked",
         _ => "unavailable"

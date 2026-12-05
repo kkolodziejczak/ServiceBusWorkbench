@@ -94,9 +94,10 @@ public sealed class TimeWindowViewModel : ObservableObject
     public bool CanApply => loading is null && Picker.Window is not null && !Picker.HasInputError && !Browse.IsBusy;
 
     /// <summary>
-    /// Loads pages until one has no message at or before the window's end, then checks the window's messages and makes
-    /// it the list's window. A DLQ is in dead-letter order, not enqueue order, so one later message does not prove the
-    /// window complete; a whole page after it does. Stopped, it applies the window to what is loaded. It applies
+    /// Loads the rest of the list, then checks the window's messages and makes it the list's window. A DLQ is in
+    /// dead-letter order, not enqueue order: a message enqueued inside the window can be dead-lettered after any number
+    /// of later ones, so only the whole list proves the window complete. Stopped, it applies the window to what is
+    /// loaded and the loaded note stays. It applies
     /// nothing when cancelled, when a page fails or when the list changes while it loads, and it does not start while
     /// another read runs. The window is read after each page, so the one shown when loading ends is applied.
     /// </summary>
@@ -112,10 +113,10 @@ public sealed class TimeWindowViewModel : ObservableObject
         PagesLoaded end;
         try
         {
-            end = await Browse.LoadPagesAsync(added =>
+            end = await Browse.LoadPagesAsync(_ =>
             {
                 Loaded = Browse.Messages.Count;
-                return Picker.Window is { } shown && added.Any(row => Enqueued(row) <= shown.End);
+                return true;
             }, stop.Token);
         }
         finally

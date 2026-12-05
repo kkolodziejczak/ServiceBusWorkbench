@@ -22,13 +22,34 @@ public sealed record ReplayAttempt(Guid AttemptId, string ProfileId, string Name
     public bool CopySeen { get => copySeen || Observation is { Locations.Count: > 0 }; init => copySeen = value; }
 
     /// <summary>
-    /// The copy was seen once and the latest complete check no longer finds it, so it left its destination. Only this
-    /// absence counts: a copy never seen may never have arrived, such as a topic replay no subscription took.
+    /// When the time to live of the first of the active copies the last sighting listed ends: copies in different
+    /// subscriptions can expire at different times, and any one expiring makes absence ambiguous. <c>null</c> when the
+    /// copies were last seen in the DLQ, were deleted, or were never seen with one.
     /// </summary>
-    public bool CopyGone => CopySeen && Observation is { IsAbsent: true };
+    public DateTimeOffset? CopyExpiresAtUtc { get; init; }
 
-    /// <summary>This attempt with a new observation, remembering that its copy was seen.</summary>
-    public ReplayAttempt Observed(ReplayObservation observation) => this with { CopySeen = CopySeen, Observation = observation };
+    /// <summary>
+    /// The copy was seen once and the latest complete check no longer finds it, so it left its destination. Only this
+    /// absence counts: a copy never seen may never have arrived, such as a topic replay no subscription took, and a copy
+    /// whose time to live ended before the check may have expired unprocessed.
+    /// </summary>
+    public bool CopyGone => CopySeen && Observation is { IsAbsent: true } && !CopyMayHaveExpired;
+
+    /// <summary>A complete check no longer finds a copy that was seen, but the copy's time to live had ended by then.</summary>
+    public bool CopyMayHaveExpired => CopySeen && Observation is { IsAbsent: true } observation
+        && CopyExpiresAtUtc is { } expires && expires <= observation.CheckedAtUtc;
+
+    /// <summary>This attempt with a new observation, remembering that its copy was seen and when that copy expires.</summary>
+    public ReplayAttempt Observed(ReplayObservation observation) => this with
+    {
+        CopySeen = CopySeen,
+        Observation = observation,
+        CopyExpiresAtUtc = observation.Locations.Count == 0 ? CopyExpiresAtUtc
+            : Expiry(observation.Locations)
+    };
+
+    /// <summary>The earliest time to live among these copies; DLQ copies and copies saved without one have none.</summary>
+    public static DateTimeOffset? Expiry(IEnumerable<ReplayLocation> locations) => locations.Min(location => location.ExpiresAtUtc);
 
     public ReplayOriginalStatus OriginalStatus { get; init; }
     public bool HiddenFromHistory { get; init; }
