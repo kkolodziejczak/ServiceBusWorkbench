@@ -63,10 +63,12 @@ public static class MessageColumnCatalog
     /// </summary>
     public const int MaxDiscoveredProperties = 256;
 
-    public static IReadOnlyList<MessageColumnDefinition> Discover(IEnumerable<MessageRow> rows, IReadOnlyList<string> selected)
+    /// <param name="limit">The most application properties found on the rows to offer; filters offer them all.</param>
+    public static IReadOnlyList<MessageColumnDefinition> Discover(IEnumerable<MessageRow> rows, IReadOnlyList<string> selected,
+        int limit = MaxDiscoveredProperties)
     {
         var discovered = rows.SelectMany(row => row.Delivery.Message.ApplicationProperties.Keys)
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxDiscoveredProperties);
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(limit);
         var keys = discovered
             .Concat(selected.Where(id => id.StartsWith(ApplicationPrefix, StringComparison.Ordinal))
                 .Select(id => id[ApplicationPrefix.Length..]))
@@ -96,15 +98,29 @@ public static class MessageColumnCatalog
     public static string Format(object? value, WorkspacePreferences preferences) => value switch
     {
         null => "—",
-        DateTimeOffset instant => DateDisplay.Timestamp(preferences.TimestampDisplay == TimestampDisplay.Local
-            ? instant.ToLocalTime() : instant.ToUniversalTime(), preferences.DateFormat) +
-            (preferences.TimestampDisplay == TimestampDisplay.Local ? " Local" : " UTC"),
-        DateTime instant => Format(new DateTimeOffset(instant.Kind == DateTimeKind.Unspecified
-            ? DateTime.SpecifyKind(instant, DateTimeKind.Utc) : instant), preferences),
+        DateTimeOffset instant => DateDisplay.Timestamp(Shown(instant, preferences), preferences.DateFormat) + Zone(preferences),
+        DateTime instant => Format(AsInstant(instant), preferences),
         byte[] bytes => Convert.ToBase64String(bytes),
         IFormattable formatted => formatted.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString() ?? string.Empty
     };
+
+    /// <summary>As <see cref="Format"/>, but a date and time is split into two lines for a list cell.</summary>
+    public static string FormatCell(object? value, WorkspacePreferences preferences) => value switch
+    {
+        DateTimeOffset instant => DateDisplay.TwoLineTimestamp(Shown(instant, preferences), preferences.DateFormat) + Zone(preferences),
+        DateTime instant => FormatCell(AsInstant(instant), preferences),
+        _ => Format(value, preferences)
+    };
+
+    private static DateTimeOffset Shown(DateTimeOffset instant, WorkspacePreferences preferences) =>
+        preferences.TimestampDisplay == TimestampDisplay.Local ? instant.ToLocalTime() : instant.ToUniversalTime();
+
+    private static string Zone(WorkspacePreferences preferences) =>
+        preferences.TimestampDisplay == TimestampDisplay.Local ? " Local" : " UTC";
+
+    private static DateTimeOffset AsInstant(DateTime instant) =>
+        new(instant.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(instant, DateTimeKind.Utc) : instant);
 
     public static int Compare(object? left, object? right)
     {

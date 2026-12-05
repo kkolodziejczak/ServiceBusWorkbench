@@ -26,7 +26,7 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
     {
         CreateSender = () => Sender;
         Workspace = new InvestigationWorkspace(Store,
-            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(this), _ => Peeks),
+            new BrokerConnectionWorkflow(() => new Factory(this), _ => new Browser(this), _ => Peeks),
             _ => CreateSender(), (_, _) => Receiver);
     }
 
@@ -42,14 +42,21 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
     /// <summary>Whether namespace discovery reaches every source; an incomplete one connects with a warning.</summary>
     public bool DiscoveryComplete { get; set; } = true;
 
+    public long OrdersDeadLetterCount { get; private init; } = 3;
+
+    /// <summary>Whether the broker reports message counts; the emulator does not, so the workspace counts deliveries.</summary>
+    public bool RuntimeCounts { get; private init; } = true;
+
     /// <summary>Runs before each namespace discovery; a discovery waits for it.</summary>
     public Func<Task> BeforeDiscovery { get; set; } = () => Task.CompletedTask;
 
     public IReadOnlyList<MessageRow> Rows => Workspace.Browse.Messages;
 
-    public static async Task<WorkspaceFixture> OpenAsync()
+    /// <param name="deadLetterCount">The DLQ count the broker reports for the orders queue.</param>
+    /// <param name="runtimeCounts">Whether the broker reports counts at all.</param>
+    public static async Task<WorkspaceFixture> OpenAsync(long deadLetterCount = 3, bool runtimeCounts = true)
     {
-        var fixture = new WorkspaceFixture();
+        var fixture = new WorkspaceFixture { OrdersDeadLetterCount = deadLetterCount, RuntimeCounts = runtimeCounts };
         await fixture.Workspace.InitializeAsync();
         if (!fixture.Workspace.IsConnected) await fixture.Workspace.ConnectAsync();
         await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
@@ -144,6 +151,9 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
             return Task.FromResult(batch);
         }
 
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public async Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         {
             await Complete(message, cancellationToken);
@@ -156,8 +166,9 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class Factory : IServiceBusClientFactory
+    private sealed class Factory(WorkspaceFixture fixture) : IServiceBusClientFactory
     {
+        public bool SupportsRuntimeCounts => fixture.RuntimeCounts;
         public ServiceBusAdministrationClient AdministrationClient => throw new InvalidOperationException();
         public ServiceBusClient RuntimeClient => throw new InvalidOperationException();
         public Task ConnectAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -171,7 +182,7 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
             await fixture.BeforeDiscovery().WaitAsync(cancellationToken);
             return new EntityDiscoverySnapshot([
                 Observe(new ServiceBusEntityNode(EntityKind.Queue, "orders", null, new(0, 3, 0, 3),
-                    new("orders", "Active", null, null, null, null, null, null, null)), deadLetter: 3),
+                    new("orders", "Active", null, null, null, null, null, null, null)), deadLetter: fixture.OrdersDeadLetterCount),
                 Observe(new ServiceBusEntityNode(EntityKind.Topic, "order-events", null, new(0, 0, 0, 0),
                     new("order-events", "Active", null, null, null, null, null, null, null)), deadLetter: 0),
                 Observe(new ServiceBusEntityNode(EntityKind.Subscription, "billing", "order-events", new(0, 0, 0, 0),

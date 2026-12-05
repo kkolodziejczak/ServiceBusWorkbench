@@ -11,6 +11,9 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
 
     public IReadOnlyList<ReplayAttempt> CurrentReplayHistory => ReplayHistory().Visible;
 
+    /// <summary>The message IDs of every replay sent in this namespace, from any profile; a reviewed ID must not reuse one.</summary>
+    public IReadOnlySet<string> ReplayIdsInUse => ReplayHistory().ReplayIds;
+
     private ReplayHistorySnapshot? replayHistory;
 
     // Replay history asks several questions about every attempt, so the lookups are built once per saved history.
@@ -19,22 +22,29 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
         var current = preferences;
         if (replayHistory is { } cached && ReferenceEquals(cached.Preferences, current)) return cached;
         var profile = current.Profiles.First(candidate => candidate.Id == current.SelectedProfileId);
-        ReplayAttempt[] attempts;
+        ReplayAttempt[] attempts, namespaceAttempts;
         try
         {
             string broker = ReplayNamespace.Fingerprint(profile.Connection);
-            attempts = current.ReplayAttempts.Where(attempt => attempt.ProfileId == profile.Id
-                && attempt.NamespaceFingerprint == broker).OrderByDescending(attempt => attempt.RequestedAtUtc).ToArray();
+            namespaceAttempts = current.ReplayAttempts.Where(attempt => attempt.NamespaceFingerprint == broker).ToArray();
+            attempts = namespaceAttempts.Where(attempt => attempt.ProfileId == profile.Id)
+                .OrderByDescending(attempt => attempt.RequestedAtUtc).ToArray();
         }
-        catch (Exception exception) when (exception is ArgumentException or FormatException) { attempts = []; }
-        return replayHistory = new(current, attempts);
+        catch (Exception exception) when (exception is ArgumentException or FormatException) { attempts = namespaceAttempts = []; }
+        return replayHistory = new(current, attempts, namespaceAttempts);
     }
 
-    private sealed record ReplayHistorySnapshot(WorkspacePreferences Preferences, IReadOnlyList<ReplayAttempt> Attempts)
+    /// <param name="Attempts">The selected profile's attempts in its namespace.</param>
+    /// <param name="NamespaceAttempts">Every profile's attempts in that namespace: a replay sent from another profile of
+    /// the same namespace still guards the original's cleanup and still owns its message ID.</param>
+    private sealed record ReplayHistorySnapshot(WorkspacePreferences Preferences, IReadOnlyList<ReplayAttempt> Attempts,
+        IReadOnlyList<ReplayAttempt> NamespaceAttempts)
     {
         public IReadOnlyList<ReplayAttempt> Visible { get; } = Attempts.Where(attempt => !attempt.HiddenFromHistory).ToArray();
         public ILookup<Guid, ReplayAttempt> ById { get; } = Attempts.ToLookup(attempt => attempt.AttemptId);
-        public ILookup<(string, EntityAddress, long), ReplayAttempt> ByOriginal { get; } = Attempts.ToLookup(Original);
+        public ILookup<(string, EntityAddress, long), ReplayAttempt> ByOriginal { get; } = NamespaceAttempts.ToLookup(Original);
+        public IReadOnlySet<string> ReplayIds { get; } =
+            NamespaceAttempts.Select(attempt => attempt.Reservation.MessageId).ToHashSet(StringComparer.Ordinal);
 
         public static (string, EntityAddress, long) Original(ReplayAttempt attempt) =>
             (attempt.OriginalFingerprint, attempt.OriginalSource, attempt.OriginalSequenceNumber);
@@ -97,7 +107,7 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
         return current is not null && !current.HiddenFromHistory
             && current.ProfileId == profileId && current.NamespaceFingerprint == broker
             && current.SendStatus != ReplaySendStatus.NotSent
-            && current.Observation is { IsComplete: true, IsAbsent: true };
+            && current.CopyGone;
     }
 
     internal const string OutcomeNotSaved = "The replay outcome could not be saved. History remains uncertain; check the broker before retrying.";
@@ -142,6 +152,21 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
             return originals.TryGetValue(ReplayHistorySnapshot.Original(attempt), out var original)
                 ? attempt with { OriginalStatus = outcomes[original] } : attempt;
         }).ToArray();
+    }
+
+    /// <summary>
+    /// Records confirmed deletes of replay copies on their own attempts (DEC-070, DEC-083), in every profile of this
+    /// namespace and on hidden attempts too, since any of them still guards the original's cleanup. The attempt is only
+    /// hidden, so its lineage still guards cleanup; a paused status check forgets the deleted copies, so continuing does
+    /// not list them again.
+    /// </summary>
+    private ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string broker,
+        IEnumerable<MessageDelivery> deleted)
+    {
+        var deletedCopies = deleted.ToArray();
+        statusScan?.ForgetDeleted(deletedCopies);
+        return attempts.Select(attempt => attempt.NamespaceFingerprint != broker || attempt.SendStatus == ReplaySendStatus.NotSent
+            ? attempt : attempt.CopiesDeleted(deletedCopies)).ToArray();
     }
 
     private static ReplayOriginalStatus OriginalStatusAfterDelete(DlqDeleteStatus status) => status switch

@@ -53,7 +53,8 @@ public partial class InvestigationWindow
         ListToolbar.Visibility = state.IsSearching ? Visibility.Collapsed : Visibility.Visible;
         NamespaceTree.ToolTip = state.NamespaceToolTip;
         UpdateNamespaceEmptyState();
-        LoadMoreButton.Content = state.LoadMoreLabel;
+        if (state.IsSearching) LoadMoreButton.Content = state.LoadMoreLabel;
+        UpdateLoad();
         FindRelatedButton.IsEnabled = state.CanFindRelated;
         if (state.EmptyList is { } empty)
         {

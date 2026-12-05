@@ -79,9 +79,10 @@ public sealed class InvestigationDeleteDialogTests
                     var summary = (TextBlock)window.FindName("DeleteSummary");
                     var heading = (TextBlock)window.FindName("DeleteHeading");
                     Assert.True(cancel.IsCancel);
-                    Assert.True(cancel.IsDefault);
-                    Assert.True(cancel.IsKeyboardFocused, "Cancel should receive initial modal focus.");
-                    Assert.False(confirm.IsDefault);
+                    // Type DELETE, then Enter deletes (DEC-075); Delete stays disabled until then.
+                    Assert.False(cancel.IsDefault);
+                    Assert.True(input.IsKeyboardFocused, "The DELETE field should receive initial modal focus.");
+                    Assert.True(confirm.IsDefault);
                     Assert.False(confirm.IsEnabled);
                     Assert.Equal("Type DELETE to confirm deletion", AutomationProperties.GetName(input));
                     Assert.Equal("Confirm delete messages", AutomationProperties.GetName(confirm));

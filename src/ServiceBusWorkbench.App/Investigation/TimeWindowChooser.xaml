@@ -1,0 +1,27 @@
+<UserControl x:Class="ServiceBusWorkbench.App.Investigation.TimeWindowChooser"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <UserControl.Resources><BooleanToVisibilityConverter x:Key="VisibleWhenTrue"/></UserControl.Resources>
+ <!-- Styles come from the hosting window by DynamicResource, so the window's profile theme applies. -->
+ <StackPanel>
+  <WrapPanel>
+   <TextBlock Text="Time window" Style="{DynamicResource DialogLabel}" VerticalAlignment="Top" Margin="0,4,8,0"/>
+   <ItemsControl ItemsSource="{Binding Presets}" AutomationProperties.Name="Time window presets" AutomationProperties.AutomationId="TimeWindowPresets">
+    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    <ItemsControl.ItemTemplate><DataTemplate><Button Content="{Binding Label}" Style="{DynamicResource TimeWindowChip}" Click="Choice_Click" AutomationProperties.Name="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate>
+   </ItemsControl>
+   <Button DataContext="{Binding Custom}" Content="{Binding Label}" Style="{DynamicResource TimeWindowChip}" Click="Custom_Click" ToolTip="Type From and To, or drag the lines on the strip" AutomationProperties.Name="Custom" AutomationProperties.AutomationId="TimeWindowCustom"/>
+  </WrapPanel>
+  <WrapPanel>
+   <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+    <TextBlock Text="From" Style="{DynamicResource DialogLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+    <TextBox x:Name="FromBox" Text="{Binding FromText, UpdateSourceTrigger=LostFocus}" Width="136" Style="{DynamicResource FieldTextBox}" KeyDown="Text_KeyDown" AutomationProperties.Name="Time window from" AutomationProperties.AutomationId="TimeWindowFrom"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+    <TextBlock Text="To" Style="{DynamicResource DialogLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+    <TextBox Text="{Binding ToText, UpdateSourceTrigger=LostFocus}" Width="136" Style="{DynamicResource FieldTextBox}" KeyDown="Text_KeyDown" AutomationProperties.Name="Time window to" AutomationProperties.AutomationId="TimeWindowTo"/>
+    <TextBlock Text="{Binding Zone}" Style="{DynamicResource DialogCaption}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+   </StackPanel>
+  </WrapPanel>
+  <Border Margin="0,4,0,0" Style="{DynamicResource ValidationWarningFrame}" Visibility="{Binding HasInputError, Converter={StaticResource VisibleWhenTrue}}"><TextBlock Text="{Binding InputError}" Style="{DynamicResource ValidationWarningText}" TextWrapping="Wrap" AutomationProperties.AutomationId="TimeWindowInputError"/></Border>
+ </StackPanel>
+</UserControl>

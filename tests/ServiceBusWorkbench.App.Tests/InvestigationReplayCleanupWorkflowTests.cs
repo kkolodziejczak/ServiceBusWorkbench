@@ -337,6 +337,9 @@ public sealed class InvestigationReplayCleanupWorkflowTests
             received = true;
             return Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(deliver ? [Received] : []);
         }
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken) =>
             FailComplete ? Task.FromException(new IOException("Settlement response lost")) : Task.CompletedTask;
         public Task AbandonAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken) => Task.CompletedTask;

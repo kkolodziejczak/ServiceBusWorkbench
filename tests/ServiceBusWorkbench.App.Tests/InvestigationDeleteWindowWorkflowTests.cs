@@ -52,7 +52,13 @@ public sealed class InvestigationDeleteWindowWorkflowTests
             Assert.Equal("Cancel delete", AutomationProperties.GetName(fixture.Delete));
             Assert.True(fixture.Delete.IsEnabled);
             Assert.False(((Button)fixture.Window.FindName("ReplayButton")).IsEnabled);
-            Assert.Equal(3, fixture.Workspace.Browse.Messages.Count);
+            Wait(() => fixture.Workspace.Browse.Messages.Count == 2);
+            Assert.Equal([2L, 3L], fixture.Workspace.Browse.Messages.Select(row => row.Key.SequenceNumber));
+            var banner = (Border)fixture.Window.FindName("DeleteBannerPanel");
+            var title = (TextBlock)fixture.Window.FindName("DeleteBannerTitle");
+            Assert.Equal(Visibility.Visible, banner.Visibility);
+            Assert.StartsWith("Deleting 1 of 2 · round 1 · ", title.Text);
+            Assert.Equal(Visibility.Visible, ((Button)fixture.Window.FindName("DeleteBannerStop")).Visibility);
             Capture(fixture.Window, $"delete-workflow-pending-{width}x{height}");
 
             release.TrySetResult();
@@ -65,9 +71,15 @@ public sealed class InvestigationDeleteWindowWorkflowTests
             Assert.Contains(fixture.Workspace.Activity, entry => entry.Message.Contains("sequence 1: deleted."));
             Assert.Contains(fixture.Workspace.Activity, entry => entry.Message.Contains("sequence 2: outcome uncertain; retained in view until verified."));
             Assert.Equal([1L, 2L], fixture.Receiver.CompletionAttempts);
-            Assert.Equal([2L, 3L], fixture.Receiver.Abandoned);
+            // The uncertain message 2 may already be completed, so only 3 is released (DEC-069).
+            Assert.Equal([3L], fixture.Receiver.Abandoned);
             Assert.Equal("Delete", AutomationProperties.GetName(fixture.Delete));
+            Assert.StartsWith("Deleted 1 of 2 in 1 round · ", title.Text);
+            Assert.Equal(Visibility.Collapsed, ((Button)fixture.Window.FindName("DeleteBannerStop")).Visibility);
             Capture(fixture.Window, $"delete-workflow-result-{width}x{height}");
+            var close = (Button)fixture.Window.FindName("DeleteBannerClose");
+            ((IInvokeProvider)new ButtonAutomationPeer(close).GetPattern(PatternInterface.Invoke)!).Invoke();
+            Wait(() => banner.Visibility == Visibility.Collapsed);
         }
         finally { release.TrySetResult(); fixture.Dispose(); }
     });
@@ -271,10 +283,13 @@ public sealed class InvestigationDeleteWindowWorkflowTests
             ReceiveCalls++;
             return Receive?.Invoke(cancellationToken) ?? Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(ReceiveCalls == 1 ? BrokerMessages : []);
         }
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
         { CompletionAttempts.Add(message.SequenceNumber); return Complete(message, cancellationToken); }
         public Task AbandonAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken)
-        { Abandoned.Add(message.SequenceNumber); return Task.CompletedTask; }
+        { lock (Abandoned) Abandoned.Add(message.SequenceNumber); return Task.CompletedTask; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 

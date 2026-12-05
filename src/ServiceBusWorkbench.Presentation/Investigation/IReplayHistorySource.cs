@@ -17,8 +17,14 @@ public interface IReplayHistorySource : INotifyPropertyChanged
 
     bool IsConnected { get; }
 
+    /// <summary>Decides now, today and the local zone for time windows.</summary>
+    TimeProvider Clock { get; }
+
     /// <summary>The selected profile's saved replay attempts.</summary>
     IReadOnlyList<ReplayAttempt> CurrentReplayHistory { get; }
+
+    /// <summary>The status check that is running or can continue; announced as it reads.</summary>
+    ReplayStatusCheck? StatusCheck { get; }
 
     bool CanRemoveReplayHistory(ReplayAttempt requested);
 

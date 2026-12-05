@@ -33,6 +33,9 @@ public sealed record WorkspacePreferences
     public int SubscriptionPageSize { get; init; } = 50;
     public int SearchTimeBudgetSeconds { get; init; } = 30;
     public int SearchDeliveryBudget { get; init; } = 10_000;
+    /// <summary>How many messages the Load button reads; <see cref="LoadAllAmount"/> reads every remaining one.</summary>
+    public int LoadAmount { get; init; } = 50;
+    public const int LoadAllAmount = 0;
     public int AutoRefreshSeconds { get; init; }
     public string SelectedEntityPath { get; init; } = "";
     public bool DeadLetter { get; init; }

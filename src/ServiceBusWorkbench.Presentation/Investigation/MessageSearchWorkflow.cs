@@ -279,14 +279,17 @@ public sealed class MessageSearchWorkflow : ObservableObject
     }
 
     /// <summary>Checks or unchecks every match and announces the new count once, not once per row.</summary>
-    public void SetAllChecked(bool value)
+    public void SetAllChecked(bool value) => SetChecked(_ => value);
+
+    /// <summary>Checks the matches <paramref name="isChecked"/> accepts, unchecks the rest, and announces the count once.</summary>
+    public void SetChecked(Func<MessageRow, bool> isChecked)
     {
         checkingAll = true;
         try
         {
             foreach (MessageRow row in Messages)
             {
-                row.IsSelected = value;
+                row.IsSelected = !row.IsFilteredOut && isChecked(row);
             }
         }
         finally { checkingAll = false; }

@@ -8,7 +8,7 @@ namespace ServiceBusWorkbench.Presentation.Tests;
 public sealed partial class ConnectionProfilesViewModelTests
 {
     private const string PrimaryRuntime = "Endpoint=sb://primary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
-    private const string PrimaryAdmin = "Endpoint=sb://primary-admin.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
+    private const string PrimaryAdmin = "Endpoint=sb://primary-runtime.example:5300/;SharedAccessKeyName=Root;SharedAccessKey=secret";
     private const string SecondaryRuntime = "Endpoint=sb://secondary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
 
     private static readonly WorkspacePreferences Start = new()
@@ -63,13 +63,13 @@ public sealed partial class ConnectionProfilesViewModelTests
         ProfileDraft primary = connections.SelectedProfile!;
 
         connections.ProfileName = "  Primary renamed  ";
-        secrets.Runtime = "  Endpoint=sb://edited.example/;SharedAccessKeyName=Root;SharedAccessKey=edited ";
+        secrets.Runtime = "  Endpoint=sb://primary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=edited ";
         connections.WarningMessage = "  Edited  ";
         connections.ColorHex = null;
         connections.SelectedProfile = connections.Profiles[1];
 
         Assert.Equal("Primary renamed", primary.Name);
-        Assert.Equal("  Endpoint=sb://edited.example/;SharedAccessKeyName=Root;SharedAccessKey=edited ", primary.RuntimeConnectionString);
+        Assert.Equal("  Endpoint=sb://primary-runtime.example/;SharedAccessKeyName=Root;SharedAccessKey=edited ", primary.RuntimeConnectionString);
         Assert.Equal(PrimaryAdmin, primary.AdministrationConnectionString);
         Assert.Equal("Edited", primary.WarningMessage);
         Assert.Equal("#0069FA", primary.ColorHex);
@@ -189,6 +189,23 @@ public sealed partial class ConnectionProfilesViewModelTests
         Assert.Equal(string.Join(" ", ConnectionProfileValidator.Validate(new ConnectionProfile("Primary", "not a connection string", PrimaryAdmin)).Errors),
             connections.Status);
         Assert.True(connections.IsEditable);
+    }
+
+    [Fact]
+    public void An_administration_endpoint_of_another_namespace_is_not_saved_and_focuses_that_field()
+    {
+        var (connections, secrets, saves, _) = Create(Start with { SelectedProfileId = "primary" });
+        connections.ProfileLoaded += secrets.Show;
+        connections.Start();
+        var focus = new List<ProfileField>();
+        connections.FieldFocusRequested += focus.Add;
+        secrets.Administration = "Endpoint=sb://billing.example/;SharedAccessKeyName=Root;SharedAccessKey=secret";
+
+        connections.SaveProfileCommand.Execute(null);
+
+        Assert.Empty(saves.Requested);
+        Assert.Equal([ProfileField.AdministrationConnection], focus);
+        Assert.Contains("runtime connection string's namespace", connections.Status);
     }
 
     [Fact]

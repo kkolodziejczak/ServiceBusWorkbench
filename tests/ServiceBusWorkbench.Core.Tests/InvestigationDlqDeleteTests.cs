@@ -1,4 +1,5 @@
 using Azure.Messaging.ServiceBus;
+using Azure.Core.Amqp;
 using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Core.ServiceBus;
 
@@ -27,7 +28,7 @@ public sealed class InvestigationDlqDeleteTests
 
         Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
         Assert.Equal(new long[] { 1 }, receiver.Completed);
-        Assert.Equal(new long[] { 100, 101 }, receiver.Abandoned);
+        Assert.Equal(new long[] { 100, 101 }, receiver.Abandoned.Order());
     }
 
     [Fact]
@@ -88,8 +89,54 @@ public sealed class InvestigationDlqDeleteTests
                 Assert.Equal(DlqDeleteStatus.Uncertain, second.Status);
             });
         Assert.Equal(new long[] { 2, 3 }, receiver.Completed);
-        Assert.Equal(new long[] { 3 }, receiver.Abandoned);
+        // The broker may have completed it, so it is not abandoned.
+        Assert.Empty(receiver.Abandoned);
         Assert.Single(receiver.RequestedTakes);
+    }
+
+    [Fact]
+    public async Task Stop_pressed_while_a_received_target_is_compared_sends_no_complete()
+    {
+        using var stop = new CancellationTokenSource();
+        var body = new StopOnRead();
+        var amqp = new AmqpAnnotatedMessage(AmqpMessageBody.FromSequence([body]));
+        amqp.Header.DeliveryCount = 0;
+        amqp.MessageAnnotations["x-opt-sequence-number"] = 2L;
+        var message = ServiceBusReceivedMessage.FromAmqpMessage(amqp, BinaryData.FromBytes(Guid.NewGuid().ToByteArray()));
+        var target = new MessageDelivery(new(1, Queue, MessageBucket.DeadLetter, 2), MessageProjection.Create(message));
+        body.OnRead = stop.Cancel;
+        var receiver = new Receiver([message]);
+        var result = await new DlqDeliveryDeleter(_ => receiver).DeleteAsync([target], stop.Token);
+
+        Assert.Equal(DlqDeleteStatus.NotAttempted, Assert.Single(result.Outcomes).Status);
+        Assert.Empty(receiver.Completed);
+        Assert.Equal(new long[] { 2 }, receiver.Abandoned);
+    }
+
+    /// <summary>A body section that presses Stop when the delete reads it to compare it with the target.</summary>
+    private sealed class StopOnRead : IList<object>
+    {
+        private readonly List<object> values = ["payload"];
+        public Action? OnRead { get; set; }
+
+        public IEnumerator<object> GetEnumerator()
+        {
+            OnRead?.Invoke();
+            return values.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public object this[int index] { get => values[index]; set => values[index] = value; }
+        public int Count => values.Count;
+        public bool IsReadOnly => true;
+        public void Add(object item) => values.Add(item);
+        public void Clear() => values.Clear();
+        public bool Contains(object item) => values.Contains(item);
+        public void CopyTo(object[] array, int arrayIndex) => values.CopyTo(array, arrayIndex);
+        public int IndexOf(object item) => values.IndexOf(item);
+        public void Insert(int index, object item) => values.Insert(index, item);
+        public bool Remove(object item) => values.Remove(item);
+        public void RemoveAt(int index) => values.RemoveAt(index);
     }
 
     [Fact]
@@ -115,10 +162,10 @@ public sealed class InvestigationDlqDeleteTests
     public async Task Scan_limit_reports_unavailable_and_releases_held_messages()
     {
         var receiver = new Receiver([Message(9), Message(10)]);
-        var result = await new DlqDeliveryDeleter(_ => receiver, 2).DeleteAsync([Delivery(2)], default);
+        var result = await new DlqDeliveryDeleter(_ => receiver, 2, maxTotalScanned: 2).DeleteAsync([Delivery(2)], default);
         Assert.Equal(DlqDeleteStatus.Unavailable, Assert.Single(result.Outcomes).Status);
         Assert.True(result.ScanLimitReached);
-        Assert.Equal(new long[] { 9, 10 }, receiver.Abandoned);
+        Assert.Equal(new long[] { 9, 10 }, receiver.Abandoned.Order());
         Assert.Single(receiver.RequestedTakes);
         Assert.Equal(2, receiver.RequestedTakes[0]);
     }
@@ -147,7 +194,7 @@ public sealed class InvestigationDlqDeleteTests
         Assert.Equal(2, result.Outcomes.Count);
         Assert.All(result.Outcomes, outcome => Assert.Equal(DlqDeleteStatus.NotAttempted, outcome.Status));
         Assert.Empty(receiver.Completed);
-        Assert.Equal(new long[] { 2, 9, 3 }, receiver.Abandoned);
+        Assert.Equal(new long[] { 2, 3, 9 }, receiver.Abandoned.Order());
         Assert.False(receiver.CleanupSawCanceledToken);
         Assert.False(result.CleanupIncomplete);
         Assert.Equal("dispose", receiver.Events.Last());
@@ -234,6 +281,10 @@ public sealed class InvestigationDlqDeleteTests
             return Task.FromResult(batch);
         }
 
+        // These deliveries left the queue: a peek no longer finds them.
+        public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken token) =>
+            Task.FromResult<ServiceBusReceivedMessage?>(null);
+
         public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -247,8 +298,8 @@ public sealed class InvestigationDlqDeleteTests
         {
             CleanupSawCanceledToken |= token.IsCancellationRequested;
             token.ThrowIfCancellationRequested();
-            Events.Add($"abandon:{message.SequenceNumber}");
-            Abandoned.Add(message.SequenceNumber);
+            lock (Events) Events.Add($"abandon:{message.SequenceNumber}");
+            lock (Abandoned) Abandoned.Add(message.SequenceNumber); // Releases run in parallel (DEC-069).
             if (FailAbandon) throw new InvalidOperationException("Abandon failed.");
             return Task.CompletedTask;
         }

@@ -2,6 +2,8 @@ using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -21,6 +23,27 @@ namespace ServiceBusWorkbench.App.Tests;
 
 public sealed partial class ReplayWindowsTests
 {
+    [Theory]
+    [InlineData(true, "Not found", false)]
+    [InlineData(false, "Never seen", true)]
+    public void Replay_history_projection_tells_a_copy_gone_from_one_never_seen(bool seen, string state, bool problem)
+    {
+        WorkspacePreferences preferences = CreateStatusStatePreferences();
+        ReplayAttempt sent = preferences.ReplayAttempts[1] with
+        {
+            SendStatus = ReplaySendStatus.Confirmed, SentAtUtc = DateTimeOffset.UtcNow, SendFailure = ReplaySendFailure.None, Observation = null
+        };
+        var absent = new ReplayObservation(DateTimeOffset.UtcNow, true, 1, 4, [], ReadSources: [sent.OriginalSource]);
+        ReplayAttempt attempt = seen ? sent.GoneBy(absent, 9) : sent.Observed(absent);
+
+        ReplayHistoryRow row = new(attempt, preferences);
+
+        Assert.Equal(state, row.Observation);
+        Assert.Equal(problem, row.ObservedStates[0].IsProblem);
+        Assert.Equal(problem, row.ObservationReason.Contains("never seen in its destination", StringComparison.Ordinal));
+        Assert.Equal(problem, row.Detail.Contains("Delete original stays unavailable", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Replay_history_projection_counts_mixed_locations_DLQ_first_and_keeps_full_checked_timestamp()
     {
@@ -124,7 +147,8 @@ public sealed partial class ReplayWindowsTests
                 AssertHistoryColumnsFit(historyGrid);
                 Capture(history, "Replay-47-after-inline-1060.png");
                 Assert.NotNull(historyGrid.RowDetailsTemplate);
-                Assert.Equal(DataGridRowDetailsVisibilityMode.VisibleWhenSelected, historyGrid.RowDetailsVisibilityMode);
+                // Several rows can be selected; only the focused one shows its details.
+                Assert.Single(Descendants(historyGrid).OfType<DataGridRow>(), row => row.DetailsVisibility == Visibility.Visible);
                 Assert.Equal("Original message", historyGrid.Columns[0].Header);
                 Assert.Equal("Replay", historyGrid.Columns[1].Header);
                 Assert.Equal("Observed copies", historyGrid.Columns[2].Header);
@@ -239,7 +263,7 @@ public sealed partial class ReplayWindowsTests
                 RouteToDeleteConfirmation(dispatcher, history, dialog =>
                 {
                     var cancel = (Button)dialog.FindName("CancelButton")!;
-                    Assert.True(cancel.IsKeyboardFocused, "The typed-delete dialog must provide a keyboard starting point.");
+                    Assert.True(((TextBox)dialog.FindName("DeleteConfirmationInput")!).IsKeyboardFocused, "The typed-delete dialog starts in its DELETE field (DEC-075).");
                     Click(cancel);
                 }, out DeleteMessagesWindow? canceledDelete);
                 Assert.NotNull(canceledDelete);
@@ -260,7 +284,9 @@ public sealed partial class ReplayWindowsTests
                 PumpUntil(dispatcher, () => deleteReceiver.Completed.Count == 1,
                     "the explicitly confirmed original DLQ settlement");
                 Assert.False(messages.ContainsOriginal);
-                Assert.All(workspace.CurrentReplayHistory, attempt => Assert.Equal(ReplayOriginalStatus.Deleted, attempt.OriginalStatus));
+                // Releasing the other locks runs in parallel, so the outcome is saved a moment after the settlement.
+                PumpUntil(dispatcher, () => workspace.CurrentReplayHistory.All(attempt => attempt.OriginalStatus == ReplayOriginalStatus.Deleted),
+                    "the deleted original recorded in history");
                 Assert.True(history.IsVisible, "History actions must not close the window or clear its attempts.");
                 Assert.Equal(2, historyGrid.Items.Count);
 
@@ -586,8 +612,84 @@ public sealed partial class ReplayWindowsTests
         return $"grid={grid.ActualWidth:0}x{grid.ActualHeight:0}; columns=[{columns}]; {scrolling}";
     }
 
+    [Fact]
+    [Trait("TestCategory", "UiRender")]
+    public void Replay_history_time_window_selects_its_replays_and_offers_the_window_actions()
+    {
+        OnSta(() =>
+        {
+            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+            var messages = new FakeMessages();
+            var workspace = CreateWorkspace(new CapturingReplaySender(messages), messages, initialPreferences: CreateStatusStatePreferences());
+            ReplayHistoryWindow? window = null;
+            try
+            {
+                Complete(dispatcher, workspace.InitializeAsync());
+                Complete(dispatcher, workspace.ConnectAsync());
+                window = CreateHistoryWindow(workspace);
+                window.Width = 1060;
+                window.Height = 640;
+                window.Show();
+                var grid = (DataGrid)window.FindName("HistoryGrid")!;
+                PumpUntil(dispatcher, () => window.IsVisible && grid.Items.Count == 5, "replay history to render");
+                SettleHistoryLayout(dispatcher, window);
+                Assert.Equal(Visibility.Collapsed, ((Button)window.FindName("FindWindowButton")!).Visibility);
+
+                // The Sent pill opens the time window panel as a dropdown.
+                var pill = (Border)window.FindName("HistoryTimeWindowPill")!;
+                Assert.Equal("Sent (UTC) : Any time", System.Windows.Automation.AutomationProperties.GetName((Button)pill.Child));
+                ((IInvokeProvider)new ButtonAutomationPeer((Button)pill.Child).GetPattern(PatternInterface.Invoke)!).Invoke();
+                var popup = (System.Windows.Controls.Primitives.Popup)window.FindName("HistoryTimeWindowPopup")!;
+                PumpUntil(dispatcher, () => popup.IsOpen, "the time window panel to open");
+                popup.Child.UpdateLayout();
+                Assert.DoesNotContain(Descendants(popup.Child).OfType<Button>(), button => button.DataContext is TimeWindowChoice choice && choice.Label.Contains(" · "));
+                var chip = Descendants(popup.Child).OfType<Button>().Single(button => button.DataContext is TimeWindowChoice { Label: "Last 1 h" });
+                ((IInvokeProvider)new ButtonAutomationPeer(chip).GetPattern(PatternInterface.Invoke)!).Invoke();
+                SettleHistoryLayout(dispatcher, window);
+
+                Assert.Equal(5, grid.SelectedItems.Count);
+                var summary = (TextBlock)window.FindName("WindowSummary")!;
+                Assert.Equal(Visibility.Visible, summary.Visibility);
+                Assert.StartsWith("5 replays · ", summary.Text, StringComparison.Ordinal);
+                Assert.Equal(Visibility.Collapsed, ((Button)window.FindName("FindAllButton")!).Visibility);
+                foreach (string name in new[] { "FindWindowButton", "CheckWindowButton" })
+                {
+                    var button = (Button)window.FindName(name)!;
+                    Assert.Equal(Visibility.Visible, button.Visibility);
+                    Assert.True(button.IsEnabled, name);
+                }
+                Assert.Equal("Sent (UTC) : 08:30–09:30", System.Windows.Automation.AutomationProperties.GetName((Button)pill.Child));
+                popup.IsOpen = false;
+                SettleHistoryLayout(dispatcher, window);
+                Capture(window, "Time-windows-2-history-window-chosen-1060x640.png");
+
+                // Ctrl+click on a selected row leaves the other four, and the counts follow.
+                grid.SelectedItems.Remove(grid.SelectedItems[^1]);
+                SettleHistoryLayout(dispatcher, window);
+                Assert.StartsWith("4 replays · ", summary.Text, StringComparison.Ordinal);
+
+                // A filter on the observed state keeps only those replays, in the grid and in the counts.
+                var history = (ReplayHistoryViewModel)window.DataContext;
+                history.Filters.BeginAdd();
+                history.Filters.EditProperty = history.Filters.Properties.Single(property => property.Label == "Observed");
+                history.Filters.EditValues.Single(value => value.Value == "not checked").IsChecked = true;
+                history.Filters.Apply();
+                SettleHistoryLayout(dispatcher, window);
+                Assert.Equal("5 replays · 1 match", ((TextBlock)window.FindName("HistoryFilterSummary")!).Text);
+                Assert.Equal(1, grid.Items.Count);
+                Capture(window, "Filters-1-history-filtered-1060x640.png");
+            }
+            finally
+            {
+                window?.Close();
+                Complete(dispatcher, workspace.DisposeAsync().AsTask());
+            }
+        });
+    }
+
     private static ReplayHistoryWindow CreateHistoryWindow(InvestigationWorkspace workspace) =>
-        new(workspace, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, () => Task.CompletedTask);
+        new(workspace, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask);
 
     private static WorkspacePreferences CreateStatusStatePreferences()
     {
@@ -631,7 +733,10 @@ public sealed partial class ReplayWindowsTests
             ReplayFamilies = new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["replay-windows"] = [family, topicFamily] },
             ReplayAttempts =
             [
-                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, uncertainObservation) with { SendFailure = ReplaySendFailure.Timeout },
+                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, null).GoneBy(uncertainObservation, 40) with
+                {
+                    SendFailure = ReplaySendFailure.Timeout
+                },
                 Create("replay-not-sent", 2, ReplaySendStatus.NotSent, null),
                 Create("replay-incomplete", 1, ReplaySendStatus.Confirmed, incompleteObservation),
                 Create("replay-mixed", 4, ReplaySendStatus.Confirmed, mixedObservation),

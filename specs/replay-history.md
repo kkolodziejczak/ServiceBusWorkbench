@@ -34,10 +34,15 @@ Implemented contract: DEC-031 through the applicable later replay decisions in
   source hierarchy and original state with Delete original; full Replay ID with adjacent Copy.
   Destination is a source tooltip, not another row. Applicable failure/coverage reasons remain
   accessible. The table is the only scrolling region; long IDs wrap at compact sizes.
-- Status checks use fresh discovery and complete non-consuming Active/DLQ pagination, with
-  bounded scans, time and coverage. Failure, cancellation, missing discovery or stale generation
-  is incomplete, never Not found. Observation is not proof of API processing. Pending topic
-  schedules and forwarding outside the namespace are outside covered absence checks.
+- Status checks use fresh discovery and non-consuming pagination over the replay destinations
+  only: the queue, or every subscription of the topic, the replays were sent to (DEC-071). They
+  read Active sources to the end before peeking DLQs. Each press reads up to the Search delivery
+  and time limits; a press that stops there keeps what it found, and the next press continues
+  from the same position while it covers the same replays on the same connection. The notice
+  shows how far a running or paused check has read. A later DLQ sighting
+  replaces an Active sighting only when ID, source and sequence number agree. Failure, cancellation, missing discovery or
+  stale generation is incomplete, never Not found. Observation is not proof of API processing. Pending topic
+  schedules and copies auto-forwarded out of the destination are outside covered absence checks.
 
 ## Cleanup safeguards
 
@@ -47,6 +52,11 @@ Implemented contract: DEC-031 through the applicable later replay decisions in
 - Removal hides the entry durably, retaining internal identities, numbering, uncertain-send
   evidence and hidden siblings needed to block unsafe original cleanup. It never touches broker
   deliveries and is not secure erasure of stored replay lineage.
+- Deleting a replay copy from the message list hides its row automatically (DEC-070): a confirmed
+  delete of a DLQ delivery whose message ID is the attempt's replay ID, in the attempt's
+  destination, hides the row when the latest check saw no other copy, or when there was no check.
+  When the check saw other copies, the row stays and lists only those. Uncertain or failed
+  deletes change nothing. Hiding keeps the lineage, as Remove from history does.
 - Delete original is separate and never automatic. Require confirmed sends and fresh checks of
   every relevant attempt, current generation, exact source/sequence/fingerprint reacquisition
   and typed DELETE confirmation. Preserve uncertainty if settlement cannot be established.

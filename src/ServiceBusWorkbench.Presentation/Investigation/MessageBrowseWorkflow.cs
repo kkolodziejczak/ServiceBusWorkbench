@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ServiceBusWorkbench.Core.Investigation;
@@ -6,6 +7,9 @@ using ServiceBusWorkbench.Core.ServiceBus;
 using ServiceBusWorkbench.Presentation;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
+
+/// <summary>How loading pages ended: nothing more was wanted or left, the user stopped it, or the list changed under it.</summary>
+public enum PagesLoaded { Finished, Stopped, Interrupted }
 
 public sealed partial class MessageBrowseWorkflow : ObservableObject
 {
@@ -25,7 +29,11 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     private string entityFilter = string.Empty;
     private WorkspacePreferences preferences = new();
 
-    public MessageBrowseWorkflow(TimeProvider? clock = null) => this.clock = clock ?? TimeProvider.System;
+    public MessageBrowseWorkflow(TimeProvider? clock = null)
+    {
+        this.clock = clock ?? TimeProvider.System;
+        messages.CollectionChanged += IndexRows;
+    }
 
     public ObservableCollection<EntityNode> Roots { get; } = [];
     private readonly ReplaceableCollection<MessageRow> messages = [];
@@ -41,7 +49,10 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     }
     public bool IsBusy { get => busy; private set => SetProperty(ref busy, value); }
     public bool IsDeadLetter => bucket == MessageBucket.DeadLetter;
-    public bool CanLoadMore => session is not null && selectedEntity is not null && !busy && (pager?.HasMore ?? false);
+    public bool CanLoadMore => HasMore && !busy;
+
+    /// <summary>The entity has messages beyond the loaded ones, also while a page is being read.</summary>
+    public bool HasMore => session is not null && selectedEntity is not null && (pager?.HasMore ?? false);
     public string EntityPath => selectedEntity?.Path ?? "Select an entity";
     public int SelectedCount => Messages.Count(row => row.IsSelected);
     public string CountSummary => selectedEntity is null ? "" :
@@ -253,48 +264,112 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         return result;
     }
 
-    public async Task LoadMoreAsync()
+    /// <summary>Reads the next page of the list.</summary>
+    public Task LoadMoreAsync() => LoadPagesAsync(_ => false, CancellationToken.None);
+
+    /// <summary>
+    /// Loads pages while there are more, until <paramref name="another"/> says no after a page or
+    /// <paramref name="stop"/> is cancelled; the page being read always finishes. It reads only the list it started
+    /// on: another read running, or the list opened again (another entity, bucket or connection, or the same one from
+    /// the start), interrupts it without asking <paramref name="another"/>. A page that fails throws; one the broker
+    /// did not send in time throws a <see cref="TimeoutException"/> that says so, unless <paramref name="stop"/> was
+    /// cancelled meanwhile, which makes it a stop.
+    /// </summary>
+    /// <remarks>
+    /// The pages are one read: the list is busy until the last page, and its count, filters and strip are announced
+    /// once when it ends, so loading a whole DLQ costs each page only its own rows.
+    /// </remarks>
+    /// <param name="another">Given the rows the last page added; returns whether to read the next page.</param>
+    /// <param name="pageSize">How many to read in the next page; the entity's page size when not given.</param>
+    public async Task<PagesLoaded> LoadPagesAsync(Func<IReadOnlyList<MessageRow>, bool> another, CancellationToken stop,
+        Func<int>? pageSize = null)
     {
-        if (session is null || pager is null || busy) return;
+        if (busy) return PagesLoaded.Interrupted;
+        if (!HasMore) return PagesLoaded.Finished;
+        var list = pager!;
         var operationVersion = ++version;
-        using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
-        readCancellation = cancellation;
         IsBusy = true;
-        NotifyScope();
+        // Only reading changes until the read ends; announcing the whole list would filter and redraw it for nothing.
+        OnPropertyChanged(nameof(CanLoadMore));
         try
         {
-            var deliveries = await pager.LoadNextAsync(PageSize(), cancellation.Token);
-            if (operationVersion != version) return;
-            var rowsByKey = Messages.ToDictionary(row => row.Key);
-            bool updated = false;
-            foreach (var delivery in deliveries)
+            while (true)
             {
-                if (deleted.Contains(delivery.Identity)) continue;
-                if (rowsByKey.TryGetValue(delivery.Identity, out var existing))
+                if (stop.IsCancellationRequested) return PagesLoaded.Stopped;
+                IReadOnlyList<MessageRow>? added;
+                try { added = await ReadPageAsync(list, pageSize?.Invoke() ?? PageSize(), operationVersion, stop); }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested && operationVersion == version)
                 {
-                    existing.UpdateDelivery(delivery);
-                    updated = true;
+                    return PagesLoaded.Stopped; // The page being read ran out of time after the user stopped the read.
                 }
-                else
-                {
-                    var row = new MessageRow(delivery, preferences.TimestampDisplay, preferences.DateFormat);
-                    rowsByKey.Add(delivery.Identity, row);
-                    AddRow(row);
-                }
+                if (added is null) return PagesLoaded.Interrupted;
+                if (!another(added)) return PagesLoaded.Finished;
+                if (operationVersion != version || pager != list) return PagesLoaded.Interrupted;
+                if (!HasMore) return PagesLoaded.Finished;
             }
-            if (updated) RowsRevision++;
-            FocusedMessage ??= Messages.FirstOrDefault();
-            RememberWatchedPage();
         }
         finally
         {
             if (operationVersion == version)
             {
                 IsBusy = false;
-                readCancellation = null;
+                RememberWatchedPage();
                 NotifyScope();
             }
         }
+    }
+
+    /// <summary>
+    /// Reads the next page of <paramref name="list"/> and adds its rows. The pager has moved past a page it returned,
+    /// so the rows are added also when the read was stopped meanwhile, as long as the list is still the one read;
+    /// otherwise the list would skip them.
+    /// </summary>
+    /// <returns>The rows the page added, or null when the read was stopped or replaced.</returns>
+    private async Task<IReadOnlyList<MessageRow>?> ReadPageAsync(DeliveryPager list, int take, int operationVersion,
+        CancellationToken stop)
+    {
+        using var cancellation = new CancellationTokenSource(ReadTimeout, clock);
+        readCancellation = cancellation;
+        IReadOnlyList<MessageDelivery> deliveries;
+        try { deliveries = await list.LoadNextAsync(take, cancellation.Token); }
+        catch (OperationCanceledException) when (operationVersion == version && !stop.IsCancellationRequested)
+        {
+            // Nobody stopped this read, so the broker gave up on it or it ran out of time.
+            throw new TimeoutException("The list could not be loaded further: the broker did not send the next page in time.");
+        }
+        finally
+        {
+            if (ReferenceEquals(readCancellation, cancellation)) readCancellation = null;
+        }
+        if (pager != list) return null;
+        var added = AddRows(deliveries);
+        if (operationVersion == version) return added;
+        NotifyScope(); // The read that was stopped announces nothing more, so the kept rows are announced here.
+        return null;
+    }
+
+    private List<MessageRow> AddRows(IReadOnlyList<MessageDelivery> deliveries)
+    {
+        var added = new List<MessageRow>();
+        bool updated = false;
+        foreach (var delivery in deliveries)
+        {
+            if (deleted.Contains(delivery.Identity)) continue;
+            if (rowsByKey.TryGetValue(delivery.Identity, out var existing))
+            {
+                existing.UpdateDelivery(delivery);
+                updated = true;
+            }
+            else
+            {
+                var row = new MessageRow(delivery, preferences.TimestampDisplay, preferences.DateFormat);
+                AddRow(row);
+                added.Add(row);
+            }
+        }
+        if (updated) RowsRevision++;
+        FocusedMessage ??= Messages.FirstOrDefault();
+        return added;
     }
 
     private int PageSize() => selectedEntity?.Kind switch
@@ -425,10 +500,16 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     }
 
     /// <summary>Checks or unchecks every message and announces the new count once, not once per row.</summary>
-    public void SetAllChecked(bool value)
+    public void SetAllChecked(bool value) => SetChecked(_ => value);
+
+    /// <summary>
+    /// Checks the shown messages <paramref name="isChecked"/> accepts, unchecks the rest and every hidden one, and
+    /// announces the count once.
+    /// </summary>
+    public void SetChecked(Func<MessageRow, bool> isChecked)
     {
         checkingAll = true;
-        try { foreach (var row in Messages) row.IsSelected = value; }
+        try { foreach (var row in Messages) row.IsSelected = !row.IsFilteredOut && isChecked(row); }
         finally { checkingAll = false; }
         OnPropertyChanged(nameof(SelectedCount));
     }
@@ -536,6 +617,22 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         if (deleted.Contains(row.Key)) return;
         row.PropertyChanged += RowChanged;
         Messages.Add(row);
+    }
+
+    // The listed rows by delivery, kept by every change of the list, so a page finds its rows without a pass over all.
+    private readonly Dictionary<DeliveryIdentity, MessageRow> rowsByKey = [];
+
+    private void IndexRows(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            rowsByKey.Clear();
+            foreach (var row in Messages) rowsByKey[row.Key] = row;
+            return;
+        }
+        foreach (MessageRow row in e.OldItems ?? Array.Empty<MessageRow>())
+            if (rowsByKey.TryGetValue(row.Key, out var indexed) && ReferenceEquals(indexed, row)) rowsByKey.Remove(row.Key);
+        foreach (MessageRow row in e.NewItems ?? Array.Empty<MessageRow>()) rowsByKey[row.Key] = row;
     }
 
     private void RowChanged(object? sender, PropertyChangedEventArgs e)

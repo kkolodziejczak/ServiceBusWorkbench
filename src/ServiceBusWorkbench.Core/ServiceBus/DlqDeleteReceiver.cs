@@ -26,6 +26,13 @@ public sealed class DlqDeleteReceiver : IDlqDeleteReceiver
     public Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveAsync(int take, CancellationToken cancellationToken) =>
         receiver.ReceiveMessagesAsync(take, TimeSpan.FromSeconds(5), cancellationToken);
 
+    /// <summary>The delivery with this sequence number, even while another receiver holds its lock; <c>null</c> when it is gone.</summary>
+    public async Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken)
+    {
+        var message = await receiver.PeekMessageAsync(sequenceNumber, cancellationToken).ConfigureAwait(false);
+        return message?.SequenceNumber == sequenceNumber ? message : null;
+    }
+
     public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken) =>
         receiver.CompleteMessageAsync(message, cancellationToken);
 

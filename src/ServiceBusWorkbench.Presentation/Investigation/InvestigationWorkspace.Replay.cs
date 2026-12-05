@@ -157,6 +157,8 @@ public sealed partial class InvestigationWorkspace
                 {
                     if (reserved.Any(replay => replay.Attempt.AttemptId == candidates[index].AttemptId))
                         throw new InvalidOperationException("This replay review is no longer current. Review the message again.");
+                    if (reserved.Any(replay => replay.Reservation.MessageId == reviewedIds[index]))
+                        throw new ArgumentException(ReplayIdInUse);
                     reserved.Add(Reserve(candidates[index], reviewedIds[index], index, profile, replayGeneration, families));
                 }
                 catch (Exception exception) { run.Report(new(index, null, exception)); }
@@ -198,6 +200,8 @@ public sealed partial class InvestigationWorkspace
             || preferences.ReplayAttempts.Any(item => item.AttemptId == prepared.AttemptId)
             || ReplayLineage.Reserve(delivery, families).Family != reservation.Family)
             throw new InvalidOperationException("This replay review is no longer current. Review the message again.");
+        if (reviewedMessageId == delivery.Message.MessageId || ReplayIdsInUse.Contains(reviewedMessageId))
+            throw new ArgumentException(ReplayIdInUse);
         var message = ReplayLineage.CreateMessage(delivery, reservation, prepared.EditedBody);
         families.RemoveAll(family => family.FamilyId == reservation.Family.FamilyId);
         families.Add(reservation.Family);
@@ -206,6 +210,8 @@ public sealed partial class InvestigationWorkspace
             delivery.Message.MessageId, clock.GetUtcNow(), ReplaySendStatus.Uncertain);
         return new(index, delivery, reservation, attempt, message, profile.Connection, replayGeneration);
     }
+
+    private const string ReplayIdInUse = "This message ID belongs to the original or to another replay. Review the message again with a new ID.";
 
     // Sends one reserved replay unless the run stops first, and returns its outcome to save.
     private async Task<ReplayAttempt> SendReservedReplayAsync(ReservedReplay replay, ReplayRun run, CancellationToken cancellationToken)

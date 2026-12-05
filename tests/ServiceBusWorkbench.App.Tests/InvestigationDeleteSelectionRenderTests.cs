@@ -255,6 +255,9 @@ public sealed class InvestigationDeleteSelectionRenderTests
         {
             public Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveAsync(int take, CancellationToken cancellationToken) =>
                 throw new InvalidOperationException("This selection proof must not acquire or delete broker deliveries.");
+            public Task<ServiceBusReceivedMessage?> PeekAsync(long sequenceNumber, CancellationToken cancellationToken) =>
+                Task.FromResult<ServiceBusReceivedMessage?>(null);
+
             public Task CompleteAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken) =>
                 throw new InvalidOperationException("This selection proof must not delete broker deliveries.");
             public Task AbandonAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken) => Task.CompletedTask;

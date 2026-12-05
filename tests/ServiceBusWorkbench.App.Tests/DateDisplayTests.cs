@@ -47,6 +47,26 @@ public sealed class DateDisplayTests
         Assert.Contains("oct", formatted, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(DateDisplayFormat.Iso, true, "2026-10-04", "14:30:45")]
+    [InlineData(DateDisplayFormat.NamedMonth, false, "04 Oct 2026", "14:30")]
+    public void Timestamp_lines_are_the_two_halves_of_the_timestamp_in_its_order(DateDisplayFormat format, bool seconds,
+        string first, string second)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            DateTimeOffset instant = new(2026, 10, 4, 14, 30, 45, TimeSpan.Zero);
+
+            var lines = DateDisplay.TimestampLines(instant, format, seconds);
+
+            Assert.Equal((first, second), lines);
+            Assert.Equal($"{first} {second}", DateDisplay.Timestamp(instant, format, seconds));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
+
     [Fact]
     public void Timestamp_keeps_the_offset_clock_time_and_does_not_mutate_the_instant_or_thread_culture()
     {

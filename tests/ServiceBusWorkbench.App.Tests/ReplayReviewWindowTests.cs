@@ -40,7 +40,7 @@ public sealed class ReplayReviewWindowTests
                 Assert.Equal("Replay 2 messages", ((TextBlock)window.FindName("ConfirmLabel")).Text);
                 Assert.Equal("Replay 2 messages", AutomationProperties.GetName(confirm));
                 Assert.Equal("Primary", ((TextBlock)window.FindName("ProfileText")).Text);
-                Assert.True(((Button)window.FindName("CancelButton")).IsKeyboardFocused);
+                Assert.True(((Button)window.FindName("ReplayConfirmButton")).IsKeyboardFocused); // Enter replays (DEC-075).
                 Assert.True(confirm.IsEnabled);
 
                 TextBox[] ids = Named<TextBox>(window, "MessageIdBox");

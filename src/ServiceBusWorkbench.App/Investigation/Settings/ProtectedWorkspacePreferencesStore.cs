@@ -22,6 +22,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     private const int DefaultPageSize = 50;
     private const int DefaultSearchTimeBudgetSeconds = 30;
     private const int DefaultSearchDeliveryBudget = 10_000;
+    private const int DefaultLoadAmount = 50;
     private const double DefaultWindowWidth = 1200;
     private const double DefaultWindowHeight = 800;
     private const string DefaultColor = "#0069FA";
@@ -42,8 +43,34 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
         this.filePath = Path.GetFullPath(filePath);
     }
 
-    public static ProtectedWorkspacePreferencesStore CreateDefault() =>
-        CreateDefault(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    /// <summary>The file the preferences are kept in.</summary>
+    public string FilePath => filePath;
+
+    private static string LocalApplicationData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+    /// <summary>Where the default store keeps its preferences once moved from the former product folder.</summary>
+    public static string DefaultFilePath(string localApplicationData) =>
+        Path.Combine(localApplicationData, "ServiceBusWorkbench", FileName);
+
+    private static string FormerFilePath(string localApplicationData) =>
+        Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer", FileName);
+
+    /// <summary>
+    /// The files <see cref="CreateDefault()"/> may read or move: the current file, and the former one while it exists.
+    /// The app takes the single-instance lock on each of them before it creates the default store (DEC-084).
+    /// </summary>
+    public static IReadOnlyList<string> DefaultStoreFiles() => DefaultStoreFiles(LocalApplicationData);
+
+    public static IReadOnlyList<string> DefaultStoreFiles(string localApplicationData)
+    {
+        string formerFilePath = FormerFilePath(localApplicationData);
+        // Checked rather than always locked, so a launch never creates the former product's folder.
+        return File.Exists(formerFilePath)
+            ? [DefaultFilePath(localApplicationData), formerFilePath]
+            : [DefaultFilePath(localApplicationData)];
+    }
+
+    public static ProtectedWorkspacePreferencesStore CreateDefault() => CreateDefault(LocalApplicationData);
 
     /// <summary>
     /// The product was called Service Bus Emulator Explorer before; preferences saved under that name move to the
@@ -52,8 +79,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     /// </summary>
     public static ProtectedWorkspacePreferencesStore CreateDefault(string localApplicationData)
     {
-        string filePath = Path.Combine(localApplicationData, "ServiceBusWorkbench", FileName);
-        string formerFilePath = Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer", FileName);
+        string filePath = DefaultFilePath(localApplicationData);
+        string formerFilePath = FormerFilePath(localApplicationData);
         if (!File.Exists(filePath) && File.Exists(formerFilePath))
         {
             MoveIfPossible(formerFilePath, filePath);
@@ -341,6 +368,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
             SearchDeliveryBudget = ValidSearchDeliveryBudget(settings.SearchDeliveryBudget)
                 ? settings.SearchDeliveryBudget
                 : DefaultSearchDeliveryBudget,
+            LoadAmount = ValidLoadAmount(settings.LoadAmount) ? settings.LoadAmount : DefaultLoadAmount,
             AutoRefreshSeconds = settings.AutoRefreshSeconds >= 0 ? settings.AutoRefreshSeconds : 0,
             SelectedEntityPath = settings.SelectedEntityPath ?? string.Empty,
             DeadLetter = settings.DeadLetter,
@@ -421,7 +449,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
                 Enum.IsDefined(preferences.DateFormat) ? preferences.DateFormat : DateDisplayFormat.Windows,
                 WriteReplayAttempts(preferences.ReplayAttempts, profileIds),
                 preferences.MessageColumns is null ? null : MessageColumnCatalog.Normalize(preferences.MessageColumns),
-                preferences.MessageColumnOrder is null ? null : MessageColumnCatalog.NormalizeOrder(preferences.MessageColumnOrder, preferences.MessageColumns)));
+                preferences.MessageColumnOrder is null ? null : MessageColumnCatalog.NormalizeOrder(preferences.MessageColumnOrder, preferences.MessageColumns),
+                ValidLoadAmount(preferences.LoadAmount) ? preferences.LoadAmount : DefaultLoadAmount));
     }
 
     private static Dictionary<string, IReadOnlyList<ReplayFamilyState>> ReadReplayFamilies(string? protectedValue, HashSet<string> profileIds)
@@ -524,6 +553,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
 
     private static bool ValidSearchDeliveryBudget(int value) => value is 1_000 or 10_000 or 50_000 or 100_000;
 
+    private static bool ValidLoadAmount(int value) => value is 50 or 100 or 200 or 1_000 or WorkspacePreferences.LoadAllAmount;
+
     private static bool ValidTimestamp(TimestampDisplay value) => value is TimestampDisplay.Utc or TimestampDisplay.Local;
 
     private static bool ValidWindowSize(double value, double minimum) => double.IsFinite(value) && value >= minimum;
@@ -571,7 +602,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
         DateDisplayFormat DateFormat = DateDisplayFormat.Windows,
         string? ReplayAttempts = null,
         IReadOnlyList<string>? MessageColumns = null,
-        IReadOnlyList<string>? MessageColumnOrder = null);
+        IReadOnlyList<string>? MessageColumnOrder = null,
+        int LoadAmount = 50);
 
     private sealed record StoredWatch(string ScopeKey, bool? Active, bool? DeadLetter, bool? Included = null);
 

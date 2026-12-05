@@ -9,12 +9,15 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 public sealed class ReplayReviewRow : ObservableObject
 {
     private readonly Action idChanged;
+    private readonly Func<ReplayReviewRow, string?> idConflict;
     private string messageId;
 
-    internal ReplayReviewRow(PreparedReplay prepared, Action idChanged, Action<ReplayReviewRow> editId)
+    internal ReplayReviewRow(PreparedReplay prepared, Action idChanged, Action<ReplayReviewRow> editId,
+        Func<ReplayReviewRow, string?> idConflict)
     {
         Prepared = prepared;
         this.idChanged = idChanged;
+        this.idConflict = idConflict;
         messageId = prepared.Reservation.MessageId;
         ResetCommand = new RelayCommand(() => MessageId = Prepared.Reservation.MessageId);
         EditIdCommand = new RelayCommand(() => editId(this));
@@ -27,14 +30,17 @@ public sealed class ReplayReviewRow : ObservableObject
         get => messageId;
         set
         {
-            if (!SetProperty(ref messageId, value ?? string.Empty)) return;
-            OnPropertyChanged(nameof(Problem));
-            OnPropertyChanged(nameof(HasProblem));
-            idChanged();
+            if (SetProperty(ref messageId, value ?? string.Empty)) idChanged();
         }
     }
 
-    public string? Problem => ReplayAttempt.MessageIdProblem(MessageId);
+    public string? Problem => ReplayAttempt.MessageIdProblem(MessageId) ?? idConflict(this);
+
+    internal void Revalidate()
+    {
+        OnPropertyChanged(nameof(Problem));
+        OnPropertyChanged(nameof(HasProblem));
+    }
 
     public bool HasProblem => Problem is not null;
 

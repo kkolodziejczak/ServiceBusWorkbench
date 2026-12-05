@@ -35,10 +35,13 @@ public sealed class InvestigationSurface : ObservableObject, IDisposable
     public string CountSummary => IsSearch ? search.CountSummary : browse.CountSummary;
     public string EntityPath => IsSearch ? "Search / Related messages" : browse.EntityPath;
 
-    public void SetAllChecked(bool selected)
+    public void SetAllChecked(bool selected) => SetChecked(_ => selected);
+
+    /// <summary>Checks the visible list's rows <paramref name="isChecked"/> accepts and unchecks the rest.</summary>
+    public void SetChecked(Func<MessageRow, bool> isChecked)
     {
-        if (IsSearch) search.SetAllChecked(selected);
-        else browse.SetAllChecked(selected);
+        if (IsSearch) search.SetChecked(isChecked);
+        else browse.SetChecked(isChecked);
     }
 
     private void SourceChanged(object? sender, PropertyChangedEventArgs e)

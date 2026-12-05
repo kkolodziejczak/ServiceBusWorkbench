@@ -13,6 +13,7 @@ public static class ConnectionProfileValidator
             AddRequiredError(errors, profile.AdministrationConnectionString, "Administration connection string");
             AddEndpointError(errors, profile.RuntimeConnectionString, "Runtime connection string");
             AddEndpointError(errors, profile.AdministrationConnectionString, "Administration connection string");
+            AddNamespaceMismatchError(errors, profile.RuntimeConnectionString, profile.AdministrationConnectionString);
         }
         else if (profile.AuthenticationMode == ConnectionAuthenticationMode.AzureCli)
         {
@@ -43,6 +44,24 @@ public static class ConnectionProfileValidator
         {
             errors.Add($"{fieldName} must include an Endpoint=sb:// value.");
         }
+    }
+
+    // Discovery reads the administration endpoint and messages the runtime one, so both must name one namespace; only the
+    // port may differ, as the emulator's administration port does.
+    private static void AddNamespaceMismatchError(List<string> errors, string runtime, string administration)
+    {
+        if (EndpointHost(runtime) is { } runtimeHost && EndpointHost(administration) is { } administrationHost
+            && !string.Equals(runtimeHost, administrationHost, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add($"Administration connection string must use the runtime connection string's namespace, {runtimeHost}; it names {administrationHost}.");
+        }
+    }
+
+    private static string? EndpointHost(string value)
+    {
+        string? endpoint = value?.Split(';').Select(part => part.Trim())
+            .FirstOrDefault(part => part.StartsWith("Endpoint=", StringComparison.OrdinalIgnoreCase))?["Endpoint=".Length..];
+        return Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ? uri.Host : null;
     }
 
     private static void AddFullyQualifiedNamespaceError(List<string> errors, string value)

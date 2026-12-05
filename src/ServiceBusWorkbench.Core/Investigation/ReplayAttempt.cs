@@ -6,7 +6,7 @@ public enum ReplaySendStatus { Confirmed, Uncertain, NotSent }
 public enum ReplaySendFailure { None, Cancelled, Timeout, Authorization, EntityUnavailable, ServiceBusy, QuotaExceeded, Transport, Unknown }
 
 /// <summary>Durable replay identity, without message bodies or connection credentials.</summary>
-public sealed record ReplayAttempt(Guid AttemptId, string ProfileId, string NamespaceFingerprint,
+public sealed partial record ReplayAttempt(Guid AttemptId, string ProfileId, string NamespaceFingerprint,
     ReplayReservation Reservation, EntityAddress OriginalSource, long OriginalSequenceNumber,
     string OriginalFingerprint, string OriginalMessageId, DateTimeOffset RequestedAtUtc,
     ReplaySendStatus SendStatus, DateTimeOffset? SentAtUtc = null)
@@ -32,6 +32,7 @@ public sealed record ReplayAttempt(Guid AttemptId, string ProfileId, string Name
         ReplayLineage.ValidateFamily(Reservation.Family);
         _ = ReplayLineage.Destination(OriginalSource);
         Observation?.Validate();
+        ValidateEvidence();
     }
 
     private static bool IsFingerprint(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);

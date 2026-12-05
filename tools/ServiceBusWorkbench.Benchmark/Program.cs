@@ -129,7 +129,7 @@ public static class Program
         Step("open replay review", () => (review = new ReplayReviewWindow(workspace.SelectedProfile, prepared)).Show(), () => review?.IsLoaded == true);
         Step("close replay review", () => review!.Close());
         Step("list replay history", () => new ReplayHistoryViewModel(workspace, _ => Task.CompletedTask, _ => Task.CompletedTask,
-            _ => Task.CompletedTask, () => Task.CompletedTask, _ => { }, action => action()).Dispose());
+            _ => Task.CompletedTask, _ => Task.CompletedTask, _ => { }, action => action()).Dispose());
     }
 
     private static void Common(InvestigationWorkspace workspace, InvestigationWindow window, DataGrid grid, TextBox search, string name)

@@ -4,13 +4,17 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 
 public sealed partial class InvestigationWorkspace
 {
+    /// <summary>
+    /// Offers Delete original when every related replay was sent and is gone. A hidden related replay cannot be checked
+    /// from the history, so it does not hold the offer back; preparing the delete checks every related replay afresh.
+    /// </summary>
     public bool CanReviewReplayOriginalCleanup(ReplayAttempt requested)
     {
         var attempt = ReplayHistory().ById[requested.AttemptId].SingleOrDefault(item => !item.HiddenFromHistory);
         return attempt is not null && attempt.SendStatus == ReplaySendStatus.Confirmed
             && attempt.OriginalStatus != ReplayOriginalStatus.Deleted
             && RelatedReplayAttempts(attempt).All(item => item.SendStatus == ReplaySendStatus.NotSent
-                || (item.SendStatus == ReplaySendStatus.Confirmed && item.Observation?.IsAbsent == true));
+                || (item.SendStatus == ReplaySendStatus.Confirmed && (item.CopyGone || item.HiddenFromHistory)));
     }
 
     public Task<PreparedReplayCleanup?> PrepareReplayCleanupAsync(ReplayAttempt attempt, CancellationToken cancellationToken = default) =>
@@ -30,11 +34,18 @@ public sealed partial class InvestigationWorkspace
             Log("Original cleanup is unavailable while a related replay send is uncertain or unconfirmed.", true);
             return null;
         }
-        await ObserveReplayAttemptsAsync(related, token);
+        await ObserveReplayAttemptsAsync(related, token, fresh: true);
         token.ThrowIfCancellationRequested();
-        if (RelatedReplayAttempts(attempt).Any(item => item.SendStatus != ReplaySendStatus.NotSent && item.Observation?.IsAbsent != true))
+        var blocking = RelatedReplayAttempts(attempt).Where(item => item.SendStatus != ReplaySendStatus.NotSent && !item.CopyGone).ToArray();
+        if (blocking.Length > 0)
         {
-            Log("Keep the original: a replay is still present, or the Active/DLQ scan is incomplete.", true);
+            Log(blocking.Any(item => item.CopyMayHaveExpired)
+                ? "Keep the original: the replay's time to live ended before the check, so it may have expired unprocessed."
+                : blocking.All(item => item.Observation?.IsAbsent == true && !item.CopySeen)
+                ? "Keep the original: the replay was never seen in its destination, so it may never have arrived."
+                : blocking.All(item => item.Observation?.IsAbsent == true && !item.Evidence.Covered)
+                ? "Keep the original: the replay was not seen by a complete check while it could still be processed, so its absence proves nothing."
+                : "Keep the original: a replay is still present, or the Active/DLQ scan is incomplete.", true);
             return null;
         }
         var original = await FindReplayOriginalCoreAsync(attempt, token);

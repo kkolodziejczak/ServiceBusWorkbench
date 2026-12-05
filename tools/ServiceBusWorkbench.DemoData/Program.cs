@@ -12,6 +12,7 @@ const int WantedDeadLetter = 3;
 const int PeekLimit = 250;
 const string Queue = "checkout-requests";
 const string Topic = "order-events";
+const string BulkQueue = "imports";
 string[] subscriptions = ["billing", "shipping"];
 
 ConnectionProfile emulator = ConnectionProfileDefaults.LocalEmulator;
@@ -32,6 +33,12 @@ foreach (string subscription in subscriptions)
 await SendAsync(Topic, "OrderDispatched", subscriptionShortfalls.Max(entry => entry.Shortfall.ToSend));
 foreach ((string subscription, Shortfall shortfall) in subscriptionShortfalls)
     await DeadLetterAsync(SubscriptionSource(subscription), shortfall.ToDeadLetter, "AddressInvalid", "Shipping address failed validation.");
+
+// "--bulk N" also dead-letters N varied messages in the queue "imports", one import run per call, so filters, time
+// windows and Load all have pages of data. Runs started minutes apart form separate time windows.
+int bulkIndex = Array.IndexOf(args, "--bulk");
+if (bulkIndex >= 0 && bulkIndex + 1 < args.Length && int.TryParse(args[bulkIndex + 1], out int bulk) && bulk > 0)
+    Console.WriteLine($"{BulkQueue} | dead-lettered {await SeedBulkAsync(bulk)} of {bulk} in run {run}");
 
 bool complete = true;
 Console.WriteLine("source | active | dlq | earliest active expiry (UTC)");
@@ -107,6 +114,46 @@ async Task DeadLetterAsync(Source source, int count, string reason, string descr
     await using ServiceBusReceiver receiver = source.CreateReceiver(SubQueue.None);
     foreach (ServiceBusReceivedMessage message in await receiver.ReceiveMessagesAsync(count, TimeSpan.FromSeconds(10)))
         await receiver.DeadLetterMessageAsync(message, reason, description);
+}
+
+async Task<int> SeedBulkAsync(int count)
+{
+    if (!await administration.QueueExistsAsync(BulkQueue)) await administration.CreateQueueAsync(BulkQueue);
+    string[] tenants = ["contoso", "fabrikam", "northwind"], regions = ["west", "east"], subjects = ["OrderImported", "PriceUpdated"];
+    await using (ServiceBusSender sender = client.CreateSender(BulkQueue))
+    {
+        for (int start = 1; start <= count; start += 100)
+        {
+            var messages = Enumerable.Range(start, Math.Min(100, count - start + 1)).Select(index => new ServiceBusMessage(
+                JsonSerializer.Serialize(new { importId = $"IMP-{run}-{index:0000}", sku = $"SKU-{index % 40:000}", price = 9.99m + index % 50 }))
+            {
+                MessageId = $"import-{run}-{index:0000}",
+                CorrelationId = $"import-{run}",
+                Subject = subjects[index % subjects.Length],
+                ContentType = "application/json",
+                TimeToLive = TimeSpan.MaxValue,
+                ApplicationProperties = { ["tenant"] = tenants[index % tenants.Length], ["region"] = regions[index % regions.Length], ["importBatch"] = run }
+            }).ToArray();
+            await sender.SendMessagesAsync(messages);
+        }
+    }
+    // Dead-letters this run's messages only, with a reason per tenant so the reason filter has several values.
+    string[] reasons = ["MaxDeliveryCountExceeded", "ValidationFailed", "PaymentDeclined"];
+    int done = 0;
+    await using ServiceBusReceiver receiver = client.CreateReceiver(BulkQueue);
+    while (done < count)
+    {
+        var received = await receiver.ReceiveMessagesAsync(100, TimeSpan.FromSeconds(10));
+        if (received.Count == 0) break;
+        foreach (ServiceBusReceivedMessage message in received)
+        {
+            if (!message.MessageId.StartsWith($"import-{run}-", StringComparison.Ordinal)) { await receiver.AbandonMessageAsync(message); continue; }
+            string tenant = message.ApplicationProperties["tenant"] as string ?? "";
+            await receiver.DeadLetterMessageAsync(message, reasons[Array.IndexOf(tenants, tenant) % reasons.Length], $"Import {run} rejected this row.");
+            done++;
+        }
+    }
+    return done;
 }
 
 Source QueueSource() => new(Queue, subQueue => client.CreateReceiver(Queue, Options(subQueue)));

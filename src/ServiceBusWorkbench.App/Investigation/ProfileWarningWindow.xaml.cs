@@ -15,6 +15,6 @@ public partial class ProfileWarningWindow : Window
         InitializeComponent();
         ProfileTheme.Apply(this, colorHex);
         viewModel.Completed += accepted => DialogResult = accepted;
-        Loaded += (_, _) => CancelButton.Focus();
+        Loaded += (_, _) => ContinueButton.Focus();
     }
 }

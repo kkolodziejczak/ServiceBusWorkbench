@@ -295,6 +295,8 @@ public sealed class InvestigationPreferencesTests
         Assert.False((await store.LoadAsync(CancellationToken.None)).Preferences.WasConnected);
         Assert.True(File.Exists(Path.Combine(localApplicationData, "ServiceBusWorkbench", "connection-profiles.json")));
         Assert.False(Directory.Exists(Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer")));
+        // The app locks this path before the move (DEC-084), so the lock and the moved file are one store.
+        Assert.Equal(ProtectedWorkspacePreferencesStore.DefaultFilePath(localApplicationData), store.FilePath);
     }
 
     [Fact]
@@ -331,12 +333,41 @@ public sealed class InvestigationPreferencesTests
         string localApplicationData = CreateLocalApplicationData();
         string formerFile = await SaveDisconnectedAsync(Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer"));
 
+        IReadOnlyList<string> locked = ProtectedWorkspacePreferencesStore.DefaultStoreFiles(localApplicationData);
         ProtectedWorkspacePreferencesStore store;
         using (new FileStream(formerFile, FileMode.Open, FileAccess.Read, FileShare.Read))
             store = ProtectedWorkspacePreferencesStore.CreateDefault(localApplicationData);
 
         Assert.False((await store.LoadAsync(CancellationToken.None)).Preferences.WasConnected);
         Assert.True(File.Exists(formerFile));
+        // The app locks these files before CreateDefault (DEC-084), so a launch on the former file cannot write it too.
+        Assert.Contains(store.FilePath, locked);
+    }
+
+    [Fact]
+    public async Task A_default_launch_locks_the_former_store_while_it_may_move_it()
+    {
+        string localApplicationData = CreateLocalApplicationData();
+        string formerFile = await SaveDisconnectedAsync(Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer"));
+
+        IReadOnlyList<string> files = ProtectedWorkspacePreferencesStore.DefaultStoreFiles(localApplicationData);
+        using var instance = SingleInstance.Acquire(files, () => { });
+        var store = ProtectedWorkspacePreferencesStore.CreateDefault(localApplicationData);
+
+        Assert.Equal([ProtectedWorkspacePreferencesStore.DefaultFilePath(localApplicationData), formerFile], files);
+        Assert.NotNull(instance);
+        Assert.Equal(ProtectedWorkspacePreferencesStore.DefaultFilePath(localApplicationData), store.FilePath);
+        Assert.Null(SingleInstance.Acquire(formerFile, () => { }));
+    }
+
+    [Fact]
+    public void A_default_launch_without_former_preferences_locks_only_the_current_store_and_creates_no_former_folder()
+    {
+        string localApplicationData = CreateLocalApplicationData();
+
+        Assert.Equal([ProtectedWorkspacePreferencesStore.DefaultFilePath(localApplicationData)],
+            ProtectedWorkspacePreferencesStore.DefaultStoreFiles(localApplicationData));
+        Assert.False(Directory.Exists(Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer")));
     }
 
     private static string CreateLocalApplicationData() => Path.Combine(

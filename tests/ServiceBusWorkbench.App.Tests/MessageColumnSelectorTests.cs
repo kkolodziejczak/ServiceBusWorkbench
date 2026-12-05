@@ -77,6 +77,17 @@ public sealed class MessageColumnSelectorTests
     }
 
     [Fact]
+    public void Catalog_cells_show_dates_on_two_lines_and_everything_else_as_formatted()
+    {
+        var preferences = new WorkspacePreferences { DateFormat = DateDisplayFormat.Iso };
+        var instant = new DateTimeOffset(2026, 7, 21, 10, 2, 0, TimeSpan.Zero);
+
+        Assert.Equal("2026-07-21\n10:02:00 UTC", MessageColumnCatalog.FormatCell(instant, preferences));
+        Assert.Equal("2026-07-21 10:02:00 UTC", MessageColumnCatalog.Format(instant, preferences));
+        Assert.Equal("contoso", MessageColumnCatalog.FormatCell("contoso", preferences));
+    }
+
+    [Fact]
     public void Catalog_formats_values_invariantly_and_compares_typed_values()
     {
         var preferences = new WorkspacePreferences { DateFormat = DateDisplayFormat.Iso };
@@ -337,7 +348,7 @@ public sealed class MessageColumnSelectorTests
             MessageColumnOption createdAt = Assert.Single(view.Cast<MessageColumnOption>(),
                 option => option.Id == "application:createdAt");
             ToggleOption(choices, createdAt.Id, window.Dispatcher);
-            Assert.Equal(MessageColumnCatalog.Format(DateTimeOffset.UnixEpoch.AddDays(1), workspace.Preferences),
+            Assert.Equal(MessageColumnCatalog.FormatCell(DateTimeOffset.UnixEpoch.AddDays(1), workspace.Preferences),
                 ColumnText(grid, Row(grid, first), createdAt.Id));
 
             // Observable delivery replacement refreshes both system and application cells; date preferences
@@ -363,7 +374,7 @@ public sealed class MessageColumnSelectorTests
             Assert.Equal("19", ColumnText(grid, Row(grid, first), deliveryCount.Id));
             Assert.Equal("tenant-updated", ColumnText(grid, Row(grid, first), tenantId.Id));
             Assert.Equal("application-updated", ColumnText(grid, Row(grid, first), appDeliveryCount.Id));
-            Assert.Equal(MessageColumnCatalog.Format(refreshedMessage.ApplicationProperties["createdAt"], workspace.Preferences),
+            Assert.Equal(MessageColumnCatalog.FormatCell(refreshedMessage.ApplicationProperties["createdAt"], workspace.Preferences),
                 ColumnText(grid, Row(grid, first), createdAt.Id));
             string windowsDateText = ColumnText(grid, Row(grid, first), createdAt.Id);
             workspace.ApplyPreferencesAsync(workspace.Preferences with { DateFormat = DateDisplayFormat.Iso })
@@ -371,11 +382,11 @@ public sealed class MessageColumnSelectorTests
             Drain(window.Dispatcher);
             string isoDateText = ColumnText(grid, Row(grid, first), createdAt.Id);
             Assert.NotEqual(windowsDateText, isoDateText);
-            Assert.Equal(MessageColumnCatalog.Format(refreshedMessage.ApplicationProperties["createdAt"], workspace.Preferences), isoDateText);
+            Assert.Equal(MessageColumnCatalog.FormatCell(refreshedMessage.ApplicationProperties["createdAt"], workspace.Preferences), isoDateText);
             DataGridColumn enqueuedColumn = grid.Columns.Single(column => column.SortMemberPath == MessageColumnCatalog.Enqueued);
             grid.ScrollIntoView(first, enqueuedColumn);
             grid.UpdateLayout();
-            Assert.Equal(first.EnqueuedDisplay, ColumnText(grid, Row(grid, first), MessageColumnCatalog.Enqueued));
+            Assert.Equal(first.EnqueuedLines, ColumnText(grid, Row(grid, first), MessageColumnCatalog.Enqueued));
             grid.ScrollIntoView(first, grid.Columns.Single(column => column.SortMemberPath == appDeliveryCount.Id));
             grid.UpdateLayout();
             CaptureWindowIfEnabled(window, width, height, "selected-properties");
