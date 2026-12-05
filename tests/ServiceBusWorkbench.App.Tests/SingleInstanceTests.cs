@@ -111,11 +111,13 @@ public sealed class SingleInstanceTests
         Directory.CreateDirectory(Path.GetDirectoryName(store)!);
         // A second handle in this process meets the same sharing violation as a virus scanner's or backup's.
         var scanner = new FileStream(store + ".lock", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None);
-        Task released = Task.Delay(TimeSpan.FromMilliseconds(300)).ContinueWith(_ => scanner.Dispose());
+        // Its own thread, so a busy thread pool cannot hold the handle past the launch's patience.
+        var released = new TaskCompletionSource();
+        new Thread(() => { Thread.Sleep(300); scanner.Dispose(); released.SetResult(); }) { IsBackground = true }.Start();
 
         using var instance = SingleInstance.Acquire(store, () => { });
 
-        await released;
+        await released.Task;
         Assert.NotNull(instance);
     }
 

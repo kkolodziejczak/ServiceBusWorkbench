@@ -227,7 +227,9 @@ public sealed class TimeWindowRenderTests
             Assert.Equal(["Load 50", "Load 100", "Load 200", "Load 1,000", "Load all"], menu.Items.Cast<MenuItem>().Select(item => (string)item.Header));
             Assert.True(((MenuItem)menu.Items[0]).IsChecked);
             window.UpdateLayout();
-            VisualBaseline.AssertMatches(window, $"load-menu-{width}x{height}", (Popup)menu.Parent);
+            // The screen decides where a menu opens, so a window taller than the screen captures the menu on its own.
+            if (height <= 640) VisualBaseline.AssertMatches(window, $"load-menu-{width}x{height}", (Popup)menu.Parent);
+            else VisualBaseline.AssertMatches(menu, $"load-menu-{width}x{height}");
 
             ((IInvokeProvider)new MenuItemAutomationPeer((MenuItem)menu.Items[3]).GetPattern(PatternInterface.Invoke)!).Invoke();
             Wait(() => workspace.Browse.Messages.Count == 400 && !workspace.Browse.IsBusy);
