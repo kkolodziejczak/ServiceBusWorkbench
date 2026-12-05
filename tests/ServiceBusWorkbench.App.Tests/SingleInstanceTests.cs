@@ -144,9 +144,10 @@ public sealed class SingleInstanceTests
     }
 
     /// <summary>A directory junction needs no elevation, unlike a symbolic link.</summary>
-    private static string CreateJunction(string target)
+    private static string CreateJunction(string target) => CreateJunction(target, target + "-alias");
+
+    internal static string CreateJunction(string target, string alias)
     {
-        string alias = target + "-alias";
         using var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{alias}\" \"{target}\"")
         {
             UseShellExecute = false,
