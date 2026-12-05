@@ -44,7 +44,7 @@ public sealed class TimeWindowRenderTests
     {
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()), null, (_, _) => null!, BaselineClock.Instance);
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         window.Show();
         window.Width = width;
         window.Height = height;
@@ -137,7 +137,7 @@ public sealed class TimeWindowRenderTests
     {
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()), null, (_, _) => null!, BaselineClock.Instance);
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         window.Show();
         window.Width = width;
         window.Height = height;
@@ -194,7 +194,7 @@ public sealed class TimeWindowRenderTests
         var many = Enumerable.Range(1, 400).Select(sequence => Message(sequence, Day.AddHours(9).AddSeconds(sequence))).ToArray();
         var workspace = new InvestigationWorkspace(new Store(),
             new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages(many)), null, (_, _) => null!, BaselineClock.Instance);
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         window.Show();
         window.Width = width;
         window.Height = height;
@@ -256,7 +256,7 @@ public sealed class TimeWindowRenderTests
         bool hold = false;
         var workspace = new InvestigationWorkspace(new Store(), new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(),
             _ => new Messages(many, () => hold ? reading.Task : Task.CompletedTask)), null, (_, _) => null!, BaselineClock.Instance);
-        var window = new InvestigationWindow(workspace);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
         window.Show();
         try
         {
