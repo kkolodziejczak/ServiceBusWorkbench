@@ -306,10 +306,15 @@ public sealed partial class ReplayWindowsTests
             return Task.FromResult(result);
         }
 
-        public void AddReplay(string id, BinaryData body) => deliveries.Add((Queue, MessageBucket.Active,
-            new ExplorerMessage(id, nextSequence++, body.ToString(), body.ToMemory().Length, BaselineClock.Instance.GetUtcNow(),
-                null, 0, "application/json", null, null, "OrderPlaced", new Dictionary<string, object?>(),
-                new Dictionary<string, object?>()) { RawBody = body, BrokerState = ServiceBusMessageState.Active }));
+        /// <summary>Keeps a sent replay as the broker would, with its replay lineage properties and the expiry its time to
+        /// live gives it.</summary>
+        public void AddReplay(ServiceBusMessage message) => deliveries.Add((Queue, MessageBucket.Active,
+            new ExplorerMessage(message.MessageId, nextSequence++, message.Body.ToString(), message.Body.ToMemory().Length,
+                BaselineClock.Instance.GetUtcNow(),
+                message.TimeToLive == TimeSpan.MaxValue ? DateTimeOffset.MaxValue : BaselineClock.Instance.GetUtcNow() + message.TimeToLive,
+                0, "application/json", null, null, "OrderPlaced",
+                message.ApplicationProperties.ToDictionary(property => property.Key, property => (object?)property.Value),
+                new Dictionary<string, object?>()) { RawBody = message.Body, BrokerState = ServiceBusMessageState.Active }));
 
         public void Move(string id, MessageBucket from, MessageBucket to)
         {
@@ -344,7 +349,7 @@ public sealed partial class ReplayWindowsTests
         public Task SendAsync(EntityAddress destination, ServiceBusMessage message, CancellationToken cancellationToken)
         {
             Messages.Add(message);
-            messages?.AddReplay(message.MessageId, message.Body);
+            messages?.AddReplay(message);
             return Task.CompletedTask;
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

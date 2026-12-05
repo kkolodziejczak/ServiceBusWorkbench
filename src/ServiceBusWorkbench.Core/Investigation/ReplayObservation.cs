@@ -25,5 +25,5 @@ public sealed record ReplayObservation(DateTimeOffset CheckedAtUtc, bool IsCompl
         }
     }
 }
-public sealed record ReplayObservationBatch(IReadOnlyDictionary<string, ReplayObservation> Observations);
+public sealed record ReplayObservationBatch(IReadOnlyDictionary<ReplayStatusTarget, ReplayObservation> Observations);
 public enum ReplayOriginalStatus { Retained, Deleted, Unavailable, Uncertain }

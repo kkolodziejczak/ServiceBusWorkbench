@@ -42,10 +42,10 @@ public sealed partial class InvestigationWorkspace
         OnPropertyChanged(nameof(StatusCheck));
     }
 
-    // What a check reads: each sent replay's message ID in its destination.
-    private static (string MessageId, EntityAddress Destination)[] StatusTargets(IEnumerable<ReplayAttempt> attempts) => attempts
+    // What a check reads: each sent replay's own copies in its destination.
+    private static ReplayStatusTarget[] StatusTargets(IEnumerable<ReplayAttempt> attempts) => attempts
         .Where(attempt => attempt.SendStatus != ReplaySendStatus.NotSent)
-        .Select(attempt => (attempt.Reservation.MessageId, ReplayLineage.Destination(attempt.OriginalSource))).Distinct().ToArray();
+        .Select(attempt => attempt.StatusTarget()).Distinct().ToArray();
 
     // Each press continues the last check while it covers the same replays in the same destinations on the same
     // connection (DEC-071).
@@ -79,7 +79,7 @@ public sealed partial class InvestigationWorkspace
             throw new OperationCanceledException("The connection changed during the status check.");
         var attemptIds = attempts.Select(attempt => attempt.AttemptId).ToHashSet();
         await SaveReplayHistoryAsync(existing => attemptIds.Contains(existing.AttemptId)
-            && observation.Observations.TryGetValue(existing.Reservation.MessageId, out var result)
+            && observation.Observations.TryGetValue(existing.StatusTarget(), out var result)
                 ? existing.Observed(result) : existing, CancellationToken.None);
     }
 

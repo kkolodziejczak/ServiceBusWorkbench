@@ -15,7 +15,7 @@ public sealed class ReplayStatusScan
     private static readonly MessageBucket[] Buckets = [MessageBucket.Active, MessageBucket.DeadLetter];
 
     private readonly IInvestigationEntityBrowser browser;
-    private readonly HashSet<(string MessageId, EntityAddress Destination)> replays;
+    private readonly HashSet<ReplayStatusTarget> replays;
     private readonly HashSet<string> ids;
     private readonly long generation;
     private readonly TimeProvider clock;
@@ -28,14 +28,14 @@ public sealed class ReplayStatusScan
     private int bucket;
     private int readingPresses;
 
-    /// <param name="replays">Each replay's message ID and where it was sent.</param>
+    /// <param name="replays">Each replay's message ID, where it was sent and, when known, the lineage its copies carry.</param>
     public ReplayStatusScan(IInvestigationEntityBrowser browser, IServiceBusMessageService messages,
-        IEnumerable<(string MessageId, EntityAddress Destination)> replays, long generation, TimeProvider? clock = null)
+        IEnumerable<ReplayStatusTarget> replays, long generation, TimeProvider? clock = null)
     {
         this.browser = browser ?? throw new ArgumentNullException(nameof(browser));
         ArgumentNullException.ThrowIfNull(replays);
         this.replays = replays.ToHashSet();
-        if (this.replays.Any(replay => replay.MessageId is null || replay.Destination is null))
+        if (this.replays.Any(replay => replay is null || replay.MessageId is null || replay.Destination is null))
             throw new ArgumentNullException(nameof(replays), "Replay IDs and destinations cannot be null.");
         ids = this.replays.Select(replay => replay.MessageId).ToHashSet(StringComparer.Ordinal);
         this.generation = generation;
@@ -50,10 +50,11 @@ public sealed class ReplayStatusScan
     /// <summary>Every destination was read to its end; the next check starts again.</summary>
     public bool IsFinished => bucket == Buckets.Length;
 
-    /// <summary>Whether a check of <paramref name="checkedReplays"/> on this connection can continue this scan: every one of
-    /// them is a replay this scan reads, in the same destination.</summary>
-    public bool CanContinue(IEnumerable<(string MessageId, EntityAddress Destination)> checkedReplays, long connectionGeneration) =>
-        !IsFinished && connectionGeneration == generation && checkedReplays.All(replays.Contains);
+    /// <summary>Whether a check of <paramref name="checkedReplays"/> on this connection can continue this scan: they are
+    /// exactly the replays this scan reads. A narrower check starts over, so its own press can prove absence instead of
+    /// spending the press on the other replays' destinations.</summary>
+    public bool CanContinue(IEnumerable<ReplayStatusTarget> checkedReplays, long connectionGeneration) =>
+        !IsFinished && connectionGeneration == generation && replays.SetEquals(checkedReplays);
 
     /// <summary>Drops the copies found so far that were deleted since, so a continued press does not report them again.</summary>
     public void ForgetDeleted(IEnumerable<MessageDelivery> deleted)
@@ -68,7 +69,7 @@ public sealed class ReplayStatusScan
         CancellationToken cancellationToken)
     {
         if (maxDeliveries < 1 || timeBudget <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(maxDeliveries));
-        if (ids.Count == 0) return new(new Dictionary<string, ReplayObservation>());
+        if (ids.Count == 0) return new(new Dictionary<ReplayStatusTarget, ReplayObservation>());
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeBudget);
         long startedAt = clock.GetTimestamp();
@@ -142,17 +143,15 @@ public sealed class ReplayStatusScan
     private ReplayObservationBatch Observations(string? limitation)
     {
         var checkedAt = clock.GetUtcNow();
-        var locations = LatestLocations(matches).ToLookup(delivery => delivery.Message.MessageId, ToReplayLocation, StringComparer.Ordinal);
-        var unavailable = replays.Where(replay => missingDestinations.Contains(replay.Destination))
-            .ToLookup(replay => replay.MessageId, replay => replay.Destination, StringComparer.Ordinal);
-        return new(ids.ToDictionary(id => id, id => Observation(locations[id].ToArray(), Limitation(id)), StringComparer.Ordinal));
-
-        string? Limitation(string id) =>
-            limitation ?? (unavailable[id].FirstOrDefault() is { } missing ? $"The replay destination {missing.Name} was not found in the namespace."
-                : locations[id].Any() || readingPresses == 1 ? null : ReadInSeveralPresses);
-
-        ReplayObservation Observation(ReplayLocation[] found, string? reason) =>
-            new(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason);
+        var latest = LatestLocations(matches).ToArray();
+        return new(replays.ToDictionary(replay => replay, replay =>
+        {
+            var found = latest.Where(replay.IsCopy).Select(ToReplayLocation).ToArray();
+            string? reason = limitation
+                ?? (missingDestinations.Contains(replay.Destination) ? $"The replay destination {replay.Destination.Name} was not found in the namespace."
+                : found.Length > 0 || readingPresses == 1 ? null : ReadInSeveralPresses);
+            return new ReplayObservation(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason);
+        }));
     }
 
     // A delivery seen in Active and then in the DLQ is listed once, where it was seen last.
