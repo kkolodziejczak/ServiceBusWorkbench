@@ -189,7 +189,7 @@ public sealed class TimeWindowViewModel : ObservableObject
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)
     {
         ForgetWindowOfOtherList();
-        // A changed list is filtered first; the strip follows on the filters' Applied, once per page.
+        // A changed list is filtered first; the strip follows on the filters' Applied, once per read.
         if (e.PropertyName == nameof(MessageBrowseWorkflow.SelectedCount)) OnPropertyChanged(nameof(Summary));
         else if (e.PropertyName == nameof(MessageBrowseWorkflow.IsBusy)) OnPropertyChanged(nameof(CanApply));
         if (e.PropertyName is nameof(MessageBrowseWorkflow.CountSummary) or nameof(MessageBrowseWorkflow.CanLoadMore))
