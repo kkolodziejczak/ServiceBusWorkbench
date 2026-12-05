@@ -105,9 +105,11 @@ public sealed class TimeWindowPickerTests
         Assert.Equal(("10:20", "10:20"), (picker.StartLabel, picker.EndLabel));
     }
 
-    private static TimeWindowPicker LocalCentral(params DateTimeOffset[] times) => new(() => times,
+    private static TimeWindowPicker LocalCentral(params DateTimeOffset[] times) => LocalIn(TimeWindowsTests.Central, times);
+
+    private static TimeWindowPicker LocalIn(TimeZoneInfo zone, params DateTimeOffset[] times) => new(() => times,
         () => new WorkspacePreferences { TimestampDisplay = TimestampDisplay.Local, DateFormat = DateDisplayFormat.Iso },
-        new MovingClock(At(15, 0)) { Zone = TimeWindowsTests.Central }, _ => { });
+        new MovingClock(At(15, 0)) { Zone = zone }, _ => { });
 
     [Fact]
     public void Hour_ticks_stay_on_round_local_hours_after_the_clocks_go_forward()
@@ -125,6 +127,36 @@ public sealed class TimeWindowPickerTests
         var picker = LocalCentral(new(2026, 10, 23, 12, 0, 0, TimeSpan.Zero), new(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
 
         Assert.Equal(["2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"], picker.Ticks.Select(tick => tick.Label));
+    }
+
+    [Fact]
+    public void Day_ticks_name_each_date_once_when_the_clocks_go_back_at_midnight()
+    {
+        // 1 November 2026 starts twice: at 01:00 UTC-4 the clocks go back to 00:00 UTC-5.
+        var picker = LocalIn(TimeWindowsTests.ClocksChangeAtMidnight,
+            new(2026, 10, 31, 23, 0, 0, TimeSpan.FromHours(-4)), new(2026, 11, 4, 12, 0, 0, TimeSpan.FromHours(-5)));
+
+        Assert.Equal(["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"], picker.Ticks.Select(tick => tick.Label));
+    }
+
+    [Fact]
+    public void Ticks_within_the_night_the_clocks_go_back_at_midnight_show_the_times_of_both_passes()
+    {
+        // 23:50 UTC-4 to 00:10 UTC-5 is 80 minutes; the strip adds five on each side.
+        var picker = LocalIn(TimeWindowsTests.ClocksChangeAtMidnight,
+            new(2026, 10, 31, 23, 50, 0, TimeSpan.FromHours(-4)), new(2026, 11, 1, 0, 10, 0, TimeSpan.FromHours(-5)));
+
+        Assert.Equal(["00:00", "00:30", "00:00"], picker.Ticks.Select(tick => tick.Label));
+    }
+
+    [Fact]
+    public void Half_day_ticks_show_times_when_the_clocks_skip_midnight_between_them()
+    {
+        // 8 March 2026 has no midnight: at 00:00 UTC-5 the clocks go forward to 01:00 UTC-4, so two ticks are a day apart.
+        var picker = LocalIn(TimeWindowsTests.ClocksChangeAtMidnight,
+            new(2026, 3, 7, 9, 0, 0, TimeSpan.FromHours(-5)), new(2026, 3, 9, 15, 0, 0, TimeSpan.FromHours(-4)));
+
+        Assert.Equal(["12:00", "12:00", "00:00", "12:00"], picker.Ticks.Select(tick => tick.Label));
     }
 
     /// <summary>A clock the test moves; its local zone is UTC unless set.</summary>
