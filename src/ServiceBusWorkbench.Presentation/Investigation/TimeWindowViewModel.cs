@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using ServiceBusWorkbench.Core.Investigation;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
@@ -113,11 +114,12 @@ public sealed class TimeWindowViewModel : ObservableObject
         PagesLoaded end;
         try
         {
+            // The whole list is read, so each page is as large as a read may be.
             end = await Browse.LoadPagesAsync(_ =>
             {
                 Loaded = Browse.Messages.Count;
                 return true;
-            }, stop.Token);
+            }, stop.Token, () => DeliveryPager.MaximumPageSize);
         }
         finally
         {
