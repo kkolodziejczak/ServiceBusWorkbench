@@ -150,7 +150,8 @@ public sealed class ReplayStatusScan
             string? reason = limitation
                 ?? (missingDestinations.Contains(replay.Destination) ? $"The replay destination {replay.Destination.Name} was not found in the namespace."
                 : found.Length > 0 || readingPresses == 1 ? null : ReadInSeveralPresses);
-            return new ReplayObservation(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason, readingPresses == 1);
+            return new ReplayObservation(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason, readingPresses == 1,
+                (sources ?? []).Where(source => ReplayLineage.Destination(source) == replay.Destination).ToArray());
         }));
     }
 
@@ -169,6 +170,5 @@ public sealed class ReplayStatusScan
     private static ReplayLocation ToReplayLocation(MessageDelivery delivery) =>
         new(delivery.Identity.Source, delivery.Identity.Bucket,
             delivery.Identity.Bucket == MessageBucket.DeadLetter ? "Dead letter" : delivery.Message.BrokerState?.ToString() ?? "Main queue",
-            delivery.Identity.SequenceNumber,
-            delivery.Identity.Bucket == MessageBucket.DeadLetter ? null : delivery.Message.ExpiresAt?.ToUniversalTime());
+            delivery.Identity.SequenceNumber, delivery.Message.ExpiresAt?.ToUniversalTime());
 }

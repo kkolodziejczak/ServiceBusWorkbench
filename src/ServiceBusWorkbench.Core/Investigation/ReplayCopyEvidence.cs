@@ -96,7 +96,8 @@ public sealed partial record ReplayAttempt
         {
             if (location.SequenceNumber is not { } sequence) continue;
             if (known.TryGetValue((location.Source, sequence), out var copy) && copy.State != ReplayCopyState.Present) continue;
-            known[(location.Source, sequence)] = new(location.Source, sequence, location.Bucket, location.ExpiresAtUtc, ReplayCopyState.Present);
+            known[(location.Source, sequence)] = new(location.Source, sequence, location.Bucket,
+                location.Bucket == MessageBucket.DeadLetter ? null : location.ExpiresAtUtc, ReplayCopyState.Present);
         }
         if (observation.IsComplete && observation.ReadInOnePress)
         {

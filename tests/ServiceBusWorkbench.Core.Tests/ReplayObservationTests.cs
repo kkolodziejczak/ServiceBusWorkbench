@@ -320,6 +320,39 @@ public sealed class ReplayObservationTests
     }
 
     [Fact]
+    public async Task A_check_reports_the_sources_it_read_and_each_copys_message_expiry_in_either_bucket()
+    {
+        const string replayId = "order-42-replay-3";
+        EntityAddress billing = new(EntityKind.Subscription, "billing", "events");
+        EntityAddress fulfillment = new(EntityKind.Subscription, "fulfillment", "events");
+        var activeExpiry = new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+        var deadLetterExpiry = activeExpiry.AddHours(1);
+        var browser = new Browser(EntitySnapshot(true, Queue("orders"), Topic("events"),
+            Subscription("billing", "events"), Subscription("fulfillment", "events")));
+        var service = new InMemoryMessageService();
+        service.Add(billing, MessageBucket.Active, Message(replayId, 2) with { ExpiresAt = activeExpiry });
+        service.Add(fulfillment, MessageBucket.DeadLetter, Message(replayId, 3) with { ExpiresAt = deadLetterExpiry });
+
+        var batch = await CheckAsync(browser, service, [new(replayId, Orders), new(replayId, Events)], 100);
+
+        var topic = batch.Observations[Target(replayId, Events)];
+        Assert.Equal([billing, fulfillment], topic.ReadSources!.OrderBy(source => source.Name));
+        Assert.Equal(activeExpiry, topic.Locations.Single(location => location.Source == billing).ExpiresAtUtc);
+        // A dead-lettered copy keeps its message's expiry, so a check can tell whether a sibling could have expired.
+        Assert.Equal(deadLetterExpiry, topic.Locations.Single(location => location.Source == fulfillment).ExpiresAtUtc);
+        Assert.Equal([Orders], batch.Observations[Target(replayId)].ReadSources);
+    }
+
+    [Fact]
+    public void Absence_needs_one_press_that_read_every_bucket()
+    {
+        var checkedAt = new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.True(new ReplayObservation(checkedAt, true, 1, 0, []).IsAbsent);
+        Assert.False(new ReplayObservation(checkedAt, true, 1, 0, [], ReadInOnePress: false).IsAbsent);
+    }
+
+    [Fact]
     public async Task A_continued_scan_never_reports_absence_from_reads_taken_in_different_presses()
     {
         var service = new InMemoryMessageService();
