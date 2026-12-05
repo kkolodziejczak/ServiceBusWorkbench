@@ -174,6 +174,22 @@ public sealed class InvestigationDlqDeleteRoundTests
     }
 
     [Fact]
+    public async Task Another_queue_reaching_its_read_share_does_not_add_a_fourth_round_cut_by_time_without_a_deletion()
+    {
+        // Orders stalls on the same released prefix every round; billing's target lies beyond every read share, so each
+        // round would also be widened.
+        var orders = new Broker(9, 10, 2) { BatchSize = 2, StallAtSequence = 2, Stalls = int.MaxValue };
+        var billing = new Broker([.. Enumerable.Range(100, 1_000).Select(sequence => (long)sequence), 3]);
+        var result = await new DlqDeliveryDeleter(Sources((Queue, orders), (Billing, billing)), maxScannedDeliveries: 8,
+                roundTime: TimeSpan.FromMilliseconds(50), maxTotalScanned: 1_000)
+            .DeleteAsync([Delivery(2), Delivery(3, Billing)], default);
+
+        Assert.Equal(3, result.Rounds);
+        Assert.True(result.ScanLimitReached);
+        Assert.DoesNotContain(result.Outcomes, outcome => outcome.Status == DlqDeleteStatus.Confirmed);
+    }
+
+    [Fact]
     public async Task Every_queue_gets_long_enough_to_find_it_empty_however_many_queues_share_the_round()
     {
         // Seven queues split 700 ms into 100 ms each, shorter than the 250 ms a receive waits before it returns empty.
