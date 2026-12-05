@@ -83,6 +83,23 @@ public sealed class MessageListLoadingTests
         Assert.Equal(50, fixture.Rows.Count);
     }
 
+    [Fact]
+    public async Task Stop_pressed_while_a_slow_page_is_read_stays_a_stop_when_that_page_then_runs_out_of_time()
+    {
+        await using var fixture = await OpenAsync(160);
+        var load = new MessageLoadViewModel(fixture.Workspace);
+        // The page in flight ends cancelled after the user pressed Stop, as a page past its read timeout does.
+        fixture.Peeks.BeforePeek = () => { load.Stop(); return Task.FromCanceled(new CancellationToken(canceled: true)); };
+        int logged = fixture.Workspace.Activity.Count;
+
+        await fixture.Workspace.RunReadAsync(load.LoadAsync);
+
+        Assert.Equal(logged, fixture.Workspace.Activity.Count);
+        Assert.Equal(50, fixture.Rows.Count);
+        Assert.False(load.IsLoading);
+        Assert.True(fixture.Workspace.Browse.CanLoadMore);
+    }
+
     /// <summary>Queues posted continuations, which may come from any thread, until the test runs them.</summary>
     private sealed class HeldContinuations : SynchronizationContext
     {
