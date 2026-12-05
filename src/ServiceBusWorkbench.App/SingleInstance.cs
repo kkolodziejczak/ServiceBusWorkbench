@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace ServiceBusWorkbench.App;
 
@@ -13,7 +14,8 @@ namespace ServiceBusWorkbench.App;
 /// <remarks>
 /// Ownership is an exclusive lock on <c>&lt;store file&gt;.lock</c> next to the store, held for the instance's lifetime.
 /// The file system resolves every spelling of the folder (junction, subst drive, short name, UNC path) to one file and
-/// the lock spans Windows sessions, which a name derived from the path string does not (DEC-084).
+/// the lock spans Windows sessions, which a name derived from the path string does not (DEC-084). For the same reason,
+/// two store paths of one launch whose lock files are one file count as one lock, compared by file identity.
 /// </remarks>
 public sealed class SingleInstance : IDisposable
 {
@@ -21,8 +23,17 @@ public sealed class SingleInstance : IDisposable
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
     private readonly IReadOnlyList<StoreLock> locks;
+    private readonly IReadOnlyList<string> storePaths;
 
-    private SingleInstance(IReadOnlyList<StoreLock> locks) => this.locks = locks;
+    private SingleInstance(IReadOnlyList<StoreLock> locks, IReadOnlyList<string> storePaths)
+    {
+        this.locks = locks;
+        this.storePaths = storePaths;
+    }
+
+    /// <summary>Whether <paramref name="storePath"/> is one of the store files this instance was acquired for, as spelled then.</summary>
+    public bool Holds(string storePath) =>
+        storePaths.Contains(Path.GetFullPath(storePath), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The activation name every launch derives from the store path; the same for every spelling of one path string.</summary>
     public static string NameFor(string storePath)
@@ -43,12 +54,15 @@ public sealed class SingleInstance : IDisposable
     /// <exception cref="UnauthorizedAccessException">A store's folder or lock file is not accessible.</exception>
     public static SingleInstance? Acquire(IReadOnlyList<string> storePaths, Action activate)
     {
+        string[] fullPaths = storePaths.Select(Path.GetFullPath).ToArray();
         var locks = new List<StoreLock>();
         try
         {
-            foreach (string storePath in storePaths)
+            foreach (string storePath in fullPaths)
             {
-                StoreLock? storeLock = StoreLock.TryTake(Path.GetFullPath(storePath), activate);
+                // Another spelling of a lock file this launch holds, such as a junction: opening it again would wait on itself.
+                if (locks.Any(taken => taken.Owns(storePath))) continue;
+                StoreLock? storeLock = StoreLock.TryTake(storePath, activate);
                 if (storeLock is null)
                 {
                     locks.ForEach(taken => taken.Dispose());
@@ -62,7 +76,7 @@ public sealed class SingleInstance : IDisposable
             locks.ForEach(taken => taken.Dispose());
             throw;
         }
-        return new SingleInstance(locks);
+        return new SingleInstance(locks, fullPaths);
     }
 
     public void Dispose()
@@ -74,12 +88,15 @@ public sealed class SingleInstance : IDisposable
     private sealed class StoreLock : IDisposable
     {
         private readonly FileStream ownership;
+        /// <summary>Unknown when the file system cannot report it; another spelling of the file then counts as another lock.</summary>
+        private readonly FileIdentity? identity;
         private readonly EventWaitHandle? activation;
         private readonly RegisteredWaitHandle? listening;
 
         private StoreLock(FileStream ownership, EventWaitHandle? activation, Action activate)
         {
             this.ownership = ownership;
+            identity = FileIdentity.Of(ownership.SafeFileHandle);
             this.activation = activation;
             if (activation is not null)
                 listening = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => activate(), null, Timeout.Infinite, executeOnlyOnce: false);
@@ -148,6 +165,9 @@ public sealed class SingleInstance : IDisposable
             }
         }
 
+        /// <summary>Whether the lock file of <paramref name="storePath"/> is the file this lock holds, however it is spelled.</summary>
+        public bool Owns(string storePath) => identity is not null && FileIdentity.Of(storePath + ".lock") == identity;
+
         public void Dispose()
         {
             listening?.Unregister(null);
@@ -156,6 +176,30 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
+    /// <summary>The volume and file ID that name one file whatever path reaches it.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct FileIdentity(ulong Volume, ulong IdLow, ulong IdHigh)
+    {
+        private const int FileIdInfo = 18;
+
+        /// <summary>The identity of the file at <paramref name="path"/>, or <c>null</c> when it cannot be opened or read.</summary>
+        /// <remarks>Opened without read or write access, which no sharing mode refuses, so a held lock file can be compared.</remarks>
+        public static FileIdentity? Of(string path)
+        {
+            using SafeFileHandle file = CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
+            return file.IsInvalid ? null : Of(file);
+        }
+
+        public static FileIdentity? Of(SafeFileHandle file) =>
+            GetFileInformationByHandleEx(file, FileIdInfo, out FileIdentity identity, Marshal.SizeOf<FileIdentity>()) ? identity : null;
+    }
+
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, IntPtr security, FileMode mode, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, out FileIdentity info, int size);
 }

@@ -44,7 +44,7 @@ public partial class App : Application
             return;
         }
 
-        var store = requestedStorePath is null ? ProtectedWorkspacePreferencesStore.CreateDefault()
+        var store = requestedStorePath is null ? ProtectedWorkspacePreferencesStore.CreateDefault(_instance)
             : new ProtectedWorkspacePreferencesStore(requestedStorePath);
         _serviceProvider = CreateServices(store);
         var window = _serviceProvider.GetRequiredService<InvestigationWindow>();
