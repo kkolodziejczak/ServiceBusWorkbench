@@ -15,12 +15,16 @@ public sealed class ReplayObservationTests
         var browser = new Browser(EntitySnapshot(true, Queue("orders"), Topic("events"),
             Subscription("billing", "events"), Subscription("fulfillment", "events")));
         var service = new InMemoryMessageService();
-        ReplayObservationBatch batch = await CheckAsync(browser, service, [("replay-32", queue), ("replay-32", Events)], 100);
+        ReplayObservationBatch batch = await CheckAsync(browser, service, [new("replay-32", queue), new("replay-32", Events)], 100);
 
-        ReplayObservation observation = Assert.Single(batch.Observations).Value;
-        Assert.True(observation.IsComplete);
-        Assert.Empty(observation.Locations);
-        Assert.Null(observation.Limitation);
+        Assert.Equal(2, batch.Observations.Count);
+        foreach (ReplayObservation observation in batch.Observations.Values)
+        {
+            Assert.True(observation.IsComplete);
+            Assert.Empty(observation.Locations);
+            Assert.Null(observation.Limitation);
+            Assert.True(observation.SourceCount > 0);
+        }
         Assert.Contains(service.Calls, call => call.Address == queue && call.Bucket == MessageBucket.Active);
         Assert.Contains(service.Calls, call => call.Address == queue && call.Bucket == MessageBucket.DeadLetter);
         Assert.Contains(service.Calls, call => call.Address == billing && call.Bucket == MessageBucket.Active);
@@ -28,7 +32,6 @@ public sealed class ReplayObservationTests
         Assert.Contains(service.Calls, call => call.Address == fulfillment && call.Bucket == MessageBucket.Active);
         Assert.Contains(service.Calls, call => call.Address == fulfillment && call.Bucket == MessageBucket.DeadLetter);
         Assert.DoesNotContain(service.Calls, call => call.Address.Kind == EntityKind.Topic);
-        Assert.True(observation.SourceCount > 0);
     }
 
     [Theory]
@@ -54,7 +57,7 @@ public sealed class ReplayObservationTests
             service.Add(queue, MessageBucket.DeadLetter, [copy, .. deadLetters]);
         };
 
-        ReplayObservation observation = (await CheckAsync(browser, service, [(replayId, queue)], 1000)).Observations[replayId];
+        ReplayObservation observation = (await CheckAsync(browser, service, [new(replayId, queue)], 1000)).Observations[Target(replayId)];
 
         Assert.True(observation.IsComplete);
         ReplayLocation location = Assert.Single(observation.Locations);
@@ -72,7 +75,7 @@ public sealed class ReplayObservationTests
         var service = new InMemoryMessageService();
         service.Add(queue, MessageBucket.Active, Message(replayId, 5));
         service.Add(queue, MessageBucket.DeadLetter, Message(replayId, 9));
-        ReplayObservation observation = (await CheckAsync(browser, service, [(replayId, queue)], 100)).Observations[replayId];
+        ReplayObservation observation = (await CheckAsync(browser, service, [new(replayId, queue)], 100)).Observations[Target(replayId)];
 
         Assert.True(observation.IsComplete);
         Assert.Contains(observation.Locations, location => location.Source == queue && location.Bucket == MessageBucket.Active);
@@ -85,7 +88,7 @@ public sealed class ReplayObservationTests
     {
         var browser = new Browser(EntitySnapshot(false, Queue("orders")), "Subscription discovery was incomplete.");
         ReplayObservation observation = Assert.Single((await CheckAsync(browser, new InMemoryMessageService(),
-            [("replay-32", Orders)], 100)).Observations).Value;
+            [new("replay-32", Orders)], 100)).Observations).Value;
 
         Assert.False(observation.IsComplete);
         Assert.Empty(observation.Locations);
@@ -97,7 +100,7 @@ public sealed class ReplayObservationTests
     {
         var browser = new Browser(EntitySnapshot(true, Queue("orders")), "Discovery unavailable.");
         ReplayObservation observation = Assert.Single((await CheckAsync(browser, new InMemoryMessageService(),
-            [("replay-32", Orders)], 100)).Observations).Value;
+            [new("replay-32", Orders)], 100)).Observations).Value;
 
         Assert.False(observation.IsComplete);
         Assert.Empty(observation.Locations);
@@ -111,7 +114,7 @@ public sealed class ReplayObservationTests
         var browser = new Browser(EntitySnapshot(true, Queue("orders")));
         var service = new InMemoryMessageService();
         service.Add(queue, MessageBucket.Active, Message("unrelated-1", 1), Message("unrelated-2", 2));
-        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [("replay-32", queue)], 1)).Observations).Value;
+        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [new("replay-32", queue)], 1)).Observations).Value;
 
         Assert.False(observation.IsComplete);
         Assert.Equal(1, observation.ScannedDeliveries);
@@ -125,7 +128,7 @@ public sealed class ReplayObservationTests
         EntityAddress queue = new(EntityKind.Queue, "orders");
         var browser = new Browser(EntitySnapshot(true, Queue("orders")));
         var service = new InMemoryMessageService { Delay = TimeSpan.FromMilliseconds(250) };
-        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [("replay-32", queue)], 100,
+        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [new("replay-32", queue)], 100,
             TimeSpan.FromMilliseconds(30))).Observations).Value;
 
         Assert.False(observation.IsComplete);
@@ -139,7 +142,7 @@ public sealed class ReplayObservationTests
         EntityAddress queue = new(EntityKind.Queue, "orders");
         var browser = new Browser(EntitySnapshot(true, Queue("orders")));
         var service = new InMemoryMessageService { Failure = (queue, MessageBucket.DeadLetter) };
-        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [("replay-32", queue)], 100)).Observations).Value;
+        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [new("replay-32", queue)], 100)).Observations).Value;
 
         Assert.False(observation.IsComplete);
         Assert.Empty(observation.Locations);
@@ -160,22 +163,22 @@ public sealed class ReplayObservationTests
             Message("different-id", 3, correlationId: hostileId),
             Message("fake", 4));
         service.Add(queue, MessageBucket.DeadLetter, Message(secondId, 5));
-        ReplayObservationBatch batch = await CheckAsync(browser, service, [(hostileId, queue), (secondId, queue)], 100);
+        ReplayObservationBatch batch = await CheckAsync(browser, service, [new(hostileId, queue), new(secondId, queue)], 100);
 
         Assert.Equal(2, batch.Observations.Count);
-        Assert.True(batch.Observations[hostileId].IsComplete);
-        var hostileLocation = Assert.Single(batch.Observations[hostileId].Locations);
+        Assert.True(batch.Observations[Target(hostileId)].IsComplete);
+        var hostileLocation = Assert.Single(batch.Observations[Target(hostileId)].Locations);
         Assert.Equal(queue, hostileLocation.Source);
         Assert.Equal(MessageBucket.Active, hostileLocation.Bucket);
-        Assert.True(batch.Observations[secondId].IsComplete);
-        var secondLocation = Assert.Single(batch.Observations[secondId].Locations);
+        Assert.True(batch.Observations[Target(secondId)].IsComplete);
+        var secondLocation = Assert.Single(batch.Observations[Target(secondId)].Locations);
         Assert.Equal(queue, secondLocation.Source);
         Assert.Equal(MessageBucket.DeadLetter, secondLocation.Bucket);
-        Assert.DoesNotContain(batch.Observations.Keys, id => id == "fake" || id == hostileId + "-suffix");
+        Assert.DoesNotContain(batch.Observations.Keys, key => key.MessageId == "fake" || key.MessageId == hostileId + "-suffix");
     }
 
     [Fact]
-    public async Task Found_replay_id_reports_every_queue_subscription_and_bucket_sibling()
+    public async Task Each_destination_lists_only_its_own_copies_of_a_replay_id_in_every_subscription_and_bucket()
     {
         const string replayId = "order-42-replay-3";
         EntityAddress queue = new(EntityKind.Queue, "orders");
@@ -187,12 +190,13 @@ public sealed class ReplayObservationTests
         service.Add(queue, MessageBucket.Active, Message(replayId, 1));
         service.Add(billing, MessageBucket.Active, Message(replayId, 2));
         service.Add(fulfillment, MessageBucket.DeadLetter, Message(replayId, 3));
-        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [(replayId, queue), (replayId, Events)], 100))
-            .Observations).Value;
+        var batch = await CheckAsync(browser, service, [new(replayId, queue), new(replayId, Events)], 100);
 
+        // The same ID in the queue is not a copy of the topic replay, nor the other way round.
+        Assert.Equal(queue, Assert.Single(batch.Observations[Target(replayId, queue)].Locations).Source);
+        ReplayObservation observation = batch.Observations[Target(replayId, Events)];
         Assert.True(observation.IsComplete);
-        Assert.Equal(3, observation.Locations.Count);
-        Assert.Contains(observation.Locations, location => location.Source == queue && location.Bucket == MessageBucket.Active);
+        Assert.Equal(2, observation.Locations.Count);
         Assert.Contains(observation.Locations, location => location.Source == billing && location.Bucket == MessageBucket.Active);
         Assert.Contains(observation.Locations, location => location.Source == fulfillment && location.Bucket == MessageBucket.DeadLetter);
         Assert.All(observation.Locations.Where(location => location.Bucket == MessageBucket.Active),
@@ -221,7 +225,7 @@ public sealed class ReplayObservationTests
         var browser = new Browser(EntitySnapshot(true, Queue("orders")));
         var service = new InMemoryMessageService();
         service.Add(queue, MessageBucket.Active, MessageProjection.Create(Received("state-observed", 21, state)));
-        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [("state-observed", queue)], 100))
+        ReplayObservation observation = Assert.Single((await CheckAsync(browser, service, [new("state-observed", queue)], 100))
             .Observations).Value;
 
         Assert.True(observation.IsComplete);
@@ -235,7 +239,7 @@ public sealed class ReplayObservationTests
         var browser = new Browser(EntitySnapshot(true, Queue("orders"), Topic("events"), Subscription("billing", "events"),
             Subscription("shipping", "events"), Topic("audit"), Subscription("archive", "audit")));
         var service = new InMemoryMessageService();
-        var scan = new ReplayStatusScan(browser, service, [("replay-1", events)], 12);
+        var scan = new ReplayStatusScan(browser, service, [new("replay-1", events)], 12);
 
         var batch = await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
 
@@ -256,29 +260,29 @@ public sealed class ReplayObservationTests
         var starts = new List<long?>();
         service.AfterPeek = (_, bucket, from) => { if (bucket == MessageBucket.Active) starts.Add(from); };
         var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service,
-            [("replay-1", orders), ("replay-2", orders)], 12);
+            [new("replay-1", orders), new("replay-2", orders)], 12);
         var progress = new List<int>();
 
         var first = await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), new SynchronousProgress(progress.Add), CancellationToken.None);
 
-        Assert.False(first.Observations["replay-1"].IsComplete);
-        Assert.Contains("search budgets", first.Observations["replay-1"].Limitation);
-        Assert.Single(first.Observations["replay-1"].Locations);
-        Assert.Empty(first.Observations["replay-2"].Locations);
+        Assert.False(first.Observations[Target("replay-1")].IsComplete);
+        Assert.Contains("search budgets", first.Observations[Target("replay-1")].Limitation);
+        Assert.Single(first.Observations[Target("replay-1")].Locations);
+        Assert.Empty(first.Observations[Target("replay-2")].Locations);
         Assert.Equal(200, scan.ScannedDeliveries);
-        Assert.True(scan.CanContinue([("replay-2", orders)], 12));
+        Assert.True(scan.CanContinue([new("replay-2", orders), new("replay-1", orders)], 12));
         starts.Clear();
 
         var second = await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), new SynchronousProgress(progress.Add), CancellationToken.None);
 
         Assert.All(starts, start => Assert.True(start > 200));
-        Assert.True(second.Observations["replay-1"].IsComplete);
-        Assert.Equal(MessageBucket.Active, Assert.Single(second.Observations["replay-1"].Locations).Bucket);
-        Assert.Equal(MessageBucket.DeadLetter, Assert.Single(second.Observations["replay-2"].Locations).Bucket);
-        Assert.Equal(251, second.Observations["replay-2"].ScannedDeliveries);
+        Assert.True(second.Observations[Target("replay-1")].IsComplete);
+        Assert.Equal(MessageBucket.Active, Assert.Single(second.Observations[Target("replay-1")].Locations).Bucket);
+        Assert.Equal(MessageBucket.DeadLetter, Assert.Single(second.Observations[Target("replay-2")].Locations).Bucket);
+        Assert.Equal(251, second.Observations[Target("replay-2")].ScannedDeliveries);
         Assert.Equal(251, progress[^1]);
         Assert.Equal(progress.Order(), progress);
-        Assert.False(scan.CanContinue([("replay-2", orders)], 12));
+        Assert.False(scan.CanContinue([new("replay-2", orders), new("replay-1", orders)], 12));
     }
 
     [Fact]
@@ -287,14 +291,15 @@ public sealed class ReplayObservationTests
         EntityAddress orders = new(EntityKind.Queue, "orders");
         var service = new InMemoryMessageService();
         service.Add(orders, MessageBucket.Active, Enumerable.Range(1, 150).Select(sequence => Message($"m-{sequence}", sequence)).ToArray());
-        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [("replay-1", orders)], 12);
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [new("replay-1", orders)], 12);
 
         await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
 
-        Assert.True(scan.CanContinue([("replay-1", orders)], 12));
-        Assert.False(scan.CanContinue([("replay-1", orders)], 13));
-        Assert.False(scan.CanContinue([("replay-1", orders), ("replay-9", orders)], 12));
-        Assert.False(scan.CanContinue([("replay-1", new EntityAddress(EntityKind.Queue, "payments"))], 12));
+        Assert.True(scan.CanContinue([new("replay-1", orders)], 12));
+        Assert.False(scan.CanContinue([new("replay-1", orders)], 13));
+        Assert.False(scan.CanContinue([new("replay-1", orders), new("replay-9", orders)], 12));
+        Assert.False(scan.CanContinue([new("replay-1", orders) { Lineage = new(Guid.NewGuid(), 1) }], 12));
+        Assert.False(scan.CanContinue([new("replay-1", new EntityAddress(EntityKind.Queue, "payments"))], 12));
     }
 
     [Fact]
@@ -303,15 +308,15 @@ public sealed class ReplayObservationTests
         EntityAddress orders = new(EntityKind.Queue, "orders");
         var service = new InMemoryMessageService { Failure = (orders, MessageBucket.Active) };
         service.Add(orders, MessageBucket.DeadLetter, Message("replay-1", 4));
-        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [("replay-1", orders)], 12);
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [new("replay-1", orders)], 12);
 
         var batch = await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
 
-        var observation = batch.Observations["replay-1"];
+        var observation = batch.Observations[Target("replay-1")];
         Assert.False(observation.IsComplete);
         Assert.Equal(MessageBucket.DeadLetter, Assert.Single(observation.Locations).Bucket);
         Assert.Equal(1, service.Calls.Count(call => call.Bucket == MessageBucket.Active));
-        Assert.False(scan.CanContinue([("replay-1", orders)], 12));
+        Assert.False(scan.CanContinue([new("replay-1", orders)], 12));
     }
 
     [Fact]
@@ -322,14 +327,14 @@ public sealed class ReplayObservationTests
         ExplorerMessage[] deadLetters = Enumerable.Range(1, 100).Select(sequence => Message($"dead-{sequence}", sequence)).ToArray();
         service.Add(Orders, MessageBucket.Active, active);
         service.Add(Orders, MessageBucket.DeadLetter, [.. deadLetters, Message("replay-1", 140)]);
-        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [("replay-1", Orders)], 12);
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [new("replay-1", Orders)], 12);
         // The first press reads all of Active and the start of the DLQ.
         await scan.ContinueAsync(160, TimeSpan.FromMinutes(1), null, CancellationToken.None);
         // Between the presses someone resubmits the copy from the DLQ to Active, which this scan has already read.
         service.Add(Orders, MessageBucket.DeadLetter, deadLetters);
         service.Add(Orders, MessageBucket.Active, [.. active, Message("replay-1", 500)]);
 
-        var observation = (await scan.ContinueAsync(160, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations["replay-1"];
+        var observation = (await scan.ContinueAsync(160, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations[Target("replay-1")];
 
         Assert.True(scan.IsFinished);
         Assert.False(observation.IsAbsent);
@@ -341,10 +346,10 @@ public sealed class ReplayObservationTests
     public async Task A_press_that_could_not_discover_does_not_split_the_reads_of_the_next_one()
     {
         var browser = new FlakyBrowser(EntitySnapshot(true, Queue("orders")));
-        var scan = new ReplayStatusScan(browser, new InMemoryMessageService(), [("replay-1", Orders)], 12);
-        Assert.False((await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations["replay-1"].IsComplete);
+        var scan = new ReplayStatusScan(browser, new InMemoryMessageService(), [new("replay-1", Orders)], 12);
+        Assert.False((await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations[Target("replay-1")].IsComplete);
 
-        var observation = (await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations["replay-1"];
+        var observation = (await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations[Target("replay-1")];
 
         Assert.True(observation.IsAbsent);
     }
@@ -366,13 +371,13 @@ public sealed class ReplayObservationTests
     {
         EntityAddress payments = new(EntityKind.Queue, "payments");
         var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), new InMemoryMessageService(),
-            [("replay-1", payments), ("replay-2", Orders)], 12);
+            [new("replay-1", payments), new("replay-2", Orders)], 12);
 
         var batch = await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
 
-        Assert.False(batch.Observations["replay-1"].IsComplete);
-        Assert.Contains("payments", batch.Observations["replay-1"].Limitation);
-        Assert.True(batch.Observations["replay-2"].IsAbsent);
+        Assert.False(batch.Observations[Target("replay-1", payments)].IsComplete);
+        Assert.Contains("payments", batch.Observations[Target("replay-1", payments)].Limitation);
+        Assert.True(batch.Observations[Target("replay-2")].IsAbsent);
     }
 
     [Fact]
@@ -381,8 +386,8 @@ public sealed class ReplayObservationTests
         var service = new InMemoryMessageService();
         service.Add(Orders, MessageBucket.Active, Message("replay-1", 5), Message("replay-1", 9));
 
-        var observation = (await CheckAsync(new Browser(EntitySnapshot(true, Queue("orders"))), service, [("replay-1", Orders)], 100))
-            .Observations["replay-1"];
+        var observation = (await CheckAsync(new Browser(EntitySnapshot(true, Queue("orders"))), service, [new("replay-1", Orders)], 100))
+            .Observations[Target("replay-1")];
 
         Assert.Equal([5L, 9L], observation.Locations.Select(location => location.SequenceNumber));
     }
@@ -393,20 +398,69 @@ public sealed class ReplayObservationTests
         var service = new InMemoryMessageService();
         service.Add(Orders, MessageBucket.Active, Enumerable.Range(1, 250)
             .Select(sequence => Message(sequence == 50 ? "replay-1" : $"other-{sequence}", sequence)).ToArray());
-        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [("replay-1", Orders)], 12);
-        Assert.Single((await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations["replay-1"].Locations);
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service, [new("replay-1", Orders)], 12);
+        Assert.Single((await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations[Target("replay-1")].Locations);
 
         scan.ForgetDeleted([new MessageDelivery(new DeliveryIdentity(12, Orders, MessageBucket.DeadLetter, 50), Message("replay-1", 50))]);
-        var observation = (await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations["replay-1"];
+        var observation = (await scan.ContinueAsync(200, TimeSpan.FromMinutes(1), null, CancellationToken.None)).Observations[Target("replay-1")];
 
         Assert.Empty(observation.Locations);
+    }
+
+    [Fact]
+    public async Task A_paused_scan_does_not_continue_for_a_narrower_check_so_that_check_can_prove_absence_in_one_press()
+    {
+        var service = new InMemoryMessageService();
+        service.Add(Orders, MessageBucket.Active, Enumerable.Range(1, 150).Select(sequence => Message($"m-{sequence}", sequence)).ToArray());
+        var scan = new ReplayStatusScan(new Browser(EntitySnapshot(true, Queue("orders"))), service,
+            [new("replay-1", Orders), new("replay-2", Orders)], 12);
+
+        await scan.ContinueAsync(100, TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.True(scan.CanContinue([new("replay-2", Orders), new("replay-1", Orders)], 12));
+        Assert.False(scan.CanContinue([new("replay-1", Orders)], 12));
+    }
+
+    [Fact]
+    public async Task With_a_lineage_only_a_message_whose_lineage_names_the_attempt_is_its_copy()
+    {
+        var lineage = new ReplayCopyLineage(Guid.NewGuid(), 2);
+        var service = new InMemoryMessageService();
+        service.Add(Orders, MessageBucket.Active,
+            Message("replay-1", 1),
+            Message("replay-1", 2, properties: Lineage(lineage.FamilyId, 1)),
+            Message("replay-1", 3, properties: Lineage(Guid.NewGuid(), 2)),
+            Message("replay-1", 4, properties: new() { [ReplayLineage.FamilyProperty] = "not a family" }),
+            Message("replay-1", 5, properties: Lineage(lineage.FamilyId, 2)));
+        service.Add(Orders, MessageBucket.DeadLetter, Message("replay-1", 6, properties: Lineage(lineage.FamilyId, 2, former: true)));
+        var target = new ReplayStatusTarget("replay-1", Orders, lineage);
+
+        var observation = (await CheckAsync(new Browser(EntitySnapshot(true, Queue("orders"))), service, [target], 100)).Observations[target];
+
+        Assert.True(observation.IsComplete);
+        Assert.Equal([5L, 6L], observation.Locations.Select(location => location.SequenceNumber));
+    }
+
+    private static Dictionary<string, object?> Lineage(Guid familyId, long attempt, bool former = false)
+    {
+        string prefix = former ? "sbe-explorer.replay." : "sb-workbench.replay.";
+        return new()
+        {
+            [prefix + "family"] = familyId.ToString("N"),
+            [prefix + "root"] = new string('A', 64),
+            [prefix + "original-id"] = "order-1",
+            [prefix + "source"] = System.Text.Json.JsonSerializer.Serialize(Orders),
+            [prefix + "attempt"] = attempt
+        };
     }
 
     private static readonly EntityAddress Orders = new(EntityKind.Queue, "orders");
     private static readonly EntityAddress Events = new(EntityKind.Topic, "events");
 
+    private static ReplayStatusTarget Target(string messageId, EntityAddress? destination = null) => new(messageId, destination ?? Orders);
+
     private static Task<ReplayObservationBatch> CheckAsync(Browser browser, InMemoryMessageService service,
-        IEnumerable<(string, EntityAddress)> replays, int maxDeliveries, TimeSpan? timeBudget = null) =>
+        IEnumerable<ReplayStatusTarget> replays, int maxDeliveries, TimeSpan? timeBudget = null) =>
         new ReplayStatusScan(browser, service, replays, 12)
             .ContinueAsync(maxDeliveries, timeBudget ?? TimeSpan.FromMinutes(1), null, CancellationToken.None);
 
@@ -428,9 +482,10 @@ public sealed class ReplayObservationTests
             new EntityCountObservation(new(0, CountAvailability.Known), new(0, CountAvailability.Known),
                 new(0, CountAvailability.Known)));
 
-    private static ExplorerMessage Message(string id, long sequence, string? correlationId = null) => new(
+    private static ExplorerMessage Message(string id, long sequence, string? correlationId = null,
+        Dictionary<string, object?>? properties = null) => new(
         id, sequence, id, id.Length, null, null, 0, "application/json", correlationId, null, id,
-        new Dictionary<string, object?>(), new Dictionary<string, object?>());
+        properties ?? new Dictionary<string, object?>(), new Dictionary<string, object?>());
 
     private static ServiceBusReceivedMessage Received(string id, long sequence, ServiceBusMessageState state) =>
         ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("state"), messageId: id,

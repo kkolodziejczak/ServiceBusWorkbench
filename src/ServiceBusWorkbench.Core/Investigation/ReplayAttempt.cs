@@ -6,7 +6,7 @@ public enum ReplaySendStatus { Confirmed, Uncertain, NotSent }
 public enum ReplaySendFailure { None, Cancelled, Timeout, Authorization, EntityUnavailable, ServiceBusy, QuotaExceeded, Transport, Unknown }
 
 /// <summary>Durable replay identity, without message bodies or connection credentials.</summary>
-public sealed record ReplayAttempt(Guid AttemptId, string ProfileId, string NamespaceFingerprint,
+public sealed partial record ReplayAttempt(Guid AttemptId, string ProfileId, string NamespaceFingerprint,
     ReplayReservation Reservation, EntityAddress OriginalSource, long OriginalSequenceNumber,
     string OriginalFingerprint, string OriginalMessageId, DateTimeOffset RequestedAtUtc,
     ReplaySendStatus SendStatus, DateTimeOffset? SentAtUtc = null)
@@ -20,36 +20,6 @@ public sealed record ReplayAttempt(Guid AttemptId, string ProfileId, string Name
     /// recorded count an observation that lists a location.
     /// </summary>
     public bool CopySeen { get => copySeen || Observation is { Locations.Count: > 0 }; init => copySeen = value; }
-
-    /// <summary>
-    /// When the time to live of the first of the active copies the last sighting listed ends: copies in different
-    /// subscriptions can expire at different times, and any one expiring makes absence ambiguous. <c>null</c> when the
-    /// copies were last seen in the DLQ, were deleted, or were never seen with one.
-    /// </summary>
-    public DateTimeOffset? CopyExpiresAtUtc { get; init; }
-
-    /// <summary>
-    /// The copy was seen once and the latest complete check no longer finds it, so it left its destination. Only this
-    /// absence counts: a copy never seen may never have arrived, such as a topic replay no subscription took, and a copy
-    /// whose time to live ended before the check may have expired unprocessed.
-    /// </summary>
-    public bool CopyGone => CopySeen && Observation is { IsAbsent: true } && !CopyMayHaveExpired;
-
-    /// <summary>A complete check no longer finds a copy that was seen, but the copy's time to live had ended by then.</summary>
-    public bool CopyMayHaveExpired => CopySeen && Observation is { IsAbsent: true } observation
-        && CopyExpiresAtUtc is { } expires && expires <= observation.CheckedAtUtc;
-
-    /// <summary>This attempt with a new observation, remembering that its copy was seen and when that copy expires.</summary>
-    public ReplayAttempt Observed(ReplayObservation observation) => this with
-    {
-        CopySeen = CopySeen,
-        Observation = observation,
-        CopyExpiresAtUtc = observation.Locations.Count == 0 ? CopyExpiresAtUtc
-            : Expiry(observation.Locations)
-    };
-
-    /// <summary>The earliest time to live among these copies; DLQ copies and copies saved without one have none.</summary>
-    public static DateTimeOffset? Expiry(IEnumerable<ReplayLocation> locations) => locations.Min(location => location.ExpiresAtUtc);
 
     public ReplayOriginalStatus OriginalStatus { get; init; }
     public bool HiddenFromHistory { get; init; }
@@ -71,6 +41,7 @@ public sealed record ReplayAttempt(Guid AttemptId, string ProfileId, string Name
         ReplayLineage.ValidateFamily(Reservation.Family);
         _ = ReplayLineage.Destination(OriginalSource);
         Observation?.Validate();
+        ValidateCopies();
     }
 
     private static bool IsFingerprint(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);

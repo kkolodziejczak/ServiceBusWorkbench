@@ -107,7 +107,7 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
         return current is not null && !current.HiddenFromHistory
             && current.ProfileId == profileId && current.NamespaceFingerprint == broker
             && current.SendStatus != ReplaySendStatus.NotSent
-            && current.Observation is { IsComplete: true, IsAbsent: true };
+            && current.CopyGone;
     }
 
     internal const string OutcomeNotSaved = "The replay outcome could not be saved. History remains uncertain; check the broker before retrying.";
@@ -155,42 +155,19 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
     }
 
     /// <summary>
-    /// A replay leaves the history when its latest check was complete and saw only the copies now deleted; otherwise it
-    /// stays and stops listing the deleted copy, since a never-checked or partly checked topic replay may have copies in
-    /// other subscriptions. The attempt is only hidden, so its lineage still guards cleanup. Deleting a copy also proves it
-    /// was seen and that it did not expire, so only the copies still listed keep an expiry; a paused status check forgets
-    /// it, so continuing does not list it again.
+    /// Records confirmed deletes of replay copies on their own attempts (DEC-070, DEC-083). The attempt is only hidden, so
+    /// its lineage still guards cleanup; a paused status check forgets the deleted copies, so continuing does not list them
+    /// again.
     /// </summary>
     private ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string profileId, string broker,
         IEnumerable<MessageDelivery> deleted)
     {
         var deletedCopies = deleted.ToArray();
         statusScan?.ForgetDeleted(deletedCopies);
-        var copies = deletedCopies.ToLookup(delivery => delivery.Message.MessageId, StringComparer.Ordinal);
-        return attempts.Select(attempt =>
-        {
-            if (attempt.ProfileId != profileId || attempt.NamespaceFingerprint != broker || attempt.HiddenFromHistory
-                || attempt.SendStatus == ReplaySendStatus.NotSent) return attempt;
-            var destination = ReplayLineage.Destination(attempt.OriginalSource);
-            var gone = copies[attempt.Reservation.MessageId]
-                .Where(copy => ReplayLineage.Destination(copy.Identity.Source) == destination).ToArray();
-            if (gone.Length == 0) return attempt;
-            var seen = attempt with { CopySeen = true, CopyExpiresAtUtc = null };
-            if (attempt.Observation is not { } observation) return seen;
-            var remaining = observation.Locations.Where(location => !gone.Any(copy => IsDeletedCopy(location, copy))).ToArray();
-            return seen with
-            {
-                Observation = observation with { Locations = remaining },
-                CopyExpiresAtUtc = ReplayAttempt.Expiry(remaining),
-                HiddenFromHistory = remaining.Length == 0 && observation.IsComplete
-            };
-        }).ToArray();
+        return attempts.Select(attempt => attempt.ProfileId != profileId || attempt.NamespaceFingerprint != broker
+            || attempt.HiddenFromHistory || attempt.SendStatus == ReplaySendStatus.NotSent
+                ? attempt : attempt.CopiesDeleted(deletedCopies)).ToArray();
     }
-
-    // A location is the deleted copy when it has its sequence number in its source, in either bucket: a copy seen active
-    // may have been dead-lettered since. A location saved without a sequence number is matched by its DLQ source.
-    private static bool IsDeletedCopy(ReplayLocation location, MessageDelivery copy) => location.Source == copy.Identity.Source
-        && (location.SequenceNumber is { } sequence ? sequence == copy.Identity.SequenceNumber : location.Bucket == MessageBucket.DeadLetter);
 
     private static ReplayOriginalStatus OriginalStatusAfterDelete(DlqDeleteStatus status) => status switch
     {

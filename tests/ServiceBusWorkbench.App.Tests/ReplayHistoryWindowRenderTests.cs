@@ -32,7 +32,8 @@ public sealed partial class ReplayWindowsTests
         ReplayAttempt attempt = preferences.ReplayAttempts[0] with
         {
             SendStatus = ReplaySendStatus.Confirmed, SentAtUtc = DateTimeOffset.UtcNow, SendFailure = ReplaySendFailure.None,
-            CopySeen = seen, Observation = new ReplayObservation(DateTimeOffset.UtcNow, true, 1, 4, [])
+            CopySeen = seen, Observation = new ReplayObservation(DateTimeOffset.UtcNow, true, 1, 4, []),
+            Copies = seen ? [new ReplayCopy(preferences.ReplayAttempts[0].OriginalSource, 9, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)] : []
         };
 
         ReplayHistoryRow row = new(attempt, preferences);
@@ -732,7 +733,11 @@ public sealed partial class ReplayWindowsTests
             ReplayFamilies = new Dictionary<string, IReadOnlyList<ReplayFamilyState>> { ["replay-windows"] = [family, topicFamily] },
             ReplayAttempts =
             [
-                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, uncertainObservation) with { SendFailure = ReplaySendFailure.Timeout, CopySeen = true },
+                Create("replay-uncertain", 3, ReplaySendStatus.Uncertain, uncertainObservation) with
+                {
+                    SendFailure = ReplaySendFailure.Timeout, CopySeen = true,
+                    Copies = [new ReplayCopy(FakeMessages.Queue, 40, MessageBucket.DeadLetter, null, ReplayCopyState.Gone)]
+                },
                 Create("replay-not-sent", 2, ReplaySendStatus.NotSent, null),
                 Create("replay-incomplete", 1, ReplaySendStatus.Confirmed, incompleteObservation),
                 Create("replay-mixed", 4, ReplaySendStatus.Confirmed, mixedObservation),

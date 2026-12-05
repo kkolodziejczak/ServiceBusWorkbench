@@ -109,7 +109,11 @@ public sealed record ReplayHistoryRow(ReplayAttempt Attempt, WorkspacePreference
     private const string NeverSeen = "Never seen";
     private const string NeverSeenReason = "The replay was never seen in its destination.";
     private const string MayHaveExpired = "May have expired";
-    private string MayHaveExpiredReason => $"Its time to live ended {Format(Attempt.CopyExpiresAtUtc!.Value)}, before this check.";
+    private string MayHaveExpiredReason =>
+        Attempt.Copies.Where(copy => copy.State == ReplayCopyState.MayHaveExpired).Min(copy => copy.ExpiresAtUtc) is { } ended
+            ? $"Its time to live ended {Format(ended)}, before this check."
+        : Attempt.UnseenCopies is not null ? "A copy in another subscription may have expired before this check."
+        : "It was seen before the app recorded time to live, so its absence does not prove it was processed.";
 
     /// <summary>User-facing text for the allowlisted failure category saved with an attempt; never exception text.</summary>
     private static string Describe(ReplaySendFailure failure) => failure switch
