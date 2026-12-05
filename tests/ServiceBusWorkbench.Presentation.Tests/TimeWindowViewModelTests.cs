@@ -379,7 +379,59 @@ public sealed class TimeWindowViewModelTests
 
         await fixture.Workspace.Browse.LoadPagesAsync(_ => true, CancellationToken.None);
         Assert.Equal(160, fixture.Rows.Count);
-        Assert.Equal((3, 3), (filtered, drawn)); // Two more pages: 100 to 150, then the last 10.
+        Assert.Equal((2, 2), (filtered, drawn)); // Two more pages in one load, 100 to 150 and the last 10: once, at its end.
+    }
+
+    [Fact]
+    public async Task Apply_over_many_pages_filters_and_draws_once_while_its_count_follows_every_page()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync();
+        await using var _ = fixture;
+        fixture.Peeks.DeadLetters = Runs([.. Enumerable.Range(0, 24)]); // 960 messages: 20 pages.
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        var filters = new MessageListFilterViewModel(fixture.Workspace);
+        var windows = new TimeWindowViewModel(fixture.Workspace, filters);
+        windows.Picker.Choose(new(At(10, 0), At(10, 39)));
+        int filtered = 0, drawn = 0, summarized = 0;
+        var loading = new List<int>();
+        filters.Applied += () => filtered++;
+        windows.Picker.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TimeWindowPicker.Bars)) drawn++; };
+        fixture.Workspace.Browse.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MessageBrowseWorkflow.CountSummary)) summarized++;
+        };
+        windows.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(windows.Loaded) && windows.IsLoading) loading.Add(windows.Loaded); };
+
+        await windows.ApplyAsync();
+
+        Assert.Equal(960, fixture.Rows.Count);
+        Assert.Equal(Enumerable.Range(1, 20).Select(page => Math.Min(960, page * 50)), loading);
+        Assert.Equal((1, 1, 1), (filtered, drawn, summarized));
+        Assert.Equal(Enumerable.Range(401, 40).Select(sequence => (long)sequence), Checked(fixture)); // The run at 10:00.
+    }
+
+    [Fact]
+    public async Task Messages_a_filter_hides_stay_hidden_while_a_load_adds_them()
+    {
+        var fixture = await WorkspaceFixture.OpenAsync();
+        await using var _ = fixture;
+        fixture.Peeks.DeadLetters = Runs(10, 13, 15, 16);
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        var filters = new MessageListFilterViewModel(fixture.Workspace);
+        filters.Bar.BeginAdd();
+        filters.Bar.EditProperty = filters.Bar.Properties.Single(property => property.Id == "system:MessageId");
+        filters.Bar.EditValues.Single(choice => choice.Value == "m-1").IsChecked = true;
+        filters.Bar.Apply();
+        var shownWhileLoading = new List<int>();
+
+        await fixture.Workspace.Browse.LoadPagesAsync(_ =>
+        {
+            shownWhileLoading.Add(fixture.Rows.Count(row => !row.IsFilteredOut));
+            return true;
+        }, CancellationToken.None);
+
+        Assert.Equal([1, 1, 1], shownWhileLoading);
+        Assert.Equal("160 loaded · 1 match", filters.Summary);
     }
 
     [Fact]

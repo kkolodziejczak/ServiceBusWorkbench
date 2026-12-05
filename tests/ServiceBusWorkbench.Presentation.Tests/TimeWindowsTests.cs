@@ -64,7 +64,7 @@ public sealed class TimeWindowsTests
     [Fact]
     public void Ticks_fall_on_round_steps_that_fit_the_range()
     {
-        var ticks = TimeWindows.Ticks(new TimeWindow(At(7, 40), At(16, 20)), 5, TimeSpan.Zero);
+        var ticks = TimeWindows.Ticks(new TimeWindow(At(7, 40), At(16, 20)), 5, TimeZoneInfo.Utc);
 
         Assert.Equal([At(8, 0), At(10, 0), At(12, 0), At(14, 0), At(16, 0)], ticks);
     }
@@ -72,7 +72,7 @@ public sealed class TimeWindowsTests
     [Fact]
     public void Ticks_over_months_fall_on_whole_days_and_stay_within_the_limit()
     {
-        var ticks = TimeWindows.Ticks(new TimeWindow(At(9, 0), At(9, 0, 89)), 6, TimeSpan.Zero);
+        var ticks = TimeWindows.Ticks(new TimeWindow(At(9, 0), At(9, 0, 89)), 6, TimeZoneInfo.Utc);
 
         Assert.InRange(ticks.Count, 2, 6);
         Assert.All(ticks, tick => Assert.Equal(TimeSpan.Zero, tick.TimeOfDay));
@@ -83,7 +83,7 @@ public sealed class TimeWindowsTests
     {
         long before = GC.GetAllocatedBytesForCurrentThread();
 
-        var ticks = TimeWindows.Ticks(new TimeWindow(At(9, 0), At(9, 0).AddYears(10)), 6, TimeSpan.Zero);
+        var ticks = TimeWindows.Ticks(new TimeWindow(At(9, 0), At(9, 0).AddYears(10)), 6, TimeZoneInfo.Utc);
 
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 64 * 1024);
         Assert.InRange(ticks.Count, 2, 6);

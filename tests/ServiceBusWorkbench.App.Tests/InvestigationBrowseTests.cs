@@ -290,6 +290,20 @@ public sealed class InvestigationBrowseTests
     }
 
     [Fact]
+    public async Task Loading_fails_with_a_timeout_that_says_why_when_one_page_takes_longer_than_its_timeout()
+    {
+        var clock = new AdvancingClock();
+        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 300), clock);
+        messages.BeforePeek = () => clock.Advance(TimeSpan.FromSeconds(31));
+
+        var failure = await Assert.ThrowsAsync<TimeoutException>(
+            () => workflow.LoadPagesAsync(_ => true, CancellationToken.None));
+        Assert.Equal("The list could not be loaded further: the broker did not send the next page in time.", failure.Message);
+        Assert.Equal(200, workflow.Messages.Count);
+        Assert.False(workflow.IsBusy);
+    }
+
+    [Fact]
     public async Task A_background_refresh_skips_only_the_watched_entity_whose_page_takes_too_long()
     {
         var clock = new AdvancingClock();

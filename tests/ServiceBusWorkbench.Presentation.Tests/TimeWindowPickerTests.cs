@@ -105,6 +105,28 @@ public sealed class TimeWindowPickerTests
         Assert.Equal(("10:20", "10:20"), (picker.StartLabel, picker.EndLabel));
     }
 
+    private static TimeWindowPicker LocalCentral(params DateTimeOffset[] times) => new(() => times,
+        () => new WorkspacePreferences { TimestampDisplay = TimestampDisplay.Local, DateFormat = DateDisplayFormat.Iso },
+        new MovingClock(At(15, 0)) { Zone = TimeWindowsTests.Central }, _ => { });
+
+    [Fact]
+    public void Hour_ticks_stay_on_round_local_hours_after_the_clocks_go_forward()
+    {
+        // 29 March 2026, 00:30 at UTC+1 to 10:30 at UTC+2; 02:00 does not exist that night.
+        var picker = LocalCentral(new(2026, 3, 29, 0, 30, 0, TimeSpan.FromHours(1)), new(2026, 3, 29, 10, 30, 0, TimeSpan.FromHours(2)));
+
+        Assert.Equal(["04:00", "06:00", "08:00", "10:00"], picker.Ticks.Select(tick => tick.Label));
+    }
+
+    [Fact]
+    public void Day_ticks_fall_on_local_midnights_and_name_each_date_once_after_the_clocks_go_back()
+    {
+        // 25 October 2026 has 25 hours: the clocks go back from UTC+2 to UTC+1.
+        var picker = LocalCentral(new(2026, 10, 23, 12, 0, 0, TimeSpan.Zero), new(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(["2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"], picker.Ticks.Select(tick => tick.Label));
+    }
+
     /// <summary>A clock the test moves; its local zone is UTC unless set.</summary>
     internal sealed class MovingClock(DateTimeOffset now) : TimeProvider
     {

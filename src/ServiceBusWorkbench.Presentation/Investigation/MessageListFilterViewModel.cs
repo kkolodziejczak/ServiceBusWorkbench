@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -21,6 +22,8 @@ public sealed class MessageListFilterViewModel : ObservableObject
         Bar.Changed += Apply;
         workspace.Browse.PropertyChanged += ListChanged;
         workspace.Search.PropertyChanged += ListChanged;
+        workspace.Browse.Messages.CollectionChanged += RowsAdded;
+        workspace.Search.Messages.CollectionChanged += RowsAdded;
         workspace.PropertyChanged += WorkspaceChanged;
     }
 
@@ -71,10 +74,17 @@ public sealed class MessageListFilterViewModel : ObservableObject
             : "";
     }
 
-    // The workflows announce their count summary once per page, refresh or search update, not once per row.
+    // The workflows announce their count summary once per read, refresh or search update, not once per row.
     private void ListChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(InvestigationSurface.CountSummary) or nameof(MessageSearchWorkflow.IsActive)) Apply();
+    }
+
+    // A load of many pages announces the list only when it ends; until then each row it adds is hidden as it arrives.
+    private void RowsAdded(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems is null || !Bar.HasFilters) return;
+        foreach (MessageRow row in e.NewItems) row.IsFilteredOut = !Bar.Matches(id => Text(row, id));
     }
 
     private void WorkspaceChanged(object? sender, PropertyChangedEventArgs e)
