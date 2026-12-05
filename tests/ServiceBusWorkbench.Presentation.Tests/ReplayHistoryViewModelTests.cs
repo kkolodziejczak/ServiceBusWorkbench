@@ -478,6 +478,22 @@ public sealed class ReplayHistoryViewModelTests
     }
 
     [Fact]
+    public void Any_time_removes_the_sent_window_and_keeps_the_rows_it_selected()
+    {
+        var viewModel = Open(SentYesterday());
+        viewModel.TimeWindow.Choose(new(At(10, 5), At(10, 30)));
+        var selected = viewModel.SelectedRows;
+        Assert.NotEmpty(selected);
+
+        viewModel.TimeWindow.Clear(); // The Any time chip.
+
+        Assert.True(viewModel.TimeWindow.AnyTime.IsCurrent);
+        Assert.Equal("Sent (UTC) : Any time", viewModel.TimeWindowPillLabel);
+        Assert.Equal("", viewModel.WindowSummary);
+        Assert.Equal(selected, viewModel.SelectedRows);
+    }
+
+    [Fact]
     public void Filters_offer_the_replay_properties_hide_other_rows_and_leave_them_out_of_windows_and_actions()
     {
         var history = SentYesterday();

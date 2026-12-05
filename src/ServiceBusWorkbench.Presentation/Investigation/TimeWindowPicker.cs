@@ -7,13 +7,12 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 /// <summary>A preset as a button: what it says, the period it selects, and whether it is the window.</summary>
 public sealed record TimeWindowChoice(string Label, TimeWindow Window, bool IsCurrent = false);
 
-/// <summary>The Custom chip after the presets: current when the window is one the user set and no preset.</summary>
-public sealed record TimeWindowCustomChoice(bool IsCurrent)
-{
-    public string Label => "Custom";
-}
+/// <summary>A chip beside the presets that marks how the window was set: Any time before them, current without a window
+/// (Time windows 3), and Custom after them, current when the window is one the user set and no preset.</summary>
+public sealed record TimeWindowChip(string Label, bool IsCurrent);
 
-/// <summary>One bar of the time strip: its height relative to the tallest, and whether it lies in the window.</summary>
+/// <summary>One bar of the time strip: its height relative to the tallest, and whether it lies in the window; without a
+/// window (Any time) every bar does.</summary>
 public sealed record TimeStripBar(double Height, bool InWindow);
 
 /// <summary>A label on the time strip's axis at a fraction of its width.</summary>
@@ -37,7 +36,8 @@ public sealed class TimeWindowPicker : ObservableObject
     private TimeWindow range = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
     private TimeWindow content = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
     private IReadOnlyList<TimeWindowChoice> presets = [];
-    private TimeWindowCustomChoice custom = new(false);
+    private TimeWindowChip anyTime = new("Any time", true);
+    private TimeWindowChip custom = new("Custom", false);
     private IReadOnlyList<TimeStripBar> bars = [];
     private IReadOnlyList<TimeStripTick> ticks = [];
     private string fromText = "", toText = "";
@@ -57,7 +57,9 @@ public sealed class TimeWindowPicker : ObservableObject
 
     public IReadOnlyList<TimeWindowChoice> Presets { get => presets; private set => SetProperty(ref presets, value); }
 
-    public TimeWindowCustomChoice Custom { get => custom; private set => SetProperty(ref custom, value); }
+    public TimeWindowChip AnyTime { get => anyTime; private set => SetProperty(ref anyTime, value); }
+
+    public TimeWindowChip Custom { get => custom; private set => SetProperty(ref custom, value); }
 
     public TimeWindow? Window { get => window; private set => SetProperty(ref window, value); }
 
@@ -133,7 +135,7 @@ public sealed class TimeWindowPicker : ObservableObject
     /// <summary>The day of <paramref name="instant"/> in the display zone, from midnight to midnight.</summary>
     public TimeWindow DayOf(DateTimeOffset instant) => TimeWindows.DayOf(instant, DisplayZone);
 
-    /// <summary>Removes the window without applying anything to the list.</summary>
+    /// <summary>Removes the window without applying anything to the list: the Any time chip.</summary>
     public void Clear()
     {
         Window = null;
@@ -179,14 +181,15 @@ public sealed class TimeWindowPicker : ObservableObject
         var current = times();
         Presets = PresetsNow()
             .Select(preset => new TimeWindowChoice(preset.Label, preset.Window, IsCurrent: preset.Label == Preset)).ToArray();
-        Custom = new(window is not null && Preset is null);
+        AnyTime = anyTime with { IsCurrent = window is null };
+        Custom = custom with { IsCurrent = window is not null && Preset is null };
         content = Content(current, window);
         Range = StripRange(content);
         int[] counts = TimeWindows.Histogram(current, Range, BarCount);
         int tallest = Math.Max(1, counts.Max());
         double span = (Range.End - Range.Start).Ticks;
         Bars = counts.Select((count, index) => new TimeStripBar((double)count / tallest,
-            window is { } chosenWindow && Overlaps(chosenWindow, Range.Start.AddTicks((long)(span * index / BarCount)),
+            window is not { } chosenWindow || Overlaps(chosenWindow, Range.Start.AddTicks((long)(span * index / BarCount)),
                 Range.Start.AddTicks((long)(span * (index + 1) / BarCount))))).ToArray();
         var axis = TimeWindows.Axis(Range, MaxTicks, DisplayZone);
         Ticks = axis.Ticks.Select(tick => new TimeStripTick(Fraction(tick),

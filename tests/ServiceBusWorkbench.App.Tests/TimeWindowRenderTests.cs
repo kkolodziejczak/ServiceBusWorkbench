@@ -78,9 +78,9 @@ public sealed class TimeWindowRenderTests
 
             // A chosen window is a preview: nothing is checked and the pill keeps Any time until Apply.
             var custom = (Button)Part(chooser, "TimeWindowCustom");
-            Assert.True(((TimeWindowCustomChoice)custom.DataContext).IsCurrent); // A past day is no preset.
+            Assert.True(((TimeWindowChip)custom.DataContext).IsCurrent); // A past day is no preset.
             picker.Choose(new(Day.AddHours(10).AddMinutes(2), Day.AddHours(10).AddMinutes(21)));
-            Wait(() => ((TimeWindowCustomChoice)custom.DataContext).IsCurrent);
+            Wait(() => ((TimeWindowChip)custom.DataContext).IsCurrent);
             Assert.Equal(0, workspace.Browse.SelectedCount);
             Assert.Equal("Enqueued (UTC) : Any time", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
             window.UpdateLayout();
@@ -121,6 +121,25 @@ public sealed class TimeWindowRenderTests
             Assert.Equal("10:21", strip.EndLabel);
             Assert.Equal(20, workspace.Browse.SelectedCount);
             Assert.Equal("Enqueued (UTC) : 10:02–10:21", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
+
+            // Any time (Time windows 3) previews no window: From and To clear and the strip shows every message without
+            // handles. Apply removes the window and keeps the messages it checked.
+            Invoke((Button)pill.Child);
+            Wait(() => popup.IsOpen);
+            var anyTime = (Button)Part(chooser, "TimeWindowAnyTime");
+            Assert.False(((TimeWindowChip)anyTime.DataContext).IsCurrent);
+            Invoke(anyTime);
+            Wait(() => ((TimeWindowChip)anyTime.DataContext).IsCurrent);
+            Assert.Equal(("", ""), (((TextBox)Part(chooser, "TimeWindowFrom")).Text, ((TextBox)Part(chooser, "TimeWindowTo")).Text));
+            Assert.True(apply.IsEnabled);
+            popup.Child.UpdateLayout();
+            AssertInside((FrameworkElement)popup.Child, anyTime);
+            VisualBaseline.AssertMatches(window, $"time-windows-any-time-{width}x{height}", popup);
+            Invoke(apply);
+            Wait(() => !popup.IsOpen);
+            Assert.Equal("Enqueued (UTC) : Any time", ((TextBlock)window.FindName("TimeWindowPillText")).Text);
+            Assert.Equal(20, workspace.Browse.SelectedCount);
+            Assert.Equal(Visibility.Collapsed, summary.Visibility);
         }
         finally
         {

@@ -679,6 +679,20 @@ public sealed partial class ReplayWindowsTests
                 Assert.Equal("5 replays · 1 match", ((TextBlock)window.FindName("HistoryFilterSummary")!).Text);
                 Assert.Equal(1, grid.Items.Count);
                 Capture(window, "Filters-1-history-filtered-1060x640.png");
+
+                // Any time (Time windows 3) removes the Sent window and keeps the rows it selected that the filter shows.
+                ((IInvokeProvider)new ButtonAutomationPeer((Button)pill.Child).GetPattern(PatternInterface.Invoke)!).Invoke();
+                PumpUntil(dispatcher, () => popup.IsOpen, "the time window panel to open again");
+                popup.Child.UpdateLayout();
+                var anyTime = Descendants(popup.Child).OfType<Button>().Single(button => button.DataContext is TimeWindowChip { Label: "Any time" });
+                ((IInvokeProvider)new ButtonAutomationPeer(anyTime).GetPattern(PatternInterface.Invoke)!).Invoke();
+                SettleHistoryLayout(dispatcher, window);
+                Assert.Equal("Sent (UTC) : Any time", System.Windows.Automation.AutomationProperties.GetName((Button)pill.Child));
+                Assert.True(((TimeWindowChip)anyTime.DataContext).IsCurrent);
+                Assert.Equal(1, grid.SelectedItems.Count);
+                Assert.Equal(Visibility.Collapsed, ((Button)window.FindName("FindWindowButton")!).Visibility);
+                popup.IsOpen = false;
+                SettleHistoryLayout(dispatcher, window);
             }
             finally
             {

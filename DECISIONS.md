@@ -694,6 +694,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Because: the chips then always say which kind of window is set.
 - Consequences: reverses the part of DEC-072 that left Custom out; the label has no ellipsis because it opens no dialog.
 - Amended 2026-12-04 after the branch review: A preset stays lit while time passes, until the window is set another way, while the display zone is unchanged.
+- Amended 2026-12-05 (follow-up #72; the user approved [Time windows 3 v1](specs/message-library/design/proposed/time-windows-3-v1.png) on 2026-12-05): an "Any time" chip comes first, before the presets, in both choosers. It is filled while no window is set; clicking it removes the window, clears From and To and lights every bar of the strip, which has no handles. In the DLQ list it is a preview until Apply, which then removes the applied window without loading anything and keeps the messages it checked; Cancel puts the applied window back. In Replay history it removes the Sent window at once and keeps the selected rows.
 
 ## DEC-082 - A reviewed replay ID must be unique: not the original's ID, not used by any replay in the namespace's history, not repeated in the batch
 

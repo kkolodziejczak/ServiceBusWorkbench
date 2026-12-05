@@ -152,6 +152,49 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task Any_time_previews_no_window_and_apply_removes_the_applied_one_and_keeps_its_checks()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+        int loaded = fixture.Rows.Count;
+        Assert.False(windows.Picker.AnyTime.IsCurrent);
+
+        windows.Picker.Clear(); // The Any time chip.
+
+        Assert.True(windows.Picker.AnyTime.IsCurrent);
+        Assert.False(windows.Picker.Custom.IsCurrent);
+        Assert.Equal(("", ""), (windows.Picker.FromText, windows.Picker.ToText));
+        Assert.All(windows.Picker.Bars, bar => Assert.True(bar.InWindow)); // Every message is in Any time.
+        Assert.True(windows.HasWindow); // Only a preview until Apply.
+        Assert.True(windows.CanApply);
+
+        Assert.True(await windows.ApplyAsync());
+
+        Assert.False(windows.HasWindow);
+        Assert.Equal("Enqueued (UTC) : Any time", windows.PillLabel);
+        Assert.Equal(Enumerable.Range(1, 10).Select(sequence => (long)sequence), Checked(fixture));
+        Assert.Equal(loaded, fixture.Rows.Count); // Removing a window needs no more messages.
+    }
+
+    [Fact]
+    public async Task Cancel_after_any_time_puts_back_the_applied_window()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+
+        windows.Picker.Clear();
+        windows.Cancel();
+
+        Assert.Equal(new TimeWindow(At(10, 0), At(10, 9)), windows.Picker.Window);
+        Assert.False(windows.Picker.AnyTime.IsCurrent);
+        Assert.True(windows.HasWindow);
+    }
+
+    [Fact]
     public async Task Cancel_without_an_applied_window_clears_the_preview()
     {
         var (fixture, windows) = await OpenAsync();

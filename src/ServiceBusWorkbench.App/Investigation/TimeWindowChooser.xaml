@@ -5,6 +5,7 @@
  <StackPanel>
   <WrapPanel>
    <TextBlock Text="Time window" Style="{DynamicResource DialogLabel}" VerticalAlignment="Top" Margin="0,4,8,0"/>
+   <Button DataContext="{Binding AnyTime}" Content="{Binding Label}" Style="{DynamicResource TimeWindowChip}" Click="AnyTime_Click" ToolTip="No time window" AutomationProperties.Name="Any time" AutomationProperties.AutomationId="TimeWindowAnyTime"/>
    <ItemsControl ItemsSource="{Binding Presets}" AutomationProperties.Name="Time window presets" AutomationProperties.AutomationId="TimeWindowPresets">
     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate><DataTemplate><Button Content="{Binding Label}" Style="{DynamicResource TimeWindowChip}" Click="Choice_Click" AutomationProperties.Name="{Binding Label}"/></DataTemplate></ItemsControl.ItemTemplate>
