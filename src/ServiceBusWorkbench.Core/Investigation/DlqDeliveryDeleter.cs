@@ -27,10 +27,11 @@ public interface IDlqDeleteReceiver : IAsyncDisposable
 }
 
 /// <summary>
-/// Targets only captured DLQ deliveries, in rounds: each round reads up to its limit of deliveries, shared between the
-/// queues it reads, for its own time limit, and releases every non-target lock it took before the next round starts.
-/// Rounds continue while they delete something; a round that read its whole limit and deleted nothing is followed by one
-/// that may read twice as far. All rounds together read at most the total limit.
+/// Targets only captured DLQ deliveries, in rounds: each round reads up to its limit of deliveries for its own time limit,
+/// both shared between the queues it reads, and releases every non-target lock it took before the next round starts.
+/// Rounds continue while they delete something, run out of time after reading something, or must read a queue that failed
+/// once again; a round that read its whole limit and deleted nothing is followed by one that may read twice as far. All
+/// rounds together read at most the total limit.
 /// </summary>
 public sealed class DlqDeliveryDeleter
 {
@@ -77,7 +78,7 @@ public sealed class DlqDeliveryDeleter
         var pending = targets.ToList();
         var locked = new List<MessageDelivery>();
         int readLimit = maxScannedDeliveries;
-        bool cleanupIncomplete = false, limitReached = false, waitedForLocks = false;
+        bool cleanupIncomplete = false, limitReached = false, timeRanOut = false, waitedForLocks = false;
         while (!cancellationToken.IsCancellationRequested && run.Scanned < maxTotalScanned)
         {
             if (pending.Count == 0)
@@ -99,11 +100,14 @@ public sealed class DlqDeliveryDeleter
             limitReached = round.LimitReached;
             locked.AddRange(pending.Where(target => round.Locked.Contains(target.Identity)));
             // Released messages return to the head of the queue, so only a wider round reads past them.
-            bool widen = round.Settled == 0 && round.LimitReached;
+            bool widen = round.Deleted == 0 && round.LimitReached;
             if (widen) readLimit = (int)Math.Min(2L * readLimit, int.MaxValue);
-            pending = round.Settled > 0 || widen ? pending.Where(target => round.CutShort.Contains(target.Identity)).ToList() : [];
+            // A round cut by time goes on while it reads something, so the total read limit still ends the delete.
+            bool again = round.Deleted > 0 || widen || round.RetryFailed || (round.OutOfTime && round.Scanned > 0);
+            timeRanOut |= !again && round.OutOfTime;
+            pending = again ? pending.Where(target => round.CutShort.Contains(target.Identity)).ToList() : [];
         }
-        limitReached |= run.Scanned >= maxTotalScanned && pending.Count + locked.Count > 0;
+        limitReached |= timeRanOut || (run.Scanned >= maxTotalScanned && pending.Count + locked.Count > 0);
         return new(targets.Select(target => new DlqDeleteOutcome(target.Identity, run.Outcomes[target.Identity])).ToArray(),
             limitReached && run.Outcomes.Values.Any(status => status is DlqDeleteStatus.Unavailable or DlqDeleteStatus.NotAttempted),
             cleanupIncomplete, run.Round, run.Scanned);
@@ -122,15 +126,18 @@ public sealed class DlqDeliveryDeleter
     private async Task<RoundResult> DeleteRoundAsync(DeleteRun run, IReadOnlyList<MessageDelivery> pending, int readLimit,
         CancellationToken stop)
     {
-        using var round = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        round.CancelAfter(roundTime);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var result = new RoundResult();
         var sources = pending.GroupBy(target => target.Identity.Source).ToArray();
         for (int index = 0; index < sources.Length; index++)
         {
             var group = sources[index];
-            // Each queue gets an equal share of what is left of the limit, so no queue starves another.
+            // Each queue gets an equal share of what is left of the limit and the time, so no queue starves another;
+            // a queue never gets less time than an equal share of the whole round, even after a slow release.
             int sourcesLeft = sources.Length - index, share = (readLimit - result.Scanned + sourcesLeft - 1) / sourcesLeft;
+            var timeShare = TimeSpan.FromTicks(Math.Max(roundTime.Ticks / sources.Length, (roundTime - clock.Elapsed).Ticks / sourcesLeft));
+            using var sourceTime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            sourceTime.CancelAfter(timeShare);
             var remaining = group.ToDictionary(target => target.Identity.SequenceNumber);
             var held = new List<ServiceBusReceivedMessage>();
             var locked = new HashSet<DeliveryIdentity>();
@@ -139,13 +146,13 @@ public sealed class DlqDeliveryDeleter
             int read = 0;
             try
             {
-                round.Token.ThrowIfCancellationRequested();
+                stop.ThrowIfCancellationRequested();
                 if (skipped) continue;
                 receiver = createReceiver(group.Key);
                 while (remaining.Count > 0 && read < share)
                 {
-                    round.Token.ThrowIfCancellationRequested();
-                    var batch = await receiver.ReceiveAsync(Math.Min(ReceiveBatch, share - read), round.Token).ConfigureAwait(false);
+                    sourceTime.Token.ThrowIfCancellationRequested();
+                    var batch = await receiver.ReceiveAsync(Math.Min(ReceiveBatch, share - read), sourceTime.Token).ConfigureAwait(false);
                     // Own every returned lock before cancellation or projection can fail.
                     held.AddRange(batch);
                     read += batch.Count;
@@ -154,32 +161,35 @@ public sealed class DlqDeliveryDeleter
                     if (batch.Count == 0) { sourceRead = true; break; }
                     foreach (var message in batch)
                     {
-                        round.Token.ThrowIfCancellationRequested();
                         if (!remaining.TryGetValue(message.SequenceNumber, out var target) || !Matches(target, message)) continue;
+                        // Checked right before Complete, so Stop pressed while comparing sends none.
+                        sourceTime.Token.ThrowIfCancellationRequested();
                         remaining.Remove(message.SequenceNumber);
-                        result.Settled++;
+                        // Once Complete is sent the message is never abandoned: the broker may have completed it
+                        // before its response was lost, and abandoning it would then report a lock that is not there.
+                        held.Remove(message);
                         if (await CompleteAsync(receiver, message).ConfigureAwait(false))
                         {
+                            result.Deleted++;
                             run.Outcomes[target.Identity] = DlqDeleteStatus.Confirmed;
-                            held.Remove(message);
                             run.Report(group.Key, justDeleted: target.Identity);
                         }
-                        // The broker may have completed the message before its response was lost.
                         else run.Outcomes[target.Identity] = DlqDeleteStatus.Uncertain;
                     }
                 }
                 if (sourceRead)
                     foreach (var target in remaining.Values)
-                        if (await receiver.PeekAsync(target.Identity.SequenceNumber, round.Token).ConfigureAwait(false) is { } peeked
+                        if (await receiver.PeekAsync(target.Identity.SequenceNumber, sourceTime.Token).ConfigureAwait(false) is { } peeked
                             && Matches(target, peeked)) locked.Add(target.Identity);
             }
-            catch (OperationCanceledException) when (round.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (sourceTime.IsCancellationRequested) { }
             catch (Exception) { failed = true; /* Per-delivery outcomes below retain all completed settlements. */ }
             finally
             {
+                bool retry = failed && run.FailedSources.Add(group.Key);
                 foreach (var target in remaining.Values)
                     run.Outcomes[target.Identity] = Classify(target.Identity, result, stop.IsCancellationRequested,
-                        round.IsCancellationRequested, skipped, failed, sourceRead, locked);
+                        sourceTime.IsCancellationRequested, skipped, failed, retry, sourceRead, locked);
                 if (receiver is not null)
                     result.CleanupIncomplete |= !await ReleaseAsync(receiver, held).ConfigureAwait(false);
             }
@@ -190,7 +200,7 @@ public sealed class DlqDeliveryDeleter
     private static bool Matches(MessageDelivery target, ServiceBusReceivedMessage message) =>
         ReplayLineage.Fingerprint(target) == ReplayLineage.Fingerprint(new MessageDelivery(target.Identity, MessageProjection.Create(message)));
 
-    // A settlement already sent must not be cancelled by Stop or the round's time limit, so it gets its own time limit.
+    // A settlement already sent must not be cancelled by Stop or the queue's time limit, so it gets its own time limit.
     private static async Task<bool> CompleteAsync(IDlqDeleteReceiver receiver, ServiceBusReceivedMessage message)
     {
         using var settle = new CancellationTokenSource(SettleTime);
@@ -204,7 +214,7 @@ public sealed class DlqDeliveryDeleter
 
     /// <summary>What a target the round did not settle becomes, and whether a later round may try it again.</summary>
     private static DlqDeleteStatus Classify(DeliveryIdentity target, RoundResult result, bool stopped, bool outOfTime,
-        bool skipped, bool failed, bool sourceRead, HashSet<DeliveryIdentity> locked)
+        bool skipped, bool failed, bool retry, bool sourceRead, HashSet<DeliveryIdentity> locked)
     {
         if (stopped) return DlqDeleteStatus.NotAttempted;
         if (outOfTime || skipped)
@@ -212,9 +222,16 @@ public sealed class DlqDeliveryDeleter
             // A skipped queue got no share of the read limit; the next round may reach it.
             result.CutShort.Add(target);
             result.LimitReached |= skipped;
+            result.OutOfTime |= outOfTime;
             return DlqDeleteStatus.NotAttempted;
         }
-        if (failed) return DlqDeleteStatus.Unavailable;
+        if (failed)
+        {
+            // A queue's first failure may be passing, so a later round reads it once more; its second failure is final.
+            if (retry) result.CutShort.Add(target);
+            result.RetryFailed |= retry;
+            return DlqDeleteStatus.Unavailable;
+        }
         if (sourceRead)
         {
             if (locked.Contains(target)) result.Locked.Add(target);
@@ -251,6 +268,8 @@ public sealed class DlqDeliveryDeleter
             targets.ToDictionary(target => target.Identity, _ => DlqDeleteStatus.NotAttempted);
         public int Round { get; set; }
         public int Scanned { get; set; }
+        /// <summary>Queues that failed once; a second failure is not retried.</summary>
+        public HashSet<EntityAddress> FailedSources { get; } = [];
 
         public void Report(EntityAddress? source, bool waitingForLocks = false, DeliveryIdentity? justDeleted = null) =>
             progress?.Report(new(Outcomes.Values.Count(status => status == DlqDeleteStatus.Confirmed), targets.Count, Round,
@@ -260,9 +279,14 @@ public sealed class DlqDeliveryDeleter
     private sealed class RoundResult
     {
         public int Scanned { get; set; }
-        public int Settled { get; set; }
+        /// <summary>Confirmed deletions only; an uncertain Complete is not progress.</summary>
+        public int Deleted { get; set; }
         /// <summary>A queue stopped reading at its share of the limit, or got no share, while targets remained.</summary>
         public bool LimitReached { get; set; }
+        /// <summary>A queue's share of the round time ended while targets remained.</summary>
+        public bool OutOfTime { get; set; }
+        /// <summary>A queue failed for the first time; the next round reads it again.</summary>
+        public bool RetryFailed { get; set; }
         public bool CleanupIncomplete { get; set; }
         /// <summary>Not settled because the round ran out of time or reads; the next round may reach them.</summary>
         public HashSet<DeliveryIdentity> CutShort { get; } = [];

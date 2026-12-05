@@ -114,12 +114,92 @@ public sealed class InvestigationDlqDeleteRoundTests
     [Fact]
     public async Task A_round_that_runs_out_of_time_is_followed_by_another()
     {
-        var broker = new Broker(2, 9, 3) { BatchSize = 2, StallOnceAtSequence = 3 };
+        var broker = new Broker(2, 9, 3) { BatchSize = 2, StallAtSequence = 3 };
         var result = await new DlqDeliveryDeleter(broker.Open, roundTime: TimeSpan.FromMilliseconds(300))
             .DeleteAsync([Delivery(2), Delivery(3)], default);
 
         Assert.All(result.Outcomes, outcome => Assert.Equal(DlqDeleteStatus.Confirmed, outcome.Status));
         Assert.Equal(2, result.Rounds);
+    }
+
+    [Fact]
+    public async Task A_round_that_runs_out_of_time_before_deleting_anything_is_followed_by_another()
+    {
+        var broker = new Broker(9, 10, 2) { BatchSize = 2, StallAtSequence = 2 };
+        var result = await new DlqDeliveryDeleter(broker.Open, roundTime: TimeSpan.FromMilliseconds(300))
+            .DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
+        Assert.Equal(2, result.Rounds);
+        Assert.Empty(broker.Locked);
+    }
+
+    [Fact]
+    public async Task A_slow_queue_uses_only_its_share_of_the_round_time()
+    {
+        var orders = new Broker(9, 2) { StallAtSequence = 9 };
+        var billing = new Broker(3);
+        var reports = new List<DlqDeleteProgress>();
+        var result = await new DlqDeliveryDeleter(Sources((Queue, orders), (Billing, billing)), roundTime: TimeSpan.FromMilliseconds(400))
+            .DeleteAsync([Delivery(2), Delivery(3, Billing)], default, new Collect(reports));
+
+        Assert.All(result.Outcomes, outcome => Assert.Equal(DlqDeleteStatus.Confirmed, outcome.Status));
+        Assert.Equal(1, Assert.Single(reports, report => report.JustDeleted?.Source == Billing).Round);
+    }
+
+    [Fact]
+    public async Task A_delete_that_ends_with_targets_out_of_reach_in_time_reports_the_limit()
+    {
+        var broker = new Broker(2) { StallAtSequence = 2, Stalls = int.MaxValue };
+        var result = await new DlqDeliveryDeleter(broker.Open, roundTime: TimeSpan.FromMilliseconds(100))
+            .DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.NotAttempted, Assert.Single(result.Outcomes).Status);
+        Assert.True(result.ScanLimitReached);
+    }
+
+    [Fact]
+    public async Task A_queue_that_fails_once_is_read_again_in_the_next_round()
+    {
+        var broker = new Broker(9, 2) { FailedReceives = 1 };
+        var result = await new DlqDeliveryDeleter(broker.Open).DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
+        Assert.Equal(2, result.Rounds);
+    }
+
+    [Fact]
+    public async Task A_queue_that_fails_twice_leaves_its_targets_unavailable()
+    {
+        var broker = new Broker(9, 2) { FailedReceives = int.MaxValue };
+        var result = await new DlqDeliveryDeleter(broker.Open).DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.Unavailable, Assert.Single(result.Outcomes).Status);
+        Assert.Equal(2, result.Rounds);
+        Assert.Equal(new long[] { 9, 2 }, broker.Remaining);
+    }
+
+    [Fact]
+    public async Task An_uncertain_complete_is_not_released_and_not_reported_as_a_lock()
+    {
+        var broker = new Broker(2) { UncertainCompleteOf = { 2 } };
+        var result = await new DlqDeliveryDeleter(broker.Open).DeleteAsync([Delivery(2)], default);
+
+        Assert.Equal(DlqDeleteStatus.Uncertain, Assert.Single(result.Outcomes).Status);
+        Assert.Equal(0, broker.AbandonCalls);
+        Assert.False(result.CleanupIncomplete);
+    }
+
+    [Fact]
+    public async Task An_uncertain_complete_is_not_progress_so_the_next_round_reads_wider()
+    {
+        var broker = new Broker(2, 9, 10, 3) { UncertainCompleteOf = { 2 } };
+        var result = await new DlqDeliveryDeleter(broker.Open, maxScannedDeliveries: 2)
+            .DeleteAsync([Delivery(2), Delivery(3)], default);
+
+        Assert.Equal(new[] { DlqDeleteStatus.Uncertain, DlqDeleteStatus.Confirmed }, result.Outcomes.Select(outcome => outcome.Status));
+        Assert.Equal(2, result.Rounds);
+        Assert.Equal(5, result.ScannedDeliveries);
     }
 
     [Fact]
@@ -268,11 +348,17 @@ public sealed class InvestigationDlqDeleteRoundTests
         public HashSet<long> Locked { get; } = [];
         public HashSet<long> LockedUntilWait { get; } = [];
         public HashSet<long> FailAbandonOf { get; } = [];
-        public long? StallOnceAtSequence { get; set; }
+        /// <summary>Completing these removes them, but the response is lost.</summary>
+        public HashSet<long> UncertainCompleteOf { get; } = [];
+        /// <summary>A receive of a batch holding this message waits until it is cancelled, <see cref="Stalls"/> times.</summary>
+        public long? StallAtSequence { get; init; }
+        public int Stalls { get; set; } = 1;
+        public int FailedReceives { get; set; }
         public Action? BeforeComplete { get; init; }
         public int BatchSize { get; init; } = int.MaxValue;
         public TimeSpan AbandonDelay { get; init; }
         public int MostConcurrentAbandons { get; private set; }
+        public int AbandonCalls { get; private set; }
 
         public long[] Remaining { get { lock (gate) return [.. messages]; } }
 
@@ -285,13 +371,18 @@ public sealed class InvestigationDlqDeleteRoundTests
             public async Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveAsync(int take, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
+                if (broker.FailedReceives > 0)
+                {
+                    broker.FailedReceives--;
+                    throw new InvalidOperationException("Receive failed.");
+                }
                 long[] batch;
                 lock (broker.gate)
                     batch = broker.messages.Where(sequence => !broker.Locked.Contains(sequence) && !broker.LockedUntilWait.Contains(sequence))
                         .Take(Math.Min(take, broker.BatchSize)).ToArray();
-                if (broker.StallOnceAtSequence is { } stall && batch.Contains(stall))
+                if (broker.StallAtSequence is { } stall && batch.Contains(stall) && broker.Stalls > 0)
                 {
-                    broker.StallOnceAtSequence = null;
+                    broker.Stalls--;
                     await Task.Delay(Timeout.Infinite, token);
                 }
                 lock (broker.gate) foreach (long sequence in batch) broker.Locked.Add(sequence);
@@ -315,16 +406,23 @@ public sealed class InvestigationDlqDeleteRoundTests
                     broker.messages.Remove(message.SequenceNumber);
                     broker.Locked.Remove(message.SequenceNumber);
                 }
+                if (broker.UncertainCompleteOf.Contains(message.SequenceNumber)) throw new TimeoutException("Settlement outcome unknown.");
                 return Task.CompletedTask;
             }
 
             public async Task AbandonAsync(ServiceBusReceivedMessage message, CancellationToken token)
             {
-                lock (broker.gate) broker.MostConcurrentAbandons = Math.Max(broker.MostConcurrentAbandons, ++broker.concurrentAbandons);
+                lock (broker.gate)
+                {
+                    broker.AbandonCalls++;
+                    broker.MostConcurrentAbandons = Math.Max(broker.MostConcurrentAbandons, ++broker.concurrentAbandons);
+                }
                 try
                 {
                     if (broker.AbandonDelay > TimeSpan.Zero) await Task.Delay(broker.AbandonDelay, token);
-                    if (broker.FailAbandonOf.Contains(message.SequenceNumber)) throw new InvalidOperationException("Lock lost.");
+                    bool gone;
+                    lock (broker.gate) gone = !broker.messages.Contains(message.SequenceNumber);
+                    if (gone || broker.FailAbandonOf.Contains(message.SequenceNumber)) throw new InvalidOperationException("Lock lost.");
                     lock (broker.gate) broker.Locked.Remove(message.SequenceNumber);
                 }
                 finally { lock (broker.gate) broker.concurrentAbandons--; }
