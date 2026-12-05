@@ -109,6 +109,19 @@ public sealed class ReplayCopyEvidenceTests
     }
 
     [Fact]
+    public void Deleting_one_copy_before_the_next_check_keeps_the_other_sightings_saved_before_copies_were_recorded()
+    {
+        // Saved by an older version: billing was seen in its DLQ and shipping active, with no expiry recorded.
+        var older = Attempt() with { Observation = Complete(Expires.AddHours(-3), DeadLetter(Billing, 1), Active(Shipping, 2, null)) };
+
+        var gone = older.CopiesDeleted([Copy(older, Billing, 1)]).Observed(Complete(Expires.AddHours(2)));
+
+        Assert.Equal(ReplayCopyState.MayHaveExpired, gone.Copies.Single(copy => copy.Source == Shipping).State);
+        Assert.True(gone.CopyMayHaveExpired);
+        Assert.False(gone.CopyGone);
+    }
+
+    [Fact]
     public void Topic_sightings_saved_without_sequence_numbers_leave_the_unseen_copies_expiry_unknown()
     {
         var older = Attempt() with { Observation = Complete(Expires.AddHours(-3), new ReplayLocation(Billing, MessageBucket.Active, "Main queue")) };

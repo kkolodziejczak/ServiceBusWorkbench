@@ -144,11 +144,12 @@ public sealed partial record ReplayAttempt
         var target = StatusTarget();
         var gone = deleted.Where(target.IsCopy).ToArray();
         if (gone.Length == 0) return this;
-        var known = Copies.ToDictionary(Key);
+        // Saved sightings of an attempt seen before copies were recorded are kept, as a check would keep them.
+        var (known, unseen) = Copies.Count == 0 && CopySeen ? SeenBeforeCopiesWereRecorded() : (Copies.ToDictionary(Key), UnseenCopies);
         foreach (var copy in gone)
             known[(copy.Identity.Source, copy.Identity.SequenceNumber)] = new(copy.Identity.Source, copy.Identity.SequenceNumber,
                 copy.Identity.Bucket, null, ReplayCopyState.Deleted);
-        var updated = this with { CopySeen = true, Copies = known.Values.ToArray(), UnseenCopies = UnseenAfterDelete(gone) };
+        var updated = this with { CopySeen = true, Copies = known.Values.ToArray(), UnseenCopies = UnseenAfterDelete(gone, unseen) };
         if (Observation is not { } observation) return updated;
         var remaining = observation.Locations.Where(location => !gone.Any(copy => IsDeletedCopy(location, copy))).ToArray();
         if (remaining.Length == observation.Locations.Count) return updated;
@@ -162,12 +163,12 @@ public sealed partial record ReplayAttempt
 
     // A subscription copy deleted before any complete check may have siblings in subscriptions no check read; they
     // expire with it, so the earliest such expiry is kept until a complete check resolves it.
-    private ReplayUnseenCopies? UnseenAfterDelete(IReadOnlyList<MessageDelivery> gone)
+    private ReplayUnseenCopies? UnseenAfterDelete(IReadOnlyList<MessageDelivery> gone, ReplayUnseenCopies? unseen)
     {
-        if (OriginalSource.Kind != EntityKind.Subscription || Observation is { IsComplete: true } || UnseenCopies is { MayHaveExpired: true })
-            return UnseenCopies;
+        if (OriginalSource.Kind != EntityKind.Subscription || Observation is { IsComplete: true } || unseen is { MayHaveExpired: true })
+            return unseen;
         var expiries = gone.Select(copy => copy.Message.ExpiresAt?.ToUniversalTime()).ToList();
-        if (UnseenCopies is { } pending) expiries.Add(pending.ExpiresAtUtc);
+        if (unseen is { } pending) expiries.Add(pending.ExpiresAtUtc);
         return new(expiries.Contains(null) ? null : expiries.Min());
     }
 
