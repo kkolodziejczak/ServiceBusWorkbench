@@ -911,7 +911,7 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
-    public async Task DeletingTheCopyACompleteCheckListedHidesTheRowButOnlyACheckProvesItIsGone()
+    public async Task DeletingTheQueueCopyACompleteCheckListedHidesTheRowAndProvesItGoneWithoutInventingAnAbsence()
     {
         var original = OriginalDelivery();
         var attempt = Attempt(original, Family(original), 1, "replay-one").Observed(new(DateTimeOffset.UtcNow, true, 1, 1,
@@ -924,8 +924,8 @@ public sealed class ReplayHistoryCleanupTests
 
         var saved = Assert.Single(store.Saved.ReplayAttempts);
         Assert.True(saved.HiddenFromHistory);
-        Assert.False(saved.Observation!.IsAbsent);
-        Assert.False(saved.CopyGone);
+        Assert.False(saved.Observation!.IsAbsent); // Only a check establishes absence.
+        Assert.True(saved.CopyGone); // A queue replay has one copy, and the app deleted it.
     }
 
     [Theory]

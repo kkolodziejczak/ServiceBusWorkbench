@@ -89,7 +89,6 @@ public sealed class DlqDeliveryDeleter
                 run.Report(null, waitingForLocks: true);
                 try { await delay(lockWait, cancellationToken).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
-                cleanupIncomplete = false; // Locks this delete could not release have expired too.
                 (pending, locked) = (locked, []);
             }
             run.Round++;

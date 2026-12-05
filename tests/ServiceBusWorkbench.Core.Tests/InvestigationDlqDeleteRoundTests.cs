@@ -246,7 +246,7 @@ public sealed class InvestigationDlqDeleteRoundTests
     }
 
     [Fact]
-    public async Task A_target_still_locked_after_unlocking_ran_out_of_time_is_tried_once_more_after_the_lock_wait()
+    public async Task A_target_still_locked_after_unlocking_ran_out_of_time_is_tried_once_more_and_the_lock_note_stays()
     {
         var broker = new Broker(9, 2) { LockedUntilWait = { 2 }, FailAbandonOf = { 9 } };
         var waits = new List<TimeSpan>();
@@ -258,8 +258,9 @@ public sealed class InvestigationDlqDeleteRoundTests
         Assert.Equal(DlqDeleteStatus.Confirmed, Assert.Single(result.Outcomes).Status);
         Assert.Equal(new[] { TimeSpan.FromSeconds(60) }, waits);
         Assert.Contains(reports, report => report.WaitingForLocks);
-        // The locks it could not release expired during the wait; the retry round released everything it took.
-        Assert.False(result.CleanupIncomplete);
+        // A lock it could not release may outlast the one-minute wait (a queue's lock can last up to 5 minutes), so the
+        // lock note stays.
+        Assert.True(result.CleanupIncomplete);
     }
 
     [Fact]

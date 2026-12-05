@@ -85,18 +85,27 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
+    /// <summary>How long a launch keeps trying a lock file someone else has open: a virus scanner or backup may open it
+    /// briefly, and only an instance holds it longer.</summary>
+    private static readonly TimeSpan LockPatience = TimeSpan.FromSeconds(1);
+
     /// <summary>Returns the held lock, or <c>null</c> when another instance holds it.</summary>
     private static FileStream? TryLock(string lockPath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(lockPath)!);
-        try
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
         {
-            // Never deleted: deleting on close would make a racing launch see "access denied" instead of a holder.
-            return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (IOException exception) when (exception.HResult is SharingViolation or LockViolation)
-        {
-            return null;
+            try
+            {
+                // Never deleted: deleting on close would make a racing launch see "access denied" instead of a holder.
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException exception) when (exception.HResult is SharingViolation or LockViolation)
+            {
+                if (waited.Elapsed >= LockPatience) return null;
+                Thread.Sleep(100);
+            }
         }
     }
 

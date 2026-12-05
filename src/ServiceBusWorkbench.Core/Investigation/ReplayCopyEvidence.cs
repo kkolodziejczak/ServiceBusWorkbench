@@ -68,8 +68,11 @@ public sealed partial record ReplayAttempt
     /// <summary>
     /// The copy was seen once and the latest complete check no longer finds any copy, none of which may have expired, so
     /// they left their destination. A copy never seen may never have arrived, such as a topic replay no subscription took.
+    /// A queue replay has one copy, so deleting it proves it gone without a check; a topic replay may have copies in
+    /// subscriptions no delete touched.
     /// </summary>
-    public bool CopyGone => CopySeen && Observation is { IsAbsent: true } && !CopyMayHaveExpired;
+    public bool CopyGone => CopySeen && !CopyMayHaveExpired && (Observation is { IsAbsent: true }
+        || (OriginalSource.Kind != EntityKind.Subscription && Copies.Any(copy => copy.State == ReplayCopyState.Deleted)));
 
     /// <summary>
     /// The latest complete check finds no copy, but one may have expired unprocessed: a copy's time to live had ended by
@@ -104,9 +107,9 @@ public sealed partial record ReplayAttempt
                     State = copy.Bucket == MessageBucket.DeadLetter || !MayHaveExpiredBy(copy.ExpiresAtUtc, observation.CheckedAtUtc)
                         ? ReplayCopyState.Gone : ReplayCopyState.MayHaveExpired
                 };
+            // A listed copy says nothing about a sibling in another subscription, so only the check time decides.
             if (unseen is { MayHaveExpired: false } pending)
-                unseen = observation.Locations.Count == 0 && MayHaveExpiredBy(pending.ExpiresAtUtc, observation.CheckedAtUtc)
-                    ? pending with { MayHaveExpired = true } : null;
+                unseen = MayHaveExpiredBy(pending.ExpiresAtUtc, observation.CheckedAtUtc) ? pending with { MayHaveExpired = true } : null;
         }
         return this with { CopySeen = CopySeen, Observation = observation, Copies = known.Values.ToArray(), UnseenCopies = unseen };
     }

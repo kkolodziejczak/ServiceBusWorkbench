@@ -4,13 +4,17 @@ namespace ServiceBusWorkbench.Presentation.Investigation;
 
 public sealed partial class InvestigationWorkspace
 {
+    /// <summary>
+    /// Offers Delete original when every related replay was sent and is gone. A hidden related replay cannot be checked
+    /// from the history, so it does not hold the offer back; preparing the delete checks every related replay afresh.
+    /// </summary>
     public bool CanReviewReplayOriginalCleanup(ReplayAttempt requested)
     {
         var attempt = ReplayHistory().ById[requested.AttemptId].SingleOrDefault(item => !item.HiddenFromHistory);
         return attempt is not null && attempt.SendStatus == ReplaySendStatus.Confirmed
             && attempt.OriginalStatus != ReplayOriginalStatus.Deleted
             && RelatedReplayAttempts(attempt).All(item => item.SendStatus == ReplaySendStatus.NotSent
-                || (item.SendStatus == ReplaySendStatus.Confirmed && item.CopyGone));
+                || (item.SendStatus == ReplaySendStatus.Confirmed && (item.CopyGone || item.HiddenFromHistory)));
     }
 
     public Task<PreparedReplayCleanup?> PrepareReplayCleanupAsync(ReplayAttempt attempt, CancellationToken cancellationToken = default) =>
