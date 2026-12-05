@@ -49,6 +49,13 @@ public sealed class ReplayCopyEvidenceTests
             (Queue(Check(T, Active(Orders, 1, Long)), Check(T.AddHours(1)), Check(T.AddHours(2), Active(Orders, 1, Long))), false),
         ["a copy deleted after the absence, before the next check"] =
             (Queue(Check(T, Active(Orders, 1, Long)), Check(T.AddHours(1)), Delete(Orders, 2)), false),
+        // The replay was requested at T - 1 day, so a source time to live of a day or less had ended by the first check.
+        ["topic: a subscription's own time to live had ended by the covering check (L1)"] =
+            (Topic(Check(T, Active(Billing, 1, Long)) with { SourceTimeToLive = TimeSpan.FromHours(20) }, Check(T.AddHours(1))), false),
+        ["topic: a subscription's own time to live ends before the absence (L1)"] =
+            (Topic(Check(T, Active(Billing, 1, Long)) with { SourceTimeToLive = TimeSpan.FromHours(24.5) }, Check(T.AddHours(1))), false),
+        ["topic: the covering check did not know a subscription's time to live"] =
+            (Topic(Unknown(Check(T, Active(Billing, 1, Long))), Check(T.AddHours(1))), false),
     };
 
     public static TheoryData<string> Scenarios => new(Table.Keys);
@@ -68,12 +75,15 @@ public sealed class ReplayCopyEvidenceTests
         public static implicit operator Step(ReplayObservation observation) => new CheckStep(observation);
     }
 
-    private sealed record CheckStep(ReplayObservation Observation) : Step;
+    private sealed record CheckStep(ReplayObservation Observation, bool TimeToLiveKnown = true) : Step;
 
     private sealed record DeleteStep(EntityAddress Source, long Sequence) : Step;
 
     // A complete check read in one press.
     private static ReplayObservation Check(DateTimeOffset at, params ReplayLocation[] locations) => new(at, true, 2, 10, locations);
+
+    // A check whose discovery did not give every source's time to live.
+    private static CheckStep Unknown(ReplayObservation observation) => new(observation, TimeToLiveKnown: false);
 
     private static DeleteStep Delete(EntityAddress source, long sequence) => new(source, sequence);
 
@@ -81,11 +91,16 @@ public sealed class ReplayCopyEvidenceTests
 
     private static ReplayAttempt Topic(params Step[] steps) => Play(Billing, [Billing, Shipping], steps);
 
-    // A check reads every source of the destination unless it says otherwise.
+    // A check reads every source of the destination unless it says otherwise; their time to live is the broker's
+    // default of 14 days unless it says otherwise.
     private static ReplayAttempt Play(EntityAddress original, EntityAddress[] sources, Step[] steps) => steps.Aggregate(Attempt(original),
         (attempt, step) => step switch
         {
-            CheckStep check => attempt.Observed(check.Observation with { ReadSources = check.Observation.ReadSources ?? sources }),
+            CheckStep check => attempt.Observed(check.Observation with
+            {
+                ReadSources = check.Observation.ReadSources ?? sources,
+                SourceTimeToLive = check.TimeToLiveKnown ? check.Observation.SourceTimeToLive ?? TimeSpan.FromDays(14) : null
+            }),
             DeleteStep delete => attempt.CopiesDeleted([Copy(attempt, delete.Source, delete.Sequence)]),
             _ => throw new ArgumentOutOfRangeException(nameof(step))
         });

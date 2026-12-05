@@ -9,7 +9,7 @@ namespace ServiceBusWorkbench.Core.Tests;
 
 /// <summary>The two limits the owner accepted (DEC-083): worlds where they can happen, switched on by name.</summary>
 /// <param name="ShorterSubscriptionTtl">L1: a topic subscription whose own time to live is shorter than the message's, so its
-/// copy can expire before any check lists a sibling.</param>
+/// copy can expire before any check lists a sibling. Closed by #69: checks record the shortest source time to live.</param>
 /// <param name="UnlistedCopyLeavesOutsideTheApp">L2: a subscription deleted with a copy no check ever listed, which reads as
 /// that copy having left its destination.</param>
 public sealed record ReplayEvidenceLimits(bool ShorterSubscriptionTtl, bool UnlistedCopyLeavesOutsideTheApp)
@@ -71,6 +71,8 @@ public sealed class ReplayEvidenceWorld
     private readonly Random rng;
     private readonly ReplayEvidenceLimits limits;
     private readonly HashSet<EntityAddress> deletedSources = [];
+    // Each source's own default message time to live, as discovery reports it; null when it has none.
+    private readonly Dictionary<EntityAddress, TimeSpan?> sourceTtls = [];
     private readonly bool topic;
     private readonly StringBuilder trace = new();
     private readonly List<BrokerCopy> copies = [];
@@ -97,17 +99,19 @@ public sealed class ReplayEvidenceWorld
         {
             var topicTtl = Pick(Ttls);
             int subscriptions = rng.Next(1, 4);
-            for (int i = 0; i < subscriptions; i++)
-                if (rng.Next(4) != 0)
-                    AddCopy(new(EntityKind.Subscription, "s" + i, "events"), sequence++, messageTtl,
-                        limits.ShorterSubscriptionTtl ? Pick(Ttls) : topicTtl);
+            for (int i = 0; i < 3; i++)
+            {
+                var subscription = new EntityAddress(EntityKind.Subscription, "s" + i, "events");
+                sourceTtls[subscription] = limits.ShorterSubscriptionTtl ? Pick(Ttls) : topicTtl;
+                if (i < subscriptions && rng.Next(4) != 0) AddCopy(subscription, sequence++, messageTtl, sourceTtls[subscription]);
+            }
         }
         else
         {
             // An uncertain send retried, or a resubmit by someone else, can leave two copies with the same lineage.
             int count = rng.Next(10) == 0 ? 2 : 1;
-            var entityTtl = Pick(Ttls);
-            for (int i = 0; i < count; i++) AddCopy(original, sequence++, messageTtl, entityTtl);
+            sourceTtls[original] = Pick(Ttls);
+            for (int i = 0; i < count; i++) AddCopy(original, sequence++, messageTtl, sourceTtls[original]);
         }
         trace.AppendLine($"{(topic ? "topic" : "queue")} skew={skew.TotalSeconds}s copies: "
             + string.Join(", ", copies.Select(c => $"{c.Source.Name}#{c.Sequence} exp=+{(c.ExpiresAt - T0).TotalMinutes}m dlqOnExp={c.DeadLetterOnExpiry}")));
@@ -289,7 +293,9 @@ public sealed class ReplayEvidenceWorld
         foreach (var match in scan.Latest()) listed.Add(match.Copy);
         var found = scan.Latest().Select(Location).ToArray();
         string? reason = !complete ? "Paused." : found.Length > 0 || onePress ? null : "Read in several presses.";
-        attempt = attempt.Observed(new ReplayObservation(Local(), reason is null, 2, 10, found, reason, onePress, SourcesRead()));
+        var read = SourcesRead();
+        var sourceTtl = read.Select(source => sourceTtls[source] ?? TimeSpan.MaxValue).DefaultIfEmpty(TimeSpan.MaxValue).Min();
+        attempt = attempt.Observed(new ReplayObservation(Local(), reason is null, 2, 10, found, reason, onePress, read, sourceTtl));
         trace.AppendLine($"t+{Minutes} check complete={reason is null} onePress={onePress}: {Describe(found)}");
     }
 

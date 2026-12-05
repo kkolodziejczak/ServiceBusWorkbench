@@ -31,12 +31,12 @@ public sealed record ReplayStatusTarget(string MessageId, EntityAddress Destinat
 /// What checks and deletes proved about where an attempt's copies went (DEC-083). Each fact moves in one direction only,
 /// and only a check that finds no copy moves Delete original toward allowed.
 /// </summary>
-/// <param name="Covered">A complete check read in one press listed a copy while every copy it listed had more than
-/// <see cref="ReplayAttempt.ClockMargin"/> to live. A copy it did not list carries the same message time to live, so it had
-/// not expired either: it had already left (a subscription with a shorter time to live of its own is limit L1). Never
-/// undone.</param>
-/// <param name="EarliestExpiryUtc">The earliest time to live end of any Active copy a check listed: <c>null</c> while none
-/// was listed, <see cref="UnknownExpiry"/> when one had no recorded expiry. Only ever moves earlier.</param>
+/// <param name="Covered">A complete check read in one press listed a copy while every copy it listed, and every source it
+/// read by its own time to live, had more than <see cref="ReplayAttempt.ClockMargin"/> to live. A copy it did not list
+/// carries the same message time to live, so it had not expired either: it had already left. Never undone.</param>
+/// <param name="EarliestExpiryUtc">The earliest time to live end of any Active copy a check listed, by its message or its
+/// sources' shortest time to live: <c>null</c> while none was listed, <see cref="UnknownExpiry"/> when one had no recorded
+/// expiry. Only ever moves earlier.</param>
 /// <param name="SeenSources">Every queue or subscription a check listed a copy in or the app deleted one from. Only grows.</param>
 /// <param name="AbsentSinceUtc">When a complete one-press check that read every seen source first found no copy since the
 /// last sighting; any sighting clears it.</param>
@@ -104,15 +104,29 @@ public sealed partial record ReplayAttempt : IJsonOnDeserialized
     }
 
     // A sighting covers only when the check proves the whole copy set was visible while still alive: a sibling carries the
-    // same message time to live as the copies listed, so it had not expired either. A dead-lettered copy keeps its
-    // message's expiry, so it counts too.
-    private static ReplayCopyEvidence Sighted(ReplayCopyEvidence facts, ReplayObservation observation) => new(
-        facts.Covered || (observation.IsComplete && observation.ReadInOnePress && observation.Locations.All(location =>
-            location.ExpiresAtUtc is { } expires && observation.CheckedAtUtc + ClockMargin < expires)),
-        observation.Locations.Where(location => location.Bucket == MessageBucket.Active)
-            .Aggregate(facts.EarliestExpiryUtc, (earliest, location) => Earlier(earliest, location.ExpiresAtUtc ?? ReplayCopyEvidence.UnknownExpiry)),
-        SeenAlso(facts, observation.Locations.Select(location => location.Source)),
-        null);
+    // same message time to live as the copies listed, so it had not expired either, and no source's own time to live had
+    // ended. A dead-lettered copy keeps its message's expiry, so it counts too. Only a listed Active copy can expire later,
+    // by its message's expiry or its source's time to live, whichever comes first.
+    private ReplayCopyEvidence Sighted(ReplayCopyEvidence facts, ReplayObservation observation)
+    {
+        DateTimeOffset? sourceExpiry = SourceExpiry(observation);
+        bool covers = sourceExpiry is { } cap && observation.CheckedAtUtc + ClockMargin < cap
+            && observation.IsComplete && observation.ReadInOnePress && observation.Locations.All(location =>
+                location.ExpiresAtUtc is { } expires && observation.CheckedAtUtc + ClockMargin < expires);
+        var earliest = observation.Locations.Where(location => location.Bucket == MessageBucket.Active)
+            .Aggregate(facts.EarliestExpiryUtc, (earliest, location) => Earlier(earliest,
+                Earlier(sourceExpiry ?? DateTimeOffset.MaxValue, location.ExpiresAtUtc ?? ReplayCopyEvidence.UnknownExpiry)));
+        return new(facts.Covered || covers, earliest, SeenAlso(facts, observation.Locations.Select(location => location.Source)), null);
+    }
+
+    // When every copy has expired in its source at the latest: the shortest source time to live from the request, which
+    // is before the broker enqueued any copy. MaxValue when no source expires; null when not known.
+    private DateTimeOffset? SourceExpiry(ReplayObservation observation) => observation.SourceTimeToLive switch
+    {
+        null => null,
+        { } ttl when ttl >= DateTimeOffset.MaxValue - RequestedAtUtc => DateTimeOffset.MaxValue,
+        { } ttl => RequestedAtUtc + ttl
+    };
 
     private static DateTimeOffset Earlier(DateTimeOffset? earliest, DateTimeOffset expires) =>
         earliest is { } known && known < expires ? known : expires;

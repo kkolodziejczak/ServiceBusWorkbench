@@ -344,6 +344,26 @@ public sealed class ReplayObservationTests
     }
 
     [Fact]
+    public async Task A_check_reports_the_shortest_time_to_live_of_the_sources_it_read()
+    {
+        const string replayId = "order-42-replay-3";
+        var browser = new Browser(EntitySnapshot(true, Queue("orders", TimeSpan.FromMinutes(5)), Topic("events"),
+            Subscription("billing", "events", TimeSpan.FromDays(14)), Subscription("audit", "events", TimeSpan.FromHours(1)),
+            Queue("payments", TimeSpan.MaxValue), Queue("refunds")));
+        var service = new InMemoryMessageService();
+        var payments = new EntityAddress(EntityKind.Queue, "payments");
+        var refunds = new EntityAddress(EntityKind.Queue, "refunds");
+
+        var batch = await CheckAsync(browser, service, [new(replayId, Events), new(replayId, payments), new(replayId, refunds)], 100);
+
+        // Another queue's shorter time to live does not count; a subscription's does.
+        Assert.Equal(TimeSpan.FromHours(1), batch.Observations[Target(replayId, Events)].SourceTimeToLive);
+        Assert.Equal(TimeSpan.MaxValue, batch.Observations[new(replayId, payments)].SourceTimeToLive);
+        // Discovery that did not give a source's time to live proves nothing about when its copy expires.
+        Assert.Null(batch.Observations[new(replayId, refunds)].SourceTimeToLive);
+    }
+
+    [Fact]
     public void Absence_needs_one_press_that_read_every_bucket()
     {
         var checkedAt = new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
@@ -505,13 +525,14 @@ public sealed class ReplayObservationTests
     private static EntityDiscoverySnapshot EntitySnapshot(bool complete, params EntityObservation[] entities) =>
         new(entities, DateTimeOffset.UtcNow, complete, complete ? [] : ["Incomplete discovery."]);
 
-    private static EntityObservation Queue(string name) => Entity(EntityKind.Queue, name);
+    private static EntityObservation Queue(string name, TimeSpan? timeToLive = null) => Entity(EntityKind.Queue, name, null, timeToLive);
     private static EntityObservation Topic(string name) => Entity(EntityKind.Topic, name);
-    private static EntityObservation Subscription(string name, string topic) => Entity(EntityKind.Subscription, name, topic);
+    private static EntityObservation Subscription(string name, string topic, TimeSpan? timeToLive = null) =>
+        Entity(EntityKind.Subscription, name, topic, timeToLive);
 
-    private static EntityObservation Entity(EntityKind kind, string name, string? topic = null) =>
+    private static EntityObservation Entity(EntityKind kind, string name, string? topic = null, TimeSpan? timeToLive = null) =>
         new(new DiscoveredEntity(kind, name, topic,
-                new EntityMetadata(name, "Active", null, null, null, null, null, null, null)),
+                new EntityMetadata(name, "Active", null, null, null, null, timeToLive, null, null)),
             new EntityCountObservation(new(0, CountAvailability.Known), new(0, CountAvailability.Known),
                 new(0, CountAvailability.Known)));
 

@@ -22,6 +22,7 @@ public sealed class ReplayStatusScan
     private readonly DeliverySearch search;
     private readonly List<MessageDelivery> matches = [];
     private EntityAddress[]? sources;
+    private Dictionary<EntityAddress, TimeSpan?> timesToLive = [];
     private HashSet<EntityAddress> missingDestinations = [];
     private bool discoveryIncomplete;
     private bool sourceFailed;
@@ -96,6 +97,9 @@ public sealed class ReplayStatusScan
         missingDestinations = destinations.Except(discovered).ToHashSet();
         sources = discovered.Where(source => source.Kind != EntityKind.Topic && destinations.Contains(ReplayLineage.Destination(source)))
             .Distinct().ToArray();
+        timesToLive = snapshot.Entities.Select(entity => (Source: new EntityAddress(entity.Entity.Kind, entity.Entity.Name, entity.Entity.TopicName),
+                entity.Entity.Metadata.DefaultMessageTimeToLive))
+            .DistinctBy(entity => entity.Source).ToDictionary(entity => entity.Source, entity => entity.DefaultMessageTimeToLive);
         StartBucket();
     }
 
@@ -150,9 +154,22 @@ public sealed class ReplayStatusScan
             string? reason = limitation
                 ?? (missingDestinations.Contains(replay.Destination) ? $"The replay destination {replay.Destination.Name} was not found in the namespace."
                 : found.Length > 0 || readingPresses == 1 ? null : ReadInSeveralPresses);
+            var read = (sources ?? []).Where(source => ReplayLineage.Destination(source) == replay.Destination).ToArray();
             return new ReplayObservation(checkedAt, reason is null, SourceCount, ScannedDeliveries, found, reason, readingPresses == 1,
-                (sources ?? []).Where(source => ReplayLineage.Destination(source) == replay.Destination).ToArray());
+                read, ShortestTimeToLive(read));
         }));
+    }
+
+    // The shortest default message time to live of these sources, or null when discovery did not give one of them.
+    private TimeSpan? ShortestTimeToLive(IEnumerable<EntityAddress> read)
+    {
+        TimeSpan shortest = TimeSpan.MaxValue;
+        foreach (var source in read)
+        {
+            if (timesToLive.GetValueOrDefault(source) is not { } timeToLive) return null;
+            if (timeToLive < shortest) shortest = timeToLive;
+        }
+        return shortest;
     }
 
     // A delivery seen in Active and then in the DLQ is listed once, where it was seen last.
