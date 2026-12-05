@@ -727,3 +727,4 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: profile validation rejects an administration endpoint whose host differs from the runtime endpoint's; only the port may differ. The message focuses the Administration field (DEC-013).
 - Because: both endpoints must describe one namespace for discovery and status checks to agree.
 - Consequences: a profile pairing localhost with 127.0.0.1 must be edited to one host name.
+- Amended 2026-12-05 after the bounded review (known limit, stated to the user without objection): replay history, replay-ID uniqueness and the Delete original guard are scoped by the endpoint's host as written, so two profiles that reach one broker under different host spellings (for example localhost and 127.0.0.1) do not see each other's replays. Use one spelling per broker; resolving host names was rejected as unreliable.

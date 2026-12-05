@@ -196,10 +196,14 @@ public sealed partial record ReplayAttempt : IJsonOnDeserialized
         var activeExpiries = copies.Where(copy => copy.Bucket == MessageBucket.Active).Select(copy => copy.ExpiresAtUtc)
             .Concat(locations.Where(location => location.Bucket == MessageBucket.Active).Select(location => location.ExpiresAtUtc))
             .ToArray();
+        // Older shapes saved no expiry for a DLQ copy; one they did save is known and counts like any other (E5).
+        var deadLetterExpiries = copies.Where(copy => copy.Bucket == MessageBucket.DeadLetter).Select(copy => copy.ExpiresAtUtc)
+            .Concat(locations.Where(location => location.Bucket == MessageBucket.DeadLetter).Select(location => location.ExpiresAtUtc))
+            .OfType<DateTimeOffset>().Cast<DateTimeOffset?>();
         bool unknown = copies.Any(copy => copy.State == SavedCopyState.MayHaveExpired)
             || savedUnseenCopies is { ValueKind: not JsonValueKind.Null }
             || ((savedCopySeen == true || locations.Count > 0) && copies.Count == 0) || activeExpiries.Contains(null);
-        return new(false, unknown ? ReplayCopyEvidence.UnknownExpiry : activeExpiries.Min(),
+        return new(false, unknown ? ReplayCopyEvidence.UnknownExpiry : activeExpiries.Concat(deadLetterExpiries).Min(),
             copies.Select(copy => copy.Source).Concat(locations.Select(location => location.Source)).Distinct().ToArray(), null);
     }
 }

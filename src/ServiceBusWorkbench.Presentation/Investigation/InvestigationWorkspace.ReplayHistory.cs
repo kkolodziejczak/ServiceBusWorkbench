@@ -155,18 +155,18 @@ public sealed partial class InvestigationWorkspace : IReplayHistorySource
     }
 
     /// <summary>
-    /// Records confirmed deletes of replay copies on their own attempts (DEC-070, DEC-083). The attempt is only hidden, so
-    /// its lineage still guards cleanup; a paused status check forgets the deleted copies, so continuing does not list them
-    /// again.
+    /// Records confirmed deletes of replay copies on their own attempts (DEC-070, DEC-083), in every profile of this
+    /// namespace and on hidden attempts too, since any of them still guards the original's cleanup. The attempt is only
+    /// hidden, so its lineage still guards cleanup; a paused status check forgets the deleted copies, so continuing does
+    /// not list them again.
     /// </summary>
-    private ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string profileId, string broker,
+    private ReplayAttempt[] HideDeletedCopies(ReplayAttempt[] attempts, string broker,
         IEnumerable<MessageDelivery> deleted)
     {
         var deletedCopies = deleted.ToArray();
         statusScan?.ForgetDeleted(deletedCopies);
-        return attempts.Select(attempt => attempt.ProfileId != profileId || attempt.NamespaceFingerprint != broker
-            || attempt.HiddenFromHistory || attempt.SendStatus == ReplaySendStatus.NotSent
-                ? attempt : attempt.CopiesDeleted(deletedCopies)).ToArray();
+        return attempts.Select(attempt => attempt.NamespaceFingerprint != broker || attempt.SendStatus == ReplaySendStatus.NotSent
+            ? attempt : attempt.CopiesDeleted(deletedCopies)).ToArray();
     }
 
     private static ReplayOriginalStatus OriginalStatusAfterDelete(DlqDeleteStatus status) => status switch

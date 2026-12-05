@@ -326,6 +326,23 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task DeletingACopyRecordsItOnTheReplayOfAnotherProfileOfTheNamespace()
+    {
+        var delivery = OriginalDelivery();
+        var family = Family(delivery) with { LastAttempt = 2 };
+        var mine = Attempt(delivery, family, 1, "replay-one");
+        var others = Attempt(delivery, family, 2, "replay-two") with { ProfileId = "other" };
+        var store = new Store(mine, others) { WithOtherProfile = true };
+        var copy = CopyReceived(others, 30);
+        await using var workspace = await OpenAsync(store, new Messages(), new Receiver { Deliver = copy });
+
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        // The other profile's replay still guards the same original, so it must know its copy was deleted.
+        Assert.True(store.Saved.ReplayAttempts.Single(attempt => attempt.ProfileId == "other").CopySeen);
+    }
+
+    [Fact]
     public async Task DeletingACopySeenActiveAndDeadLetteredSinceDropsItsActiveSighting()
     {
         var original = OriginalDelivery();
