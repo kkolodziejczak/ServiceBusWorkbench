@@ -70,6 +70,68 @@ public sealed class SingleInstanceTests
     }
 
     [Fact]
+    public void A_launch_that_also_needs_a_store_a_running_instance_holds_brings_it_to_the_front_and_keeps_nothing()
+    {
+        string current = NewStorePath();
+        string former = NewStorePath();
+        using var activated = new ManualResetEventSlim();
+        using var running = SingleInstance.Acquire(former, activated.Set);
+
+        var launch = SingleInstance.Acquire([current, former], () => { });
+
+        Assert.NotNull(running);
+        Assert.Null(launch);
+        Assert.True(activated.Wait(TimeSpan.FromSeconds(10)), "The instance on the former store was not asked to come to the front.");
+        using var onCurrent = SingleInstance.Acquire(current, () => { });
+        Assert.NotNull(onCurrent);
+    }
+
+    [Fact]
+    public void An_instance_holding_two_stores_answers_a_launch_on_either_and_frees_both_when_it_ends()
+    {
+        string current = NewStorePath();
+        string former = NewStorePath();
+        using var activated = new ManualResetEventSlim();
+        var running = SingleInstance.Acquire([current, former], activated.Set);
+
+        var onFormer = SingleInstance.Acquire(former, () => { });
+
+        Assert.NotNull(running);
+        Assert.Null(onFormer);
+        Assert.True(activated.Wait(TimeSpan.FromSeconds(10)), "The instance was not asked to come to the front.");
+        running!.Dispose();
+        using var next = SingleInstance.Acquire([current, former], () => { });
+        Assert.NotNull(next);
+    }
+
+    [Fact]
+    public async Task A_lock_file_another_program_opens_briefly_does_not_stop_the_launch()
+    {
+        string store = NewStorePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(store)!);
+        // A second handle in this process meets the same sharing violation as a virus scanner's or backup's.
+        var scanner = new FileStream(store + ".lock", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None);
+        Task released = Task.Delay(TimeSpan.FromMilliseconds(300)).ContinueWith(_ => scanner.Dispose());
+
+        using var instance = SingleInstance.Acquire(store, () => { });
+
+        await released;
+        Assert.NotNull(instance);
+    }
+
+    [Fact]
+    public void A_lock_file_held_for_longer_than_a_moment_counts_as_a_running_instance()
+    {
+        string store = NewStorePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(store)!);
+        using var holder = new FileStream(store + ".lock", FileMode.OpenOrCreate, FileAccess.Read, FileShare.None);
+
+        var instance = SingleInstance.Acquire(store, () => { });
+
+        Assert.Null(instance);
+    }
+
+    [Fact]
     public void A_store_whose_folder_cannot_be_opened_is_reported_instead_of_taken_for_a_running_instance()
     {
         string blocker = NewStorePath();

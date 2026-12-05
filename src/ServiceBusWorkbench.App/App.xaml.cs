@@ -22,17 +22,18 @@ public partial class App : Application
 
         string? requestedStorePath = FindOptionValue(e.Args, ProfileStorePathOption);
         if (string.IsNullOrWhiteSpace(requestedStorePath)) requestedStorePath = null;
-        string storePath = requestedStorePath ?? ProtectedWorkspacePreferencesStore.DefaultFilePath();
+        IReadOnlyList<string> storePaths = requestedStorePath is null ? ProtectedWorkspacePreferencesStore.DefaultStoreFiles()
+            : [requestedStorePath];
         // One instance per profile store (DEC-084), taken before the store is read, written or moved from its
         // former folder; a second launch on the same store brings the running instance to the front instead.
         try
         {
-            _instance = SingleInstance.Acquire(storePath,
+            _instance = SingleInstance.Acquire(storePaths,
                 () => Dispatcher.BeginInvoke(() => (MainWindow as InvestigationWindow)?.BringToFront()));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            MessageBox.Show($"The profile store {storePath} could not be opened, so Service Bus Workbench did not start.{Environment.NewLine}{Environment.NewLine}{exception.Message}",
+            MessageBox.Show($"The profile store {storePaths[0]} could not be opened, so Service Bus Workbench did not start.{Environment.NewLine}{Environment.NewLine}{exception.Message}",
                 "Service Bus Workbench", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
             return;

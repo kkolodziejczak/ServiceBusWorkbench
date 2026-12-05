@@ -48,14 +48,27 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
 
     private static string LocalApplicationData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
-    /// <summary>
-    /// Where the default store keeps its preferences once moved from the former product folder. The app takes the
-    /// store's single-instance lock on this path before <see cref="CreateDefault()"/> reads or moves anything.
-    /// </summary>
-    public static string DefaultFilePath() => DefaultFilePath(LocalApplicationData);
-
+    /// <summary>Where the default store keeps its preferences once moved from the former product folder.</summary>
     public static string DefaultFilePath(string localApplicationData) =>
         Path.Combine(localApplicationData, "ServiceBusWorkbench", FileName);
+
+    private static string FormerFilePath(string localApplicationData) =>
+        Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer", FileName);
+
+    /// <summary>
+    /// The files <see cref="CreateDefault()"/> may read or move: the current file, and the former one while it exists.
+    /// The app takes the single-instance lock on each of them before it creates the default store (DEC-084).
+    /// </summary>
+    public static IReadOnlyList<string> DefaultStoreFiles() => DefaultStoreFiles(LocalApplicationData);
+
+    public static IReadOnlyList<string> DefaultStoreFiles(string localApplicationData)
+    {
+        string formerFilePath = FormerFilePath(localApplicationData);
+        // Checked rather than always locked, so a launch never creates the former product's folder.
+        return File.Exists(formerFilePath)
+            ? [DefaultFilePath(localApplicationData), formerFilePath]
+            : [DefaultFilePath(localApplicationData)];
+    }
 
     public static ProtectedWorkspacePreferencesStore CreateDefault() => CreateDefault(LocalApplicationData);
 
@@ -67,7 +80,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     public static ProtectedWorkspacePreferencesStore CreateDefault(string localApplicationData)
     {
         string filePath = DefaultFilePath(localApplicationData);
-        string formerFilePath = Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer", FileName);
+        string formerFilePath = FormerFilePath(localApplicationData);
         if (!File.Exists(filePath) && File.Exists(formerFilePath))
         {
             MoveIfPossible(formerFilePath, filePath);
