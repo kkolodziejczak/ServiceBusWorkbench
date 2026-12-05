@@ -416,6 +416,24 @@ public sealed class ReplayHistoryViewModelTests
         Assert.Equal("3 replays · 1 back in DLQ · 1 still active · 1 never seen · checked 09:00 UTC", viewModel.WindowSummary);
     }
 
+    [Fact]
+    public void A_replay_seen_only_by_a_paused_check_says_its_absence_proves_nothing()
+    {
+        var history = SentYesterday();
+        history.Attempts[2] = (Attempt(3) with { SentAtUtc = At(10, 30) })
+            .Observed(Checked(Now.AddHours(-2), ActiveCopy(DateTimeOffset.MaxValue)) with { IsComplete = false, Limitation = "Paused." })
+            .Observed(Seen());
+        var viewModel = Open(history);
+
+        var row = viewModel.Rows.Single(candidate => candidate.OriginalMessageId == "order-3");
+
+        Assert.Equal("Not found", row.Observation);
+        Assert.Equal("The replay was not seen by a complete check while it could still be processed, so its absence proves nothing.",
+            row.ObservationReason);
+        Assert.Contains("Delete original stays unavailable", row.Detail);
+        Assert.False(row.CanDeleteOriginal);
+    }
+
     [Theory]
     [InlineData(-60, "Its time to live ended ")]
     [InlineData(null, "It was seen before the app recorded time to live, so its absence does not prove it was processed.")]

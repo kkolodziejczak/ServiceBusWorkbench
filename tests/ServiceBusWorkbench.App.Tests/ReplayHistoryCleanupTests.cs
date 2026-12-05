@@ -222,6 +222,26 @@ public sealed class ReplayHistoryCleanupTests
     }
 
     [Fact]
+    public async Task DeleteOriginal_StaysBlockedWhenTheAppDeletedTheQueueCopyBeforeAnyCheckSawIt()
+    {
+        var delivery = OriginalDelivery();
+        var attempt = Attempt(delivery, Family(delivery), 1, "replay-one");
+        var store = new Store(attempt);
+        var messages = new Messages();
+        messages.Add(Source, MessageBucket.DeadLetter, Explorer(OriginalReceived));
+        var copy = CopyReceived(attempt, 30);
+        await using var workspace = await OpenAsync(store, messages, new Receiver { Deliver = copy });
+        await workspace.DeleteAsync([Delivery(copy)]);
+
+        var prepared = await workspace.PrepareReplayCleanupAsync(workspace.CurrentReplayAttempts.Single());
+
+        // A delete is a sighting only (D1): a copy with the same lineage may have expired unseen.
+        Assert.Null(prepared);
+        Assert.True(Assert.Single(store.Saved.ReplayAttempts).Observation!.IsAbsent);
+        Assert.Contains(workspace.Activity, entry => entry.Message.Contains("its absence proves nothing"));
+    }
+
+    [Fact]
     public async Task PrepareCleanup_StartsAFreshCheckSoAPausedOneCannotKeepTheOriginalBlocked()
     {
         var delivery = OriginalDelivery();
