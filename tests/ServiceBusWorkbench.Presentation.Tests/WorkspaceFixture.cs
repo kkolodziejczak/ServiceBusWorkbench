@@ -42,7 +42,8 @@ internal sealed class WorkspaceFixture : IAsyncDisposable
     /// <summary>Whether namespace discovery reaches every source; an incomplete one connects with a warning.</summary>
     public bool DiscoveryComplete { get; set; } = true;
 
-    public long OrdersDeadLetterCount { get; private init; } = 3;
+    /// <summary>The DLQ count the broker reports for the orders queue.</summary>
+    public long OrdersDeadLetterCount { get; set; } = 3;
 
     /// <summary>Whether the broker reports message counts; the emulator does not, so the workspace counts deliveries.</summary>
     public bool RuntimeCounts { get; private init; } = true;

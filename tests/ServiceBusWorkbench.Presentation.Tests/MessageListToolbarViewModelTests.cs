@@ -262,7 +262,9 @@ public sealed class MessageListToolbarViewModelTests
 
         fixture.Peeks.BeforePeek = () => Task.CompletedTask;
         fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.OrdersDeadLetterCount = 2;
         await toolbar.TickAsync(libraryVisible: false);
+        await fixture.Workspace.Browse.CurrentListCheck;
         Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
     }
 
@@ -356,6 +358,7 @@ public sealed class MessageListToolbarViewModelTests
         await toolbar.TickAsync(libraryVisible: false);
         var held = fixture.Gate();
         fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.OrdersDeadLetterCount = 2;
         fixture.Peeks.BeforePeek = () => held.Task;
         Task refreshing = toolbar.RefreshAsync();
 
@@ -363,6 +366,7 @@ public sealed class MessageListToolbarViewModelTests
         Assert.True(fixture.Workspace.Browse.IsBusy);
         held.SetResult();
         await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Workspace.Browse.CurrentListCheck;
 
         Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
     }

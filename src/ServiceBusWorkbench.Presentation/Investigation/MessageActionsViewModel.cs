@@ -71,7 +71,17 @@ public sealed class MessageActionsViewModel : ObservableObject
     private void ScopeChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (DeleteBanner?.Kind == DeleteBannerKind.Finished && CurrentScope() != summaryScope) DeleteBanner = null;
+        if (e.PropertyName == nameof(MessageBrowseWorkflow.ListCheck))
+        {
+            OnPropertyChanged(nameof(Delete));
+            OnPropertyChanged(nameof(Replay));
+        }
     }
+
+    /// <summary>Why Delete and Replay wait (List check 1, #5): a listed message may already be gone or handled.</summary>
+    public const string WaitsForListCheck = "Available when the list check finishes";
+
+    private bool WaitsForCheck => workspace.Browse.ListCheck is not null && !workspace.Search.IsActive;
 
     private DeleteScope CurrentScope() =>
         new(workspace.SelectedProfile.Id, workspace.Browse.SelectedEntity?.Path, workspace.Browse.IsDeadLetter);
@@ -99,6 +109,7 @@ public sealed class MessageActionsViewModel : ObservableObject
                 return new("Cancel delete", !pending.IsCancellationRequested,
                     "Stop acquiring further deliveries. Already confirmed deletions remain deleted.");
             string label = selection.Targets.Count > 1 ? $"Delete ({selection.Targets.Count})" : "Delete";
+            if (WaitsForCheck) return new(label, false, WaitsForListCheck);
             return new(label, !IsReplayPending && selection.CanDelete,
                 selection.Problem ?? "Delete checked dead-letter messages after typed confirmation.");
         }
@@ -119,8 +130,9 @@ public sealed class MessageActionsViewModel : ObservableObject
                 || selection.Targets.Any(delivery => delivery.Identity.Bucket == MessageBucket.DeadLetter);
             string label = IsReplayPending ? "Replaying…" : workspace.Inspector.IsDirty ? "Edit and Replay"
                 : selection.Targets.Count > 1 ? $"Replay ({selection.Targets.Count})" : "Replay";
-            return new(visible, label, !IsReplayPending && !IsDeletePending && selection.CanReplay, selection.Problem,
-                visible && (workspace.Inspector.IsDirty || selection.Problem is not null));
+            return new(visible, label, !IsReplayPending && !IsDeletePending && selection.CanReplay && !WaitsForCheck,
+                selection.Problem, visible && (workspace.Inspector.IsDirty || selection.Problem is not null),
+                ToolTip: WaitsForCheck ? WaitsForListCheck : null);
         }
     }
 
@@ -133,7 +145,7 @@ public sealed class MessageActionsViewModel : ObservableObject
             OnPropertyChanged(nameof(Delete));
             return;
         }
-        if (IsReplayPending) return;
+        if (IsReplayPending || WaitsForCheck) return;
         var selection = CurrentDeleteSelection();
         if (!selection.CanDelete) return;
         string profileId = workspace.SelectedProfile.Id;
@@ -234,7 +246,7 @@ public sealed class MessageActionsViewModel : ObservableObject
             OnPropertyChanged(nameof(Replay));
             return;
         }
-        if (IsReplayPending || IsDeletePending) return;
+        if (IsReplayPending || IsDeletePending || WaitsForCheck) return;
         var selection = CurrentReplaySelection();
         if (!selection.CanReplay) return;
         string profileId = workspace.SelectedProfile.Id;
@@ -375,4 +387,6 @@ public sealed record MessageActionState(string Label, bool IsEnabled, string Too
 /// The Replay button and its notice: shown for dead-letter messages, with the reason replay is blocked and whether the
 /// replay actions row (edit notice and Discard) shows.
 /// </summary>
-public sealed record ReplayActionState(bool IsVisible, string Label, bool IsEnabled, string? Problem, bool ShowsActions, bool IsStop = false);
+/// <param name="ToolTip">Why Replay waits, when it does; otherwise the button's usual explanation applies.</param>
+public sealed record ReplayActionState(bool IsVisible, string Label, bool IsEnabled, string? Problem, bool ShowsActions,
+    bool IsStop = false, string? ToolTip = null);

@@ -84,6 +84,52 @@ public sealed class InvestigationDeleteWindowWorkflowTests
         finally { release.TrySetResult(); fixture.Dispose(); }
     });
 
+    [Theory]
+    [InlineData(1500, 1000)]
+    [InlineData(1100, 800)]
+    [InlineData(980, 640)]
+    [Trait("TestCategory", "UiRender")]
+    public void ListCheckShowsItsBannerAndDeleteAndReplayWaitUntilItIsStopped(int width, int height) => OnSta(() =>
+    {
+        var fixture = new Fixture(width, height);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var rows = fixture.Workspace.Browse.Messages.ToArray();
+            rows[0].IsSelected = true;
+            rows[1].IsSelected = true;
+            fixture.Workspace.Browse.FocusedMessage = rows[2];
+            fixture.Workspace.Inspector.Select(rows[2].Delivery);
+            Wait(() => fixture.Delete.IsEnabled && fixture.Replay.IsEnabled);
+            int peeks = 0;
+            fixture.Peeks.BeforePeek = () => peeks++ == 0 ? Task.CompletedTask : held.Task;
+            fixture.Discovery.DeadLetters = 2;
+
+            Invoke((Button)fixture.Window.FindName("RefreshButton"));
+            Wait(() => fixture.Workspace.Browse.ListCheck is not null);
+
+            var banner = (Border)fixture.Window.FindName("ListCheckBanner");
+            var stop = (Button)fixture.Window.FindName("ListCheckStop");
+            Assert.Equal(Visibility.Visible, banner.Visibility);
+            Assert.Equal("Checking 0 of 2 for removed messages", ((TextBlock)fixture.Window.FindName("ListCheckTitle")).Text);
+            Assert.True(stop.IsVisible);
+            Assert.False(fixture.Delete.IsEnabled);
+            Assert.Equal(MessageActionsViewModel.WaitsForListCheck, fixture.Delete.ToolTip);
+            Assert.False(fixture.Replay.IsEnabled);
+            Assert.Equal(MessageActionsViewModel.WaitsForListCheck, fixture.Replay.ToolTip);
+            Assert.True(ToolTipService.GetShowOnDisabled(fixture.Delete) && ToolTipService.GetShowOnDisabled(fixture.Replay));
+            Capture(fixture.Window, $"list-check-running-{width}x{height}");
+
+            Invoke(stop);
+            Wait(() => banner.Visibility == Visibility.Collapsed);
+            Assert.True(fixture.Delete.IsEnabled);
+            Assert.True(fixture.Replay.IsEnabled);
+            Assert.Equal(3, fixture.Workspace.Browse.Messages.Count);
+            Capture(fixture.Window, $"list-check-stopped-{width}x{height}");
+        }
+        finally { held.TrySetResult(); fixture.Dispose(); }
+    });
+
     [Fact]
     [Trait("TestCategory", "UiRender")]
     public void PendingDeleteCanBeCanceledWithoutRemovingUnconfirmedRows() => OnSta(() =>
@@ -146,13 +192,16 @@ public sealed class InvestigationDeleteWindowWorkflowTests
         public InvestigationWorkspace Workspace { get; }
         public InvestigationWindow Window { get; }
         public Receiver Receiver { get; } = new();
+        public Browser Discovery { get; } = new();
+        public Messages Peeks { get; } = new();
         public Button Delete => (Button)Window.FindName("DeleteButton");
+        public Button Replay => (Button)Window.FindName("ReplayButton");
 
         public Fixture(int width, int height)
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             Workspace = new InvestigationWorkspace(new Store(),
-                new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()),
+                new BrokerConnectionWorkflow(() => new Factory(), _ => Discovery, _ => Peeks),
                 null, (_, _) => Receiver);
             Window = new InvestigationWindow(Workspace);
             Window.Show();
@@ -254,7 +303,8 @@ public sealed class InvestigationDeleteWindowWorkflowTests
         Assert.NotEmpty(textView.VisualLines);
         if (!string.Equals(Environment.GetEnvironmentVariable("SBW_CAPTURE_INVESTIGATION_UI"), "true", StringComparison.OrdinalIgnoreCase)) return;
         DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, ".git"))) root = root.Parent;
+        // A git worktree has a .git file instead of a folder.
+        while (root is not null && !Path.Exists(Path.Combine(root.FullName, ".git"))) root = root.Parent;
         Assert.NotNull(root);
         string directory = Path.Combine(root.FullName, "artifacts", "investigation-ui");
         Directory.CreateDirectory(directory);
@@ -315,19 +365,28 @@ public sealed class InvestigationDeleteWindowWorkflowTests
 
     private sealed class Browser : IInvestigationEntityBrowser
     {
+        /// <summary>The DLQ count the broker reports for "orders".</summary>
+        public long DeadLetters { get; set; } = 3;
+
         public Task<EntityDiscoverySnapshot> DiscoverAsync(CancellationToken cancellationToken) => Task.FromResult(
             new EntityDiscoverySnapshot([new(new ServiceBusEntityNode(EntityKind.Queue, "orders", null, new(0, 3, 0, 3),
                 new("orders", "Active", null, null, null, null, null, null, null)),
-                new(new(0, CountAvailability.Known), new(3, CountAvailability.Known), new(0, CountAvailability.Known)))],
+                new(new(0, CountAvailability.Known), new(DeadLetters, CountAvailability.Known), new(0, CountAvailability.Known)))],
                 DateTimeOffset.UtcNow, true, []));
     }
 
     private sealed class Messages : IServiceBusMessageService
     {
-        public Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
-            long? fromSequenceNumber, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ExplorerMessage>>(
-            BrokerMessages.Where(message => fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber)
-                .Take(take).Select(MessageProjection.Create).ToArray());
+        /// <summary>Runs before each peek; a peek waits for it.</summary>
+        public Func<Task> BeforePeek { get; set; } = () => Task.CompletedTask;
+
+        public async Task<IReadOnlyList<ExplorerMessage>> PeekMessagesAsync(EntityAddress address, MessageBucket bucket, int take,
+            long? fromSequenceNumber, CancellationToken cancellationToken)
+        {
+            await BeforePeek().WaitAsync(cancellationToken);
+            return BrokerMessages.Where(message => fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber)
+                .Take(take).Select(MessageProjection.Create).ToArray();
+        }
         public Task SendMessageAsync(SendMessageCommand command, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }
 }

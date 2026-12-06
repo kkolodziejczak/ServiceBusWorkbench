@@ -34,6 +34,18 @@ public sealed class DeliveryPager
         }
     }
 
+    /// <summary>The queues and subscriptions this pager reads.</summary>
+    public IReadOnlyList<EntityAddress> Sources
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _sources.Select(source => source.Address).ToArray();
+            }
+        }
+    }
+
     public void Reset(
         long generation,
         IReadOnlyList<EntityAddress> sources,
@@ -55,8 +67,21 @@ public sealed class DeliveryPager
         }
     }
 
-    public async Task<IReadOnlyList<MessageDelivery>> LoadNextAsync(
+    public Task<IReadOnlyList<MessageDelivery>> LoadNextAsync(
         int pageSize,
+        CancellationToken cancellationToken) => LoadAsync(pageSize, readOnFromEnd: false, cancellationToken);
+
+    /// <summary>
+    /// Reads the next page, first letting sources that ran out be read again from after their last delivery, so the page
+    /// holds only messages that arrived since. Nothing already returned is read again; a read that fails changes nothing.
+    /// </summary>
+    public Task<IReadOnlyList<MessageDelivery>> LoadArrivalsAsync(
+        int pageSize,
+        CancellationToken cancellationToken) => LoadAsync(pageSize, readOnFromEnd: true, cancellationToken);
+
+    private async Task<IReadOnlyList<MessageDelivery>> LoadAsync(
+        int pageSize,
+        bool readOnFromEnd,
         CancellationToken cancellationToken)
     {
         ValidatePageSize(pageSize);
@@ -65,9 +90,15 @@ public sealed class DeliveryPager
         lock (_gate)
         {
             _activeLoad?.Cancel();
+            List<SourceState> sources = SnapshotSources(_sources);
+            if (readOnFromEnd)
+            {
+                foreach (SourceState source in sources.Where(source => source.Exhausted && !source.ExhaustedAfterBuffer))
+                    source.Exhausted = false;
+            }
             operation = new LoadOperation(
                 _configurationVersion,
-                SnapshotSources(_sources),
+                sources,
                 _nextSourceIndex,
                 cancellationToken);
             _activeLoad = operation;

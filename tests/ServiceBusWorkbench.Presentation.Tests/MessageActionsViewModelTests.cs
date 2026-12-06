@@ -32,6 +32,43 @@ public sealed class MessageActionsViewModelTests
     }
 
     [Fact]
+    public async Task Delete_and_Replay_wait_while_the_list_is_checked_for_removed_messages()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var host = new Host();
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        var changed = new List<string?>();
+        actions.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        fixture.Check(0, 1);
+        var held = fixture.Gate();
+        int peeks = 0;
+        fixture.Peeks.BeforePeek = () => Interlocked.Increment(ref peeks) == 1 ? Task.CompletedTask : held.Task;
+        fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.OrdersDeadLetterCount = 2;
+
+        await fixture.Workspace.Browse.RefreshAsync();
+
+        Assert.NotNull(fixture.Workspace.Browse.ListCheck);
+        Assert.Contains(nameof(actions.Delete), changed);
+        Assert.Contains(nameof(actions.Replay), changed);
+        Assert.Equal(new MessageActionState("Delete (2)", false, MessageActionsViewModel.WaitsForListCheck), actions.Delete);
+        Assert.False(actions.Replay.IsEnabled);
+        Assert.Equal(MessageActionsViewModel.WaitsForListCheck, actions.Replay.ToolTip);
+        await actions.DeleteAsync();
+        await actions.ReplayAsync();
+        Assert.Empty(host.DeleteRequests);
+        Assert.Empty(host.ReviewRequests);
+
+        fixture.Workspace.Browse.StopListCheck();
+        held.SetResult();
+        await fixture.Workspace.Browse.CurrentListCheck;
+
+        Assert.True(actions.Delete.IsEnabled);
+        Assert.True(actions.Replay.IsEnabled);
+        Assert.Null(actions.Replay.ToolTip);
+    }
+
+    [Fact]
     public Task Confirmed_delete_runs_for_the_confirmed_messages_and_logs_each_outcome() => OneThread.RunAsync(async () =>
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

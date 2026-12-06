@@ -191,7 +191,7 @@ public sealed class InvestigationBrowseTests
     [Fact]
     public async Task Refresh_changes_only_the_rows_that_left_arrived_or_are_kept_unobserved()
     {
-        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 40));
+        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 40), countsFollowMessages: true);
         workflow.Messages[2].IsSelected = true;
         MessageRow stays = workflow.Messages[20];
         messages.Set(Orders, Sequence(6, 45));
@@ -200,30 +200,36 @@ public sealed class InvestigationBrowseTests
         workflow.Messages.CollectionChanged += (_, e) => changes.Add(e.Action);
 
         await workflow.RefreshAsync();
+        await workflow.CurrentListCheck;
 
-        Assert.Equal([.. Enumerable.Range(6, 40).Select(value => (long)value), 3L], workflow.Messages.Select(row => row.Key.SequenceNumber));
+        // The checked row that left stays where it was, marked as no longer observed.
+        Assert.Equal([3L, .. Enumerable.Range(6, 40).Select(value => (long)value)], workflow.Messages.Select(row => row.Key.SequenceNumber));
+        Assert.NotEmpty(workflow.Messages[0].ObservationDetail);
         Assert.Same(stays, workflow.Messages.Single(row => row.Key.SequenceNumber == 21));
-        Assert.Equal((4, 5, 1), (changes.Count(action => action == NotifyCollectionChangedAction.Remove),
-            changes.Count(action => action == NotifyCollectionChangedAction.Add), changes.Count(action => action == NotifyCollectionChangedAction.Move)));
-        Assert.Equal(10, changes.Count);
+        Assert.Equal((4, 5), (changes.Count(action => action == NotifyCollectionChangedAction.Remove),
+            changes.Count(action => action == NotifyCollectionChangedAction.Add)));
+        Assert.Equal(9, changes.Count);
     }
 
     [Fact]
-    public async Task Refresh_follows_any_new_order_and_keeps_listening_to_exactly_the_listed_rows()
+    public async Task Refresh_follows_removals_and_arrivals_and_keeps_listening_to_exactly_the_listed_rows()
     {
         var random = new Random(7);
         for (int round = 0; round < 200; round++)
         {
-            ExplorerMessage[] Some() => Sequence(1, 12).Where(_ => random.Next(3) > 0).OrderBy(_ => random.Next()).ToArray();
-            var (workflow, messages, _) = await BrowsingAsync(Some());
+            var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 12).Where(_ => random.Next(3) > 0).ToArray(),
+                countsFollowMessages: true);
             var before = workflow.Messages.ToArray();
-            var after = Some();
+            var after = before.Select(row => row.Delivery.Message).Where(_ => random.Next(3) > 0)
+                .Concat(Sequence(13, 20).Where(_ => random.Next(2) > 0)).ToArray();
             messages.Set(Orders, after);
             workflow.FocusedMessage = null;
 
             await workflow.RefreshAsync();
+            await workflow.CurrentListCheck;
 
-            Assert.Equal(after.Select(message => message.SequenceNumber), workflow.Messages.Select(row => row.Key.SequenceNumber));
+            Assert.Equal(after.Select(message => message.SequenceNumber),
+                workflow.Messages.Where(row => row.ObservationDetail.Length == 0).Select(row => row.Key.SequenceNumber));
             int announced = 0;
             workflow.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(workflow.SelectedCount)) announced++; };
             foreach (var row in workflow.Messages) row.IsSelected = true;
@@ -234,20 +240,21 @@ public sealed class InvestigationBrowseTests
     }
 
     [Fact]
-    public async Task Thousands_of_changed_rows_are_announced_once()
+    public async Task Thousands_of_removed_rows_leave_without_redrawing_the_list_and_keep_the_focus()
     {
-        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 3000));
+        var (workflow, messages, _) = await BrowsingAsync(Sequence(1, 3000), countsFollowMessages: true);
         while (workflow.Messages.Count < 3000) await workflow.LoadMoreAsync();
         MessageRow kept = workflow.Messages[2500], left = workflow.Messages[0];
         workflow.FocusedMessage = kept;
         var changes = new List<NotifyCollectionChangedAction>();
         workflow.Messages.CollectionChanged += (_, e) => changes.Add(e.Action);
-        messages.Set(Orders, Sequence(1001, 4000));
+        messages.Set(Orders, Sequence(1001, 3000));
 
         await workflow.RefreshAsync();
+        await workflow.CurrentListCheck;
 
-        Assert.Equal([NotifyCollectionChangedAction.Reset], changes);
-        Assert.Equal(Enumerable.Range(1001, 3000).Select(value => (long)value), workflow.Messages.Select(row => row.Key.SequenceNumber));
+        Assert.Equal(Enumerable.Repeat(NotifyCollectionChangedAction.Remove, 1000), changes);
+        Assert.Equal(Enumerable.Range(1001, 2000).Select(value => (long)value), workflow.Messages.Select(row => row.Key.SequenceNumber));
         Assert.Same(kept, workflow.FocusedMessage);
         int announced = 0;
         workflow.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(workflow.SelectedCount)) announced++; };
@@ -257,10 +264,10 @@ public sealed class InvestigationBrowseTests
         Assert.Equal(2, announced);
 
         changes.Clear();
-        workflow.ForgetDeleted(workflow.Messages.Take(2000).Select(row => row.Key).ToHashSet());
+        workflow.ForgetDeleted(workflow.Messages.Take(1500).Select(row => row.Key).ToHashSet());
         Assert.Equal([NotifyCollectionChangedAction.Reset], changes);
-        Assert.Equal(1000, workflow.Messages.Count);
-        Assert.Equal(3001L, workflow.FocusedMessage!.Key.SequenceNumber);
+        Assert.Equal(500, workflow.Messages.Count);
+        Assert.Equal(2501L, workflow.FocusedMessage!.Key.SequenceNumber);
     }
 
     [Fact]
@@ -360,15 +367,17 @@ public sealed class InvestigationBrowseTests
     private static ExplorerMessage[] Sequence(int first, int last) =>
         Enumerable.Range(first, last - first + 1).Select(sequence => Message(sequence)).ToArray();
 
+    /// <param name="countsFollowMessages">Discovery reports the queue's Active count from its messages, as Azure does.</param>
     private static async Task<(MessageBrowseWorkflow Workflow, FakeMessages Messages, EntityNode Queue)> BrowsingAsync(
-        ExplorerMessage[] initial, TimeProvider? clock = null)
+        ExplorerMessage[] initial, TimeProvider? clock = null, bool countsFollowMessages = false)
     {
-        EntityDiscoverySnapshot snapshot = Snapshot(Queue("orders"));
         var messages = new FakeMessages();
         messages.Set(Orders, initial);
+        EntityDiscoverySnapshot snapshot = Snapshot(Queue("orders", countsFollowMessages ? initial.Length : 0));
+        IInvestigationEntityBrowser browser = countsFollowMessages ? new CountingBrowser(messages) : new FakeBrowser(snapshot);
         var workflow = new MessageBrowseWorkflow(clock);
         workflow.SetPreferences(new WorkspacePreferences { QueuePageSize = 200 });
-        workflow.SetSession(Session(new FakeBrowser(snapshot), messages, snapshot), 1);
+        workflow.SetSession(Session(browser, messages, snapshot), 1);
         EntityNode queue = workflow.AllEntities().Single(node => node.Name == "orders");
         await workflow.SelectAsync(queue, deadLetter: false);
         return (workflow, messages, queue);
@@ -423,7 +432,7 @@ public sealed class InvestigationBrowseTests
     }
 
     private static BrokerSession Session(
-        FakeBrowser browser,
+        IInvestigationEntityBrowser browser,
         FakeMessages messages,
         EntityDiscoverySnapshot snapshot)
         => new(null!, browser, messages, snapshot, null);
@@ -467,6 +476,12 @@ public sealed class InvestigationBrowseTests
             new Dictionary<string, object?>(),
             new Dictionary<string, object?>());
 
+    private sealed class CountingBrowser(FakeMessages messages) : IInvestigationEntityBrowser
+    {
+        public Task<EntityDiscoverySnapshot> DiscoverAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Snapshot(Queue("orders", messages.CountOf(Orders))));
+    }
+
     private sealed class FakeBrowser(params EntityDiscoverySnapshot[] snapshots) : IInvestigationEntityBrowser
     {
         private int index;
@@ -489,6 +504,8 @@ public sealed class InvestigationBrowseTests
         public Action BeforePeek { get; set; } = () => { };
 
         public void Set(EntityAddress address, params ExplorerMessage[] values) => messages[address] = values;
+
+        public int CountOf(EntityAddress address) => messages.TryGetValue(address, out var values) ? values.Count : 0;
 
         public void BlockNext(
             EntityAddress address,

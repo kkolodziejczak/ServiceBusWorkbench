@@ -80,6 +80,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     public void SetSession(BrokerSession? value, long connectionGeneration)
     {
         Cancel();
+        EndListCheck();
         CancelBackgroundRefresh();
         backgroundPages.Clear();
         watchedScopes.Clear();
@@ -90,7 +91,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         opened.Clear();
         countedNodes.Clear();
         counter = value is not null && UsesObservedCounts
-            ? new(value.Messages, connectionGeneration, PublishCount, CountFailed) : null;
+            ? new(value.Messages, connectionGeneration, ListedFrom, PublishCount, CountFailed) : null;
         OnPropertyChanged(nameof(DiscoverySnapshot));
         OnPropertyChanged(nameof(IsConnected));
         deleted.Clear();
@@ -211,6 +212,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     {
         if (session is null || node.IsGroup) return;
         Cancel();
+        EndListCheck();
         selectedEntity = node;
         bucket = deadLetter ? MessageBucket.DeadLetter : MessageBucket.Active;
         CountFirstTime(node);
@@ -225,7 +227,9 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         }
         pager = CreatePager();
         NotifyScope();
+        int selection = version + 1;
         await LoadMoreAsync();
+        if (version == selection) matchedCount = BrokerCount();
     }
 
     public async Task OpenKnownAsync(MessageRow known)
@@ -257,10 +261,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     private DeliveryPager CreatePager()
     {
         var result = new DeliveryPager(session!.Messages);
-        var sources = selectedEntity!.Kind == nameof(EntityKind.Topic)
-            ? selectedEntity.Children.Select(child => child.Address!).ToArray()
-            : new[] { selectedEntity.Address! };
-        result.Reset(generation, sources, bucket);
+        result.Reset(generation, ListSources(), bucket);
         return result;
     }
 
@@ -411,6 +412,17 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
                 NotifyScope();
                 return;
             }
+            // A topic that gained or lost a subscription is read again from the start.
+            if (pager is not null && pager.Sources.SequenceEqual(ListSources()))
+            {
+                await ReadNewArrivalsAsync(cancellation);
+                if (operationVersion != version) return;
+                stop.ThrowIfCancellationRequested();
+                RememberWatchedPage();
+                CheckIfOutOfDate();
+                return;
+            }
+            EndListCheck();
             var refreshedPager = CreatePager();
             var deliveries = await ReadAsync(refreshedPager, target, cancellation);
             if (operationVersion != version) return;
@@ -418,6 +430,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
             pager = refreshedPager;
             ApplyRefreshedDeliveries(deliveries);
             RememberWatchedPage();
+            matchedCount = BrokerCount();
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested && operationVersion == version)
         {
@@ -518,7 +531,14 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
 
     public void ForgetDeleted(IReadOnlySet<DeliveryIdentity> identities)
     {
-        deleted.UnionWith(identities.Where(identity => identity.ConnectionGeneration == generation));
+        var newlyDeleted = identities.Where(identity => identity.ConnectionGeneration == generation && !deleted.Contains(identity)).ToArray();
+        deleted.UnionWith(newlyDeleted);
+        // The broker's count drops by what the app deleted from this list; that alone does not need a check.
+        if (matchedCount is { } count && selectedEntity?.Address is not null)
+        {
+            var sources = ListSources();
+            matchedCount = count - newlyDeleted.Count(identity => identity.Bucket == bucket && sources.Contains(identity.Source));
+        }
         ReconcileMessages(Messages.Where(row => !deleted.Contains(row.Key)).ToArray());
         if (FocusedMessage is not null && deleted.Contains(FocusedMessage.Key)) FocusedMessage = Messages.FirstOrDefault();
         if (UsesObservedCounts) ObservedDeliveryCounts.ForgetDeleted(AllEntities().ToArray(), deleted);

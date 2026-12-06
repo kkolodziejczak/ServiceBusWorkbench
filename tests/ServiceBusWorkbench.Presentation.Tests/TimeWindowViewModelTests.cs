@@ -555,12 +555,13 @@ public sealed class TimeWindowViewModelTests
         var fixture = await WorkspaceFixture.OpenAsync(deadLetterCount: 3, runtimeCounts: false);
         await using var _ = fixture;
         fixture.Peeks.DeadLetters = Runs(10, 13, 15, 16);
-        await fixture.Workspace.Browse.RefreshAsync(); // Counts the emulator's dead letters again.
+        // Counts the emulator's dead letters again, and reads a page of those after the 3 loaded ones.
+        await fixture.Workspace.Browse.RefreshAsync();
         var windows = new TimeWindowViewModel(fixture.Workspace, new MessageListFilterViewModel(fixture.Workspace));
 
         for (var waited = 0; windows.LoadedNote?.Contains(" of ") != true && waited < 5_000; waited += 20) await Task.Delay(20);
 
-        Assert.Equal("50 of 160 messages loaded, so this window may be missing some. Apply loads them.", windows.LoadedNote);
+        Assert.Equal("53 of 160 messages loaded, so this window may be missing some. Apply loads them.", windows.LoadedNote);
     }
 
     [Fact]
