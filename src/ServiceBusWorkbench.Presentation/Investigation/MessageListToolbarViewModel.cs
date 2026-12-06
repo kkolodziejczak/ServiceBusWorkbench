@@ -113,6 +113,7 @@ public sealed class MessageListToolbarViewModel
     {
         automaticRefresh?.Cancel();
         workspace.Browse.CancelBackgroundRefresh();
+        workspace.Browse.StopAutomaticListCheck();
     }
 
     /// <summary>

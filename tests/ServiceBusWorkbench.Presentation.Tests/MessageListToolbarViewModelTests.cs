@@ -269,6 +269,33 @@ public sealed class MessageListToolbarViewModelTests
     }
 
     [Fact]
+    public async Task Stopping_automatic_refresh_stops_the_list_check_it_started_but_not_one_the_user_started()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var browse = fixture.Workspace.Browse;
+        var held = fixture.Gate();
+        int peeks = 0;
+        fixture.Peeks.BeforePeek = () => Interlocked.Increment(ref peeks) % 2 == 1 ? Task.CompletedTask : held.Task;
+        fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.OrdersDeadLetterCount = 2;
+
+        await toolbar.RefreshAsync();
+        Assert.NotNull(browse.ListCheck);
+        toolbar.StopAutomaticRefresh();
+        Assert.False(browse.CurrentListCheck.IsCompleted);
+
+        browse.StopListCheck();
+        await browse.CurrentListCheck.WaitAsync(TimeSpan.FromSeconds(10));
+        fixture.OrdersDeadLetterCount = 1;
+        await toolbar.TickAsync(libraryVisible: false);
+        Assert.NotNull(browse.ListCheck);
+        toolbar.StopAutomaticRefresh();
+        await browse.CurrentListCheck.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Null(browse.ListCheck);
+    }
+
+    [Fact]
     public async Task Stopping_automatic_refresh_while_it_discovers_entities_keeps_the_known_ones()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();

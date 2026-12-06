@@ -79,6 +79,75 @@ public sealed class LargeListRefreshTests
     }
 
     [Fact]
+    public async Task A_finished_check_does_not_start_again_while_the_count_stays_the_same()
+    {
+        // The count can differ from what a peek lists for good, as deferred messages make it for a main queue.
+        var broker = new Broker { CountOffset = 1 };
+        broker.Put(Orders, Range(1, 300));
+        var workflow = await LoadAllAsync(broker);
+        await workflow.RefreshAsync();
+        await workflow.CurrentListCheck;
+        broker.Requests.Clear();
+
+        await workflow.RefreshAsync();
+
+        Assert.Null(workflow.ListCheck);
+        Assert.All(broker.Requests, request => Assert.True(request.From >= 301, $"Read from {request.From}."));
+    }
+
+    [Fact]
+    public async Task A_gone_row_kept_while_checked_leaves_at_the_next_refresh_once_unchecked()
+    {
+        var broker = new Broker();
+        broker.Put(Orders, Range(1, 300));
+        var workflow = await LoadAllAsync(broker);
+        var row = workflow.Messages.Single(candidate => candidate.Key.SequenceNumber == 150);
+        row.IsSelected = true;
+        broker.Remove(Orders, 150);
+        await workflow.RefreshAsync();
+        await workflow.CurrentListCheck;
+        Assert.Contains(row, workflow.Messages);
+
+        row.IsSelected = false;
+        await workflow.RefreshAsync();
+
+        Assert.DoesNotContain(row, workflow.Messages);
+    }
+
+    [Fact]
+    public async Task A_broker_that_sends_older_messages_again_cannot_keep_the_check_reading()
+    {
+        var broker = new Broker();
+        broker.Put(Orders, Range(1, 300));
+        var workflow = await LoadAllAsync(broker);
+        broker.Remove(Orders, 290);
+        broker.IgnoresFrom = true;
+
+        await workflow.RefreshAsync();
+        await workflow.CurrentListCheck.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Null(workflow.ListCheck);
+    }
+
+    [Fact]
+    public async Task A_message_dead_lettered_before_a_removed_last_one_is_still_found()
+    {
+        var broker = new Broker();
+        broker.Put(Orders, 10, 30);
+        var workflow = await LoadAllAsync(broker);
+        broker.Remove(Orders, 30);
+        await workflow.RefreshAsync();
+        await workflow.CurrentListCheck;
+        Assert.Equal([10L], Sequences(workflow));
+
+        broker.Put(Orders, 20);
+        await workflow.RefreshAsync();
+        await workflow.CurrentListCheck;
+
+        Assert.Equal([10L, 20L], Sequences(workflow));
+    }
+
+    [Fact]
     public async Task Stop_ends_the_check_and_keeps_the_list()
     {
         var broker = new Broker();
@@ -92,10 +161,10 @@ public sealed class LargeListRefreshTests
         {
             await reached.WaitAsync(TimeSpan.FromSeconds(5));
             workflow.StopListCheck();
+            await workflow.CurrentListCheck.WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally { broker.Release(); }
         await refresh;
-        await workflow.CurrentListCheck;
 
         Assert.Null(workflow.ListCheck);
         Assert.Contains(290L, Sequences(workflow));
@@ -252,6 +321,12 @@ public sealed class LargeListRefreshTests
 
         public List<(EntityAddress Address, long? From)> Requests { get; } = [];
 
+        /// <summary>Peeks from the first message whatever sequence number they are asked to start from.</summary>
+        public bool IgnoresFrom { get; set; }
+
+        /// <summary>Added to the count discovery reports, for messages a peek does not list.</summary>
+        public long CountOffset { get; init; }
+
         public void Put(EntityAddress address, params long[] sequences)
         {
             var messages = Messages(address);
@@ -280,7 +355,7 @@ public sealed class LargeListRefreshTests
                 new ServiceBusEntityNode(EntityKind.Queue, address.Name, null, new(0, 0, 0, 0),
                     new(address.Name, "Active", null, null, null, null, null, null, null)),
                 new EntityCountObservation(new(0, CountAvailability.Known),
-                    new(Messages(address).Count, CountAvailability.Known), new(0, CountAvailability.Known)))).ToArray(),
+                    new(Messages(address).Count + CountOffset, CountAvailability.Known), new(0, CountAvailability.Known)))).ToArray(),
             DateTimeOffset.UtcNow, IsComplete: true, Issues: []);
 
         public Task<EntityDiscoverySnapshot> DiscoverAsync(CancellationToken cancellationToken) => Task.FromResult(Snapshot());
@@ -293,10 +368,10 @@ public sealed class LargeListRefreshTests
             {
                 block = null;
                 blocked.Reached.TrySetResult();
-                await release.Task;
+                await release.Task.WaitAsync(cancellationToken);
             }
             if (bucket != MessageBucket.DeadLetter) return [];
-            return Messages(address).Values.Where(message => fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber)
+            return Messages(address).Values.Where(message => IgnoresFrom || fromSequenceNumber is null || message.SequenceNumber >= fromSequenceNumber)
                 .Take(take).ToArray();
         }
 

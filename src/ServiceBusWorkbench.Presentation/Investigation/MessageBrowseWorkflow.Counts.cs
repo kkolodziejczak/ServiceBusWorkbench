@@ -75,7 +75,7 @@ public sealed partial class MessageBrowseWorkflow
             || !ReferenceEquals(countedNodes.GetValueOrDefault(target.Address), node)) return;
         node.SetObservedCount(target.Bucket, count.Without(deleted));
         ObservedDeliveryCounts.AggregateTopics(AllEntities());
-        if (scanned is not null) ReconcileScanned(target, scanned);
+        if (scanned is not null) ReconcileScanned(target, count.Deliveries, scanned);
         OnPropertyChanged(nameof(CountSummary));
     }
 

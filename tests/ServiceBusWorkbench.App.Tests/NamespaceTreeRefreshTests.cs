@@ -81,7 +81,7 @@ public sealed class NamespaceTreeRefreshTests
 
     [Fact]
     [Trait("TestCategory", "UiRender")]
-    public void A_refresh_that_changes_the_sorted_value_puts_the_rows_back_in_order() => OnSta(() =>
+    public void A_refresh_keeps_a_sorted_list_in_order_and_the_selection_when_rows_leave_and_arrive() => OnSta(() =>
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         var messages = new FakeMessages();
@@ -104,10 +104,12 @@ public sealed class NamespaceTreeRefreshTests
             MessageRow focused = workspace.Browse.Messages.Single(row => row.Key.SequenceNumber == 2);
             grid.SelectedItem = focused;
 
-            messages.Set(store, ("z", 1), ("b", 2), ("c", 3), ("a", 4));
+            // The emulator's count of the list brings it up to date: 1 left, 4 arrived and sorts first.
+            messages.Set(store, ("b", 2), ("c", 3), ("a", 4));
             Complete(workspace.RunReadAsync(workspace.Browse.RefreshAsync));
+            Complete(workspace.Browse.CountsIdle);
 
-            Assert.Equal([4L, 2L, 3L, 1L], Shown());
+            Assert.Equal([4L, 2L, 3L], Shown());
             Assert.Same(focused, grid.SelectedItem);
             Assert.Same(focused, workspace.Browse.FocusedMessage);
 

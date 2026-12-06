@@ -82,13 +82,12 @@ public sealed class InvestigationBrowseTests
     [Fact]
     public async Task Refresh_retains_checked_or_focused_deliveries_as_explicitly_unobserved()
     {
-        EntityDiscoverySnapshot snapshot = Snapshot(Queue("orders"));
-        var browser = new FakeBrowser(snapshot, snapshot);
+        EntityDiscoverySnapshot snapshot = Snapshot(Queue("orders", 2));
         var messages = new FakeMessages();
         var address = new EntityAddress(EntityKind.Queue, "orders");
         messages.Set(address, Message(1), Message(2));
         var workflow = new MessageBrowseWorkflow();
-        workflow.SetSession(Session(browser, messages, snapshot), 1);
+        workflow.SetSession(Session(new CountingBrowser(messages), messages, snapshot), 1);
         EntityNode queue = workflow.AllEntities().Single(node => node.Name == "orders");
         await workflow.SelectAsync(queue, deadLetter: false);
         MessageRow checkedRow = workflow.Messages.Single(row => row.Key.SequenceNumber == 1);
@@ -98,6 +97,7 @@ public sealed class InvestigationBrowseTests
         messages.Set(address, Message(2));
 
         await workflow.RefreshAsync();
+        await workflow.CurrentListCheck;
 
         Assert.Same(checkedRow, workflow.Messages.Single(row => row.Key.SequenceNumber == 1));
         Assert.True(checkedRow.IsSelected);
@@ -230,6 +230,9 @@ public sealed class InvestigationBrowseTests
 
             Assert.Equal(after.Select(message => message.SequenceNumber),
                 workflow.Messages.Where(row => row.ObservationDetail.Length == 0).Select(row => row.Key.SequenceNumber));
+            // Nothing is checked, so only the row focused on its own may stay after leaving the broker.
+            Assert.All(workflow.Messages.Where(row => row.ObservationDetail.Length > 0),
+                row => Assert.Same(workflow.FocusedMessage, row));
             int announced = 0;
             workflow.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(workflow.SelectedCount)) announced++; };
             foreach (var row in workflow.Messages) row.IsSelected = true;

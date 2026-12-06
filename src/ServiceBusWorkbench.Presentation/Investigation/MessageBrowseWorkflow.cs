@@ -415,11 +415,13 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
             // A topic that gained or lost a subscription is read again from the start.
             if (pager is not null && pager.Sources.SequenceEqual(ListSources()))
             {
+                PrepareRefresh();
                 await ReadNewArrivalsAsync(cancellation);
                 if (operationVersion != version) return;
                 stop.ThrowIfCancellationRequested();
                 RememberWatchedPage();
-                CheckIfOutOfDate();
+                // Only automatic refresh passes a stop it can cancel.
+                CheckIfOutOfDate(automatic: stop.CanBeCanceled);
                 return;
             }
             EndListCheck();
@@ -533,12 +535,10 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
     {
         var newlyDeleted = identities.Where(identity => identity.ConnectionGeneration == generation && !deleted.Contains(identity)).ToArray();
         deleted.UnionWith(newlyDeleted);
-        // The broker's count drops by what the app deleted from this list; that alone does not need a check.
-        if (matchedCount is { } count && selectedEntity?.Address is not null)
-        {
-            var sources = ListSources();
-            matchedCount = count - newlyDeleted.Count(identity => identity.Bucket == bucket && sources.Contains(identity.Source));
-        }
+        // The broker's count drops by the listed rows the app deleted; that alone does not need a check. A check that
+        // already removed them counted the broker without them.
+        if (matchedCount is { } count)
+            matchedCount = count - newlyDeleted.Count(identity => rowsByKey.TryGetValue(identity, out var row) && row.ObservationDetail.Length == 0);
         ReconcileMessages(Messages.Where(row => !deleted.Contains(row.Key)).ToArray());
         if (FocusedMessage is not null && deleted.Contains(FocusedMessage.Key)) FocusedMessage = Messages.FirstOrDefault();
         if (UsesObservedCounts) ObservedDeliveryCounts.ForgetDeleted(AllEntities().ToArray(), deleted);

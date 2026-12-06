@@ -122,6 +122,7 @@ public sealed partial class MessageBrowseWorkflow
                     }
                     if (refreshSelected && visible && selectionVersion == version && !busy)
                     {
+                        EndListCheck();
                         pager = refreshed;
                         ApplyRefreshedDeliveries(deliveries);
                         NotifyScope();
@@ -155,12 +156,14 @@ public sealed partial class MessageBrowseWorkflow
         IsBusy = true;
         try
         {
+            PrepareRefresh();
             await ReadNewArrivalsAsync(read);
             if (operationVersion != version) return;
             RememberWatchedPage();
-            CheckIfOutOfDate();
+            CheckIfOutOfDate(automatic: true);
         }
-        catch (Exception) when (!stop.IsCancellationRequested && operationVersion == version)
+        catch (Exception) when (stop.IsCancellationRequested || operationVersion != version) { }
+        catch (Exception)
         {
             BackgroundRefreshWarning?.Invoke($"Background refresh failed for {selectedEntity?.Name}. The last loaded messages are retained; refresh will retry.");
         }

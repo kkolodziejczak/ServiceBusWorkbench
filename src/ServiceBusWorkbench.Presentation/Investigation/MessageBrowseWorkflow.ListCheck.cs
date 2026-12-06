@@ -21,14 +21,21 @@ public sealed partial class MessageBrowseWorkflow
 {
     private ListCheckRun? listCheck;
     private Task currentListCheck = Task.CompletedTask;
-    // The broker's count of the open list when the loaded part last matched the broker; for a partly loaded list.
+    // The broker's count of the open list when the loaded list last matched the broker, plus the arrivals read since and
+    // minus the app's deletes; another count means the loaded part changed.
     private long? matchedCount;
     // The count at which the user stopped a check; another check waits until the count changes.
     private long? stoppedAtCount;
+    // Counts each opening of a list, so an emulator count started for an earlier one leaves the current one alone.
+    private int listOpening;
+    // Rows a check or count found gone but kept because they were checked or focused; Replay refuses them.
+    private readonly HashSet<DeliveryIdentity> goneRows = [];
 
     private sealed class ListCheckRun(IReadOnlyList<EntityAddress> sources, MessageBucket bucket, long total,
-        IReadOnlySet<DeliveryIdentity> listedAtStart, IReadOnlyDictionary<EntityAddress, long> readUpTo)
+        IReadOnlySet<DeliveryIdentity> listedAtStart, IReadOnlyDictionary<EntityAddress, long> readUpTo, bool automatic)
     {
+        /// <summary>Started by automatic refresh, which stopping automatic refresh also stops.</summary>
+        public bool Automatic { get; } = automatic;
         public IReadOnlyList<EntityAddress> Sources { get; } = sources;
         public MessageBucket Bucket { get; } = bucket;
         public long Total { get; } = total;
@@ -51,12 +58,24 @@ public sealed partial class MessageBrowseWorkflow
     /// <summary>Ends the check; the list keeps what the check has changed so far.</summary>
     public void StopListCheck() => listCheck?.Stop.Cancel();
 
+    /// <summary>Ends the check when automatic refresh started it.</summary>
+    public void StopAutomaticListCheck()
+    {
+        if (listCheck is { Automatic: true }) StopListCheck();
+    }
+
+    /// <summary>Whether a check or count found this delivery gone from the broker while it stayed listed.</summary>
+    public bool IsGone(DeliveryIdentity identity) => goneRows.Contains(identity);
+
+    // The list is opened again or replaced: what was known about the old one no longer applies.
     private void EndListCheck()
     {
         listCheck?.Stop.Cancel();
         listCheck = null;
         matchedCount = null;
         stoppedAtCount = null;
+        goneRows.Clear();
+        listOpening++;
         OnPropertyChanged(nameof(ListCheck));
     }
 
@@ -99,23 +118,24 @@ public sealed partial class MessageBrowseWorkflow
     }
 
     /// <summary>Starts a check when the broker's count says the loaded list is out of date.</summary>
-    private void CheckIfOutOfDate()
+    /// <param name="automatic">Automatic refresh asks; stopping it then stops the check too.</param>
+    private void CheckIfOutOfDate(bool automatic)
     {
         if (listCheck is not null || session is null || selectedEntity?.Address is null || pager is null) return;
         if (BrokerCount() is not { } count || count == stoppedAtCount) return;
         bool whole = !pager.HasMore;
-        if (whole ? count == ObservedRowCount() : count == matchedCount)
-        {
-            matchedCount = count;
-            return;
-        }
+        // Until the list has matched once, a whole list matches when the count equals its rows; a partly loaded one,
+        // such as a watched list shown from the background cache, is checked once.
+        if (matchedCount is null && whole) matchedCount = ObservedRowCount();
+        if (count == matchedCount) return;
         if (Messages.Count == 0)
         {
             matchedCount = count;
             return;
         }
-        var sources = ListSources();
-        var run = new ListCheckRun(sources, bucket, whole ? count : Messages.Count, rowsByKey.Keys.ToHashSet(), LoadedUpTo());
+        stoppedAtCount = null;
+        var run = new ListCheckRun(ListSources(), bucket, whole ? count : Messages.Count, rowsByKey.Keys.ToHashSet(), LoadedUpTo(),
+            automatic);
         listCheck = run;
         OnPropertyChanged(nameof(ListCheck));
         currentListCheck = RunListCheckAsync(run, session, count);
@@ -140,16 +160,20 @@ public sealed partial class MessageBrowseWorkflow
                 foreach (var source in page.GroupBy(delivery => delivery.Identity.Source))
                 {
                     long last = source.Max(delivery => delivery.Identity.SequenceNumber);
+                    if (last <= reached[source.Key]) continue;
                     covered[source.Key] = (reached[source.Key], last);
                     reached[source.Key] = last;
                 }
-                Reconcile(run, page, covered);
+                // A broker that sends nothing new would keep the check reading forever.
+                if (covered.Count == 0) return;
+                Reconcile(run.ListedAtStart, page.Select(delivery => delivery.Identity).ToHashSet(), page, covered, run.ReadUpTo);
                 run.Checked += page.Count;
                 OnPropertyChanged(nameof(ListCheck));
             }
             if (listCheck != run) return;
             // Whatever the read did not reach is gone from the broker.
-            Reconcile(run, [], run.Sources.ToDictionary(source => source, source => (reached[source], long.MaxValue)));
+            Reconcile(run.ListedAtStart, new HashSet<DeliveryIdentity>(), [],
+                run.Sources.ToDictionary(source => source, source => (reached[source], long.MaxValue)), run.ReadUpTo);
             finished = true;
         }
         catch (OperationCanceledException) when (run.Stop.IsCancellationRequested)
@@ -166,66 +190,104 @@ public sealed partial class MessageBrowseWorkflow
             {
                 listCheck = null;
                 if (finished) matchedCount = count;
+                RememberWatchedPage();
                 OnPropertyChanged(nameof(ListCheck));
                 NotifyScope();
             }
         }
     }
 
-    // Per source, the sequence number of the last loaded message. The arrivals read and Load more continue after it.
-    private Dictionary<EntityAddress, long> LoadedUpTo() => Messages.GroupBy(row => row.Key.Source)
-        .ToDictionary(group => group.Key, group => group.Max(row => row.Key.SequenceNumber));
+    // Per source, how far the list's pager returned messages, including ones since gone. The arrivals read and Load more
+    // continue after it, so a check or count adds only what lands before it.
+    private IReadOnlyDictionary<EntityAddress, long> LoadedUpTo() =>
+        pager?.ReturnedUpTo ?? new Dictionary<EntityAddress, long>();
+
+    /// <summary>
+    /// Before a refresh reads arrivals: forgets what the pager read ahead, which may have left the broker since, and
+    /// drops rows kept only because they were checked or focused when they left it, once they are neither.
+    /// </summary>
+    private void PrepareRefresh()
+    {
+        pager?.DiscardReadAhead();
+        DropReleasedRows();
+    }
+
+    /// <summary>
+    /// Drops rows kept only because they were checked or focused when they left the broker, once they are neither, as a
+    /// refresh that read the whole list did.
+    /// </summary>
+    private void DropReleasedRows()
+    {
+        var released = Messages.Where(row => row.ObservationDetail.Length > 0 && !row.IsSelected
+            && !ReferenceEquals(row, FocusedMessage)).ToHashSet();
+        if (released.Count == 0) return;
+        ReconcileMessages(Messages.Where(row => !released.Contains(row)).ToArray());
+        RowsRevision++;
+        NotifyScope();
+    }
 
     // The list is checked up to its last loaded message in every source.
     private static bool PassedLoadedPart(ListCheckRun run, IReadOnlyDictionary<EntityAddress, long> reached) =>
         run.ReadUpTo.All(source => reached.GetValueOrDefault(source.Key) >= source.Value);
 
-    private void Reconcile(ListCheckRun run, IReadOnlyList<MessageDelivery> read,
-        IReadOnlyDictionary<EntityAddress, (long After, long UpTo)> covered) =>
-        Reconcile(run.ListedAtStart, read, covered, run.ReadUpTo);
-
     /// <summary>
     /// Brings the list in line with what a read returned: within each source's covered range, a row listed before the
-    /// read and not returned is gone, and a returned message the list lacks up to its last loaded one is added in
-    /// sequence order. Later messages are left to the arrivals read and Load more, which continue from there.
+    /// read and not <paramref name="returned"/> is gone, and a message of <paramref name="read"/> the list lacks up to its
+    /// last loaded one is added in sequence order. Later messages are left to the arrivals read and Load more, which
+    /// continue from there.
     /// </summary>
-    private void Reconcile(IReadOnlySet<DeliveryIdentity> listedAtStart, IReadOnlyList<MessageDelivery> read,
-        IReadOnlyDictionary<EntityAddress, (long After, long UpTo)> covered, IReadOnlyDictionary<EntityAddress, long> readUpTo)
+    private void Reconcile(IReadOnlySet<DeliveryIdentity> listedAtStart, IReadOnlySet<DeliveryIdentity> returned,
+        IReadOnlyList<MessageDelivery> read, IReadOnlyDictionary<EntityAddress, (long After, long UpTo)> covered,
+        IReadOnlyDictionary<EntityAddress, long> readUpTo)
     {
-        var returned = read.Select(delivery => delivery.Identity).ToHashSet();
         var gone = Messages.Where(row => listedAtStart.Contains(row.Key) && !returned.Contains(row.Key)
             && covered.TryGetValue(row.Key.Source, out var range)
             && row.Key.SequenceNumber > range.After && row.Key.SequenceNumber <= range.UpTo).ToList();
         var added = new List<MessageDelivery>();
+        bool updated = false;
         foreach (var delivery in read)
         {
-            if (rowsByKey.TryGetValue(delivery.Identity, out var listed)) listed.UpdateDelivery(delivery);
+            if (rowsByKey.TryGetValue(delivery.Identity, out var listed))
+            {
+                listed.UpdateDelivery(delivery);
+                updated = true;
+            }
             else if (delivery.Identity.SequenceNumber <= readUpTo.GetValueOrDefault(delivery.Identity.Source))
                 added.Add(delivery);
         }
-        PlaceRows(gone, added);
+        if (!PlaceRows(gone, added) && updated)
+        {
+            RowsRevision++;
+            NotifyScope();
+        }
     }
 
     /// <summary>
     /// Removes <paramref name="gone"/> (keeping checked and focused rows, marked as no longer observed) and adds
     /// <paramref name="added"/> before the first row of the same source with a higher sequence number.
     /// </summary>
-    private void PlaceRows(IReadOnlyList<MessageRow> gone, IReadOnlyList<MessageDelivery> added)
+    /// <returns>Whether the list changed.</returns>
+    private bool PlaceRows(IReadOnlyList<MessageRow> gone, IReadOnlyList<MessageDelivery> added)
     {
         var removed = new HashSet<MessageRow>();
         foreach (var row in gone)
         {
-            if (row.IsSelected || ReferenceEquals(row, FocusedMessage)) row.MarkRetainedAsUnobserved();
+            if (row.IsSelected || ReferenceEquals(row, FocusedMessage))
+            {
+                row.MarkRetainedAsUnobserved();
+                goneRows.Add(row.Key);
+            }
             else removed.Add(row);
         }
         var newRows = added.Where(delivery => !deleted.Contains(delivery.Identity) && !rowsByKey.ContainsKey(delivery.Identity))
             .DistinctBy(delivery => delivery.Identity)
             .Select(delivery => new MessageRow(delivery, preferences.TimestampDisplay, preferences.DateFormat)).ToList();
-        if (removed.Count == 0 && newRows.Count == 0) return;
+        if (removed.Count == 0 && newRows.Count == 0) return false;
         ReconcileMessages(Merge(Messages.Where(row => !removed.Contains(row)), newRows));
         FocusedMessage ??= Messages.FirstOrDefault();
         RowsRevision++;
         NotifyScope();
+        return true;
     }
 
     // The kept rows in their order, each new row placed before the first kept row of its source with a higher number.
@@ -245,16 +307,17 @@ public sealed partial class MessageBrowseWorkflow
     }
 
     /// <summary>For a count starting on the emulator: the deliveries the open list holds from that source and bucket.</summary>
-    private IReadOnlySet<DeliveryIdentity>? ListedFrom(WatchTarget target) =>
+    private ListedAtStart? ListedFrom(WatchTarget target) =>
         selectedEntity?.Address is not null && bucket == target.Bucket && ListSources().Contains(target.Address)
-            ? Messages.Where(row => row.Key.Source == target.Address).Select(row => row.Key).ToHashSet()
+            ? new(Messages.Where(row => row.Key.Source == target.Address).Select(row => row.Key).ToHashSet(), listOpening)
             : null;
 
     /// <summary>Brings the open list up to date from an emulator count, which read every message of one source.</summary>
-    private void ReconcileScanned(WatchTarget target, ScannedList scanned)
+    private void ReconcileScanned(WatchTarget target, IReadOnlySet<DeliveryIdentity> counted, ScannedList scanned)
     {
-        if (ListedFrom(target) is null || pager is null) return;
-        Reconcile(scanned.ListedAtStart, scanned.Messages,
+        if (scanned.Listed.Opening != listOpening || ListedFrom(target) is null || pager is null) return;
+        Reconcile(scanned.Listed.Deliveries, counted, scanned.Unlisted,
             new Dictionary<EntityAddress, (long, long)> { [target.Address] = (0, long.MaxValue) }, LoadedUpTo());
+        RememberWatchedPage();
     }
 }

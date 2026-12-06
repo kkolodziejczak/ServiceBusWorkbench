@@ -59,13 +59,19 @@ public sealed class MessageActionsViewModelTests
         Assert.Empty(host.DeleteRequests);
         Assert.Empty(host.ReviewRequests);
 
-        fixture.Workspace.Browse.StopListCheck();
+        changed.Clear();
         held.SetResult();
-        await fixture.Workspace.Browse.CurrentListCheck;
+        await fixture.Workspace.Browse.CurrentListCheck.WaitAsync(TimeSpan.FromSeconds(10));
 
+        Assert.Null(fixture.Workspace.Browse.ListCheck);
+        Assert.Contains(nameof(actions.Delete), changed);
         Assert.True(actions.Delete.IsEnabled);
-        Assert.True(actions.Replay.IsEnabled);
         Assert.Null(actions.Replay.ToolTip);
+        // The check found the first checked message gone; replaying it would copy a message already handled.
+        Assert.False(actions.Replay.IsEnabled);
+        Assert.Equal(MessageActionsViewModel.GoneFromBroker, actions.Replay.Problem);
+        fixture.Rows[0].IsSelected = false;
+        Assert.True(actions.Replay.IsEnabled);
     }
 
     [Fact]
@@ -354,6 +360,37 @@ public sealed class MessageActionsViewModelTests
         Assert.Empty(host.ReviewRequests);
         Assert.Contains("Replay review could not be prepared: This message has no message ID, so a replay copy could not be told apart from other messages.",
             fixture.Log);
+    }
+
+    [Fact]
+    public async Task A_check_that_starts_while_the_replay_review_is_open_stops_the_replay()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var held = fixture.Gate();
+        int peeks = 0;
+        Task? refresh = null;
+        var host = new Host
+        {
+            Review = candidates =>
+            {
+                // Automatic refresh finds a message gone while the review is open.
+                fixture.Peeks.BeforePeek = () => Interlocked.Increment(ref peeks) == 1 ? Task.CompletedTask : held.Task;
+                fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+                fixture.OrdersDeadLetterCount = 2;
+                refresh = fixture.Workspace.Browse.RefreshAsync();
+                return candidates.Select(candidate => candidate.Reservation.MessageId).ToArray();
+            }
+        };
+        var actions = new MessageActionsViewModel(fixture.Workspace, host);
+        fixture.Check(1, 2);
+
+        await actions.ReplayAsync();
+
+        Assert.NotNull(fixture.Workspace.Browse.ListCheck);
+        Assert.Empty(fixture.Sender.Sends);
+        Assert.Contains("A list check started while you confirmed, so nothing was sent. Replay again when it finishes.", fixture.Log);
+        held.SetResult();
+        await refresh!;
     }
 
     [Fact]

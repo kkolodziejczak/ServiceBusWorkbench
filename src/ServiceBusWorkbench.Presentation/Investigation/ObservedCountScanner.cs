@@ -3,8 +3,14 @@ using ServiceBusWorkbench.Core.ServiceBus;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
-/// <summary>The messages a count read of a listed source, and the deliveries the list held when the count began.</summary>
-internal sealed record ScannedList(IReadOnlySet<DeliveryIdentity> ListedAtStart, IReadOnlyList<MessageDelivery> Messages);
+/// <summary>The deliveries the open list held from a source when a count began, and which opening of the list that was.</summary>
+internal sealed record ListedAtStart(IReadOnlySet<DeliveryIdentity> Deliveries, int Opening);
+
+/// <summary>
+/// What the open list held from a source when its count began, and the messages the count read that the list did not
+/// hold then; listed ones are known by identity alone, so a large list is not held twice.
+/// </summary>
+internal sealed record ScannedList(ListedAtStart Listed, IReadOnlyList<MessageDelivery> Unlisted);
 
 /// <summary>
 /// Counts every delivery of an entity bucket by peeking to its end, so the tree shows totals
@@ -16,7 +22,7 @@ internal sealed record ScannedList(IReadOnlySet<DeliveryIdentity> ListedAtStart,
 internal sealed class ObservedCountScanner(
     IServiceBusMessageService messages,
     long connectionGeneration,
-    Func<WatchTarget, IReadOnlySet<DeliveryIdentity>?> listed,
+    Func<WatchTarget, ListedAtStart?> listed,
     Action<WatchTarget, ObservedDeliveryCount, ScannedList?> publish,
     Action<WatchTarget, Exception> fail)
 {
@@ -60,9 +66,9 @@ internal sealed class ObservedCountScanner(
             try
             {
                 var listedAtStart = listed(target);
-                var (count, read) = await CountAsync(target, keepMessages: listedAtStart is not null);
+                var (count, read) = await CountAsync(target, listedAtStart?.Deliveries);
                 if (!stop.IsCancellationRequested)
-                    publish(target, count, listedAtStart is null ? null : new(listedAtStart, read!));
+                    publish(target, count, listedAtStart is null || read is null ? null : new(listedAtStart, read));
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
             catch (Exception error) when (!stop.IsCancellationRequested) { fail(target, error); }
@@ -71,11 +77,13 @@ internal sealed class ObservedCountScanner(
         }
     }
 
-    private async Task<(ObservedDeliveryCount Count, List<MessageDelivery>? Read)> CountAsync(WatchTarget target, bool keepMessages)
+    private async Task<(ObservedDeliveryCount Count, List<MessageDelivery>? Unlisted)> CountAsync(WatchTarget target,
+        IReadOnlySet<DeliveryIdentity>? listedAtStart)
     {
         var deliveries = new HashSet<DeliveryIdentity>();
-        var read = keepMessages ? new List<MessageDelivery>() : null;
+        var unlisted = listedAtStart is null ? null : new List<MessageDelivery>();
         long? from = null;
+        bool complete = true;
         while (true)
         {
             var batch = await messages.PeekMessagesAsync(target.Address, target.Bucket, PeekSize, from, stop.Token);
@@ -83,12 +91,17 @@ internal sealed class ObservedCountScanner(
             foreach (var message in batch)
             {
                 DeliveryIdentity identity = new(connectionGeneration, target.Address, target.Bucket, message.SequenceNumber);
-                if (deliveries.Add(identity)) read?.Add(new(identity, message));
+                if (deliveries.Add(identity) && listedAtStart?.Contains(identity) == false) unlisted!.Add(new(identity, message));
             }
             long last = batch.Max(message => message.SequenceNumber);
-            if (last == long.MaxValue || (from is { } previous && last < previous)) break;
+            if (from is { } previous && last < previous)
+            {
+                complete = false; // A peek that went back cannot say which messages are gone.
+                break;
+            }
+            if (last == long.MaxValue) break;
             from = last + 1;
         }
-        return (new(deliveries, DateTimeOffset.UtcNow), read);
+        return (new(deliveries, DateTimeOffset.UtcNow), complete ? unlisted : null);
     }
 }

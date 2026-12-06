@@ -195,6 +195,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         if (seenRevision != seenSurface.RowsRevision) RestoreSortOrder();
         if (!workspace.Surface.IsBusy && namespaceTreeReconciliation) ScheduleNamespaceSelectionRestore();
         UpdateWatchSurface();
+        UpdateListCheckBanner(); // A search hides the browsed list's check, and ending it shows the check again.
         SynchronizeBucketTabs();
         if (listChanged) UpdateMessageColumns();
         if (MessageGrid.SelectedItem != workspace.Surface.FocusedMessage)

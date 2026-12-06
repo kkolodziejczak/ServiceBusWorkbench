@@ -50,6 +50,7 @@ public sealed class MessageActionsViewModel : ObservableObject
         this.wait = wait ?? ((span, token) => Task.Delay(span, this.timeProvider, token));
         workspace.PropertyChanged += ScopeChanged;
         workspace.Browse.PropertyChanged += ScopeChanged;
+        workspace.Search.PropertyChanged += SearchChanged;
     }
 
     public bool IsDeletePending => deleteCancellation is not null;
@@ -78,10 +79,24 @@ public sealed class MessageActionsViewModel : ObservableObject
         }
     }
 
+    // Delete and Replay wait for a check of the browsed list only, not while a search shows its results.
+    private void SearchChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MessageSearchWorkflow.IsActive) || workspace.Browse.ListCheck is null) return;
+        OnPropertyChanged(nameof(Delete));
+        OnPropertyChanged(nameof(Replay));
+    }
+
     /// <summary>Why Delete and Replay wait (List check 1, #5): a listed message may already be gone or handled.</summary>
     public const string WaitsForListCheck = "Available when the list check finishes";
 
     private bool WaitsForCheck => workspace.Browse.ListCheck is not null && !workspace.Search.IsActive;
+
+    private static string StartedWhileConfirming(string done, string action) =>
+        $"A list check started while you confirmed, so nothing was {done}. {action} again when it finishes.";
+
+    /// <summary>Replaying a message no longer on the broker would send a copy of one already handled.</summary>
+    public const string GoneFromBroker = "A checked message is no longer on the broker. Uncheck it to replay the others.";
 
     private DeleteScope CurrentScope() =>
         new(workspace.SelectedProfile.Id, workspace.Browse.SelectedEntity?.Path, workspace.Browse.IsDeadLetter);
@@ -153,6 +168,11 @@ public sealed class MessageActionsViewModel : ObservableObject
         var confirmed = host.ConfirmDelete(selection.Targets);
         if (confirmed is null || host.IsClosing || host.IsClosePending
             || workspace.SelectedProfile.Id != profileId || workspace.ConnectionGeneration != generation) return;
+        if (WaitsForCheck)
+        {
+            workspace.Log(StartedWhileConfirming("deleted", "Delete"), true);
+            return;
+        }
         using var cancellation = new CancellationTokenSource();
         SetDeleteCancellation(cancellation);
         bool deletedAny = false;
@@ -267,6 +287,11 @@ public sealed class MessageActionsViewModel : ObservableObject
             }
             var reviewedIds = host.ReviewReplays(candidates);
             if (reviewedIds is null) return;
+            if (WaitsForCheck)
+            {
+                if (currentSession()) workspace.Log(StartedWhileConfirming("sent", "Replay"), true);
+                return;
+            }
             if (candidates.Count > 1) StartBatch(candidates.Count);
             outcomesSaved = await workspace.SendReplaysAsync(candidates, reviewedIds,
                 () => batchStop?.IsCancellationRequested == true
@@ -348,8 +373,13 @@ public sealed class MessageActionsViewModel : ObservableObject
     private DeleteSelectionState CurrentDeleteSelection() =>
         DeleteSelection.Evaluate(workspace.IsConnected, workspace.Surface.Messages);
 
-    private ReplaySelectionState CurrentReplaySelection() => ReplaySelection.Evaluate(workspace.IsConnected,
-        workspace.Surface.Messages, workspace.Surface.FocusedMessage, workspace.Inspector);
+    private ReplaySelectionState CurrentReplaySelection()
+    {
+        var selection = ReplaySelection.Evaluate(workspace.IsConnected, workspace.Surface.Messages,
+            workspace.Surface.FocusedMessage, workspace.Inspector);
+        return selection.Problem is null && selection.Targets.Any(target => workspace.Browse.IsGone(target.Identity))
+            ? selection with { Problem = GoneFromBroker } : selection;
+    }
 
     private void SetDeleteCancellation(CancellationTokenSource? cancellation)
     {
