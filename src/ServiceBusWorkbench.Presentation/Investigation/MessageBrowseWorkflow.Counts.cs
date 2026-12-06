@@ -69,12 +69,13 @@ public sealed partial class MessageBrowseWorkflow
         return targets.ToArray();
     }
 
-    private void PublishCount(WatchTarget target, ObservedDeliveryCount count)
+    private void PublishCount(WatchTarget target, ObservedDeliveryCount count, ScannedList? scanned)
     {
         if (AllEntities().FirstOrDefault(node => node.Address == target.Address) is not { } node
             || !ReferenceEquals(countedNodes.GetValueOrDefault(target.Address), node)) return;
         node.SetObservedCount(target.Bucket, count.Without(deleted));
         ObservedDeliveryCounts.AggregateTopics(AllEntities());
+        if (scanned is not null) ReconcileScanned(target, count.Deliveries, scanned);
         OnPropertyChanged(nameof(CountSummary));
     }
 

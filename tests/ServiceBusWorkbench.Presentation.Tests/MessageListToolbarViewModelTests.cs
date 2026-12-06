@@ -262,8 +262,37 @@ public sealed class MessageListToolbarViewModelTests
 
         fixture.Peeks.BeforePeek = () => Task.CompletedTask;
         fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.OrdersDeadLetterCount = 2;
         await toolbar.TickAsync(libraryVisible: false);
+        await fixture.Workspace.Browse.CurrentListCheck;
         Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
+    }
+
+    [Fact]
+    public async Task Stopping_automatic_refresh_stops_the_list_check_it_started_but_not_one_the_user_started()
+    {
+        await using var fixture = await WorkspaceFixture.OpenAsync();
+        var toolbar = new MessageListToolbarViewModel(fixture.Workspace);
+        var browse = fixture.Workspace.Browse;
+        var held = fixture.Gate();
+        int peeks = 0;
+        fixture.Peeks.BeforePeek = () => Interlocked.Increment(ref peeks) % 2 == 1 ? Task.CompletedTask : held.Task;
+        fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.OrdersDeadLetterCount = 2;
+
+        await toolbar.RefreshAsync();
+        Assert.NotNull(browse.ListCheck);
+        toolbar.StopAutomaticRefresh();
+        Assert.False(browse.CurrentListCheck.IsCompleted);
+
+        browse.StopListCheck();
+        await browse.CurrentListCheck.WaitAsync(TimeSpan.FromSeconds(10));
+        fixture.OrdersDeadLetterCount = 1;
+        await toolbar.TickAsync(libraryVisible: false);
+        Assert.NotNull(browse.ListCheck);
+        toolbar.StopAutomaticRefresh();
+        await browse.CurrentListCheck.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Null(browse.ListCheck);
     }
 
     [Fact]
@@ -356,6 +385,7 @@ public sealed class MessageListToolbarViewModelTests
         await toolbar.TickAsync(libraryVisible: false);
         var held = fixture.Gate();
         fixture.Peeks.DeadLetters = WorkspaceFixture.BrokerMessages.Skip(1).ToArray();
+        fixture.OrdersDeadLetterCount = 2;
         fixture.Peeks.BeforePeek = () => held.Task;
         Task refreshing = toolbar.RefreshAsync();
 
@@ -363,6 +393,7 @@ public sealed class MessageListToolbarViewModelTests
         Assert.True(fixture.Workspace.Browse.IsBusy);
         held.SetResult();
         await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Workspace.Browse.CurrentListCheck;
 
         Assert.Equal(2, fixture.Rows.Count(row => row.ObservationDetail.Length == 0));
     }

@@ -38,6 +38,19 @@ public partial class InvestigationWindow
         DeleteBannerWarning.Visibility = banner.Warning is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>Shows the check of the loaded list for removed messages above the list (List check 1).</summary>
+    private void UpdateListCheckBanner()
+    {
+        var check = workspace.Search.IsActive ? null : workspace.Browse.ListCheck;
+        ListCheckBanner.Visibility = check is null ? Visibility.Collapsed : Visibility.Visible;
+        if (check is null) return;
+        ListCheckTitle.Text = check.Title;
+        ListCheckDone.Width = new GridLength(check.Fraction, GridUnitType.Star);
+        ListCheckLeft.Width = new GridLength(1 - check.Fraction, GridUnitType.Star);
+    }
+
+    private void ListCheckStop_Click(object sender, RoutedEventArgs e) => workspace.Browse.StopListCheck();
+
     private async void DeleteBannerStop_Click(object sender, RoutedEventArgs e)
     {
         if (actions.IsDeletePending) await actions.DeleteAsync();

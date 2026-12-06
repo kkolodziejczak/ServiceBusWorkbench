@@ -102,6 +102,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-083 | accepted | Replay | A replay copy's absence unlocks Delete original only after a check once saw that copy |
 | DEC-084 | accepted | App | One app instance per profile store, held by a lock file in the store's folder; a second launch brings the running window to the front |
 | DEC-085 | accepted | Connections | The administration endpoint must be on the runtime endpoint's host; only the port may differ |
+| DEC-086 | accepted | Browse | Refresh reads only messages after the last loaded one; a count mismatch starts a background check that Delete and Replay wait for |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -732,3 +733,11 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Because: both endpoints must describe one namespace for discovery and status checks to agree.
 - Consequences: a profile pairing localhost with 127.0.0.1 must be edited to one host name.
 - Amended 2026-12-05 after the bounded review (known limit, stated to the user without objection): replay history, replay-ID uniqueness and the Delete original guard are scoped by the endpoint's host as written, so two profiles that reach one broker under different host spellings (for example localhost and 127.0.0.1) do not see each other's replays. Use one spelling per broker; resolving host names was rejected as unreliable.
+
+## DEC-086 - Refresh reads only new messages; a count mismatch starts a background check that Delete and Replay wait for
+
+- Status: accepted, 2026-12-06 (#71). Measured on the emulator: peeking runs at about 92 messages a second, so refreshing a 100,000-message list by reading it again took about 18 minutes per refresh. The user wants lists that large to work and chose this design (List check 1 v1).
+- Decision: Refresh and automatic refresh read only the messages after the last loaded one, one page at a time, when the whole list is loaded; a partly loaded list reads nothing new (Load more does). Then the broker's count of the list decides: when it differs from the loaded messages (a whole list) or from the count when the list last matched (a partly loaded one), the loaded part is read again in the background. That check removes messages no longer on the broker and adds messages dead-lettered between loaded ones (a dead-lettered message keeps its queue sequence number, so it can land before loaded ones). A banner shows "Checking n of N for removed messages" with a bar and Stop. Delete and Replay wait while it runs ("Available when the list check finishes"), because replaying a message another tool already handled would send a duplicate. Stop keeps the list and unlocks them (the user: the check must be stoppable when it takes too long). Deletes made in the app adjust the count, so they start no check.
+- On the emulator, which reports no counts, there is no check, banner or lock: its background count already reads every message, and the list is brought up to date from that read when it finishes (the user chose 1a).
+- Because: reading only what is new keeps refresh to a page or two at any size, and the count tells, for free, when the slow check is needed.
+- Consequences: see `MessageBrowseWorkflow.ListCheck.cs`. Rows already listed are updated only by a check or a new selection. A check starts only when the count changed since the list last matched (arrivals read and the app's deletes are counted in), so as many messages leaving the loaded part as arriving beyond it between two refreshes go unnoticed until the count next changes; a count that never equals the rows, as deferred messages make it for a main queue, costs one check, not one per refresh. A stopped check starts again only when the count changes. A topic that gains or loses a subscription is read again from the start, as before.

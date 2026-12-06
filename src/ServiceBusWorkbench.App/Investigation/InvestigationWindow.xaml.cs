@@ -97,6 +97,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         refreshTimer.Tick += RefreshTimerTick;
         MessageGrid.GotKeyboardFocus += MessageGrid_FocusChanged;
         MessageGrid.LostKeyboardFocus += MessageGrid_FocusChanged;
+        GotKeyboardFocus += Window_GotKeyboardFocus;
         InitializeTimeWindows();
         InitializeMessageFilters();
         InitializeLoad();
@@ -194,6 +195,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
         if (seenRevision != seenSurface.RowsRevision) RestoreSortOrder();
         if (!workspace.Surface.IsBusy && namespaceTreeReconciliation) ScheduleNamespaceSelectionRestore();
         UpdateWatchSurface();
+        UpdateListCheckBanner(); // A search hides the browsed list's check, and ending it shows the check again.
         SynchronizeBucketTabs();
         if (listChanged) UpdateMessageColumns();
         if (MessageGrid.SelectedItem != workspace.Surface.FocusedMessage)
@@ -248,6 +250,13 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
     }
 
     private (object Row, DataGridColumn Column, bool Inside)? focusedCell;
+
+    // A cell discarded without a list change, such as removed rows or rebuilt columns, hands its focus to the window
+    // without the grid hearing of it.
+    private void Window_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (e.NewFocus == this) RestoreCellFocus();
+    }
 
     private void MessageGrid_FocusChanged(object sender, KeyboardFocusChangedEventArgs e)
     {
@@ -319,6 +328,7 @@ public partial class InvestigationWindow : Window, IMessageActionsHost, IWatchNo
             UpdateWorkbenchDiscovery();
             UpdateNamespaceIndicators();
         }
+        else if (e.PropertyName == nameof(MessageBrowseWorkflow.ListCheck)) UpdateListCheckBanner();
     }
 
     private void UpdateWorkbenchDiscovery()

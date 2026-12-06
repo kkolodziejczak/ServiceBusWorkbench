@@ -43,7 +43,7 @@ public partial class InvestigationWindow
         ReplayButton.IsEnabled = replay.IsEnabled;
         ReplayButton.ToolTip = replay.IsStop
             ? "Stop after the message being sent. The rest stay unsent."
-            : "Send a new active copy. The original DLQ message remains until separately deleted.";
+            : replay.ToolTip ?? "Send a new active copy. The original DLQ message remains until separately deleted.";
         EditError.Text = replay.Problem ?? "";
         EditError.Visibility = replay.IsVisible && replay.Problem is not null ? Visibility.Visible : Visibility.Collapsed;
         ReplayActions.Visibility = replay.ShowsActions ? Visibility.Visible : Visibility.Collapsed;

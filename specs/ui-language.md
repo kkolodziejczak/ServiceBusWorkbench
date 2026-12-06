@@ -49,6 +49,7 @@ the existing pale-orange/dark-orange DLQ palette.
 | [Refresh 50 v1](message-library/design/proposed/refresh-50-v1-refresh-group.png) | Option 2: Refresh joins interval and pause in the tab row; group wraps under the tabs when narrow. |
 | [Refresh 51 v1](message-library/design/proposed/refresh-51-v1-stacked-caption.png) | Option 3: "Auto-refresh" caption stacked above the tab-row control. |
 | [Time windows 3 v1](message-library/design/proposed/time-windows-3-v1.png) | An "Any time" chip first in the time window chips (DLQ list and Replay history): it previews no window and Apply removes the applied one. Approved 2026-12-05; implemented with #72 (DEC-081). |
+| [List check 1 v1](message-library/design/proposed/list-check-1-v1.png) | Refresh reads only new messages; when the broker's count differs, the Delete progress banner shows "Checking n of N for removed messages" with a bar and Stop, rows that are gone leave the list, and Delete and Replay are disabled with "Available when the list check finishes" until it ends or is stopped. Approved 2026-12-06 (DEC-086). |
 | [Refresh 52 v1](message-library/design/proposed/refresh-52-v1-split-button.png) | Option 4: Refresh split button carrying interval and pause. |
 | [Refresh 53 v1](message-library/design/proposed/refresh-53-v1-combined-footer.png) | Option 5: footer group plus the existing list-heading refresh marker; Pause disabled when Off. |
 | Refresh 49–53 | All rejected 2026-10-07: they moved the control instead of rethinking the feature. Superseded by Updates 54–58. |

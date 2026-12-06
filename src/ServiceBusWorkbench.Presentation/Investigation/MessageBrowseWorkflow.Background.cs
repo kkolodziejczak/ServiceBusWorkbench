@@ -92,6 +92,11 @@ public sealed partial class MessageBrowseWorkflow
                 bool visible = !busy && selectedEntity?.Address == key.Address && bucket == key.Bucket;
                 if (busy && selectedEntity?.Address == key.Address && bucket == key.Bucket) continue;
                 int selectionVersion = version;
+                if (refreshSelected && visible && pager is not null && pager.Sources.SequenceEqual(sources))
+                {
+                    await RefreshOpenListInBackgroundAsync(cancellation.Token);
+                    continue;
+                }
                 backgroundPages.TryGetValue(key, out var previous);
                 int pageSize = key.Address.Kind switch
                 {
@@ -117,6 +122,7 @@ public sealed partial class MessageBrowseWorkflow
                     }
                     if (refreshSelected && visible && selectionVersion == version && !busy)
                     {
+                        EndListCheck();
                         pager = refreshed;
                         ApplyRefreshedDeliveries(deliveries);
                         NotifyScope();
@@ -136,6 +142,39 @@ public sealed partial class MessageBrowseWorkflow
         finally
         {
             if (ReferenceEquals(backgroundCancellation, cancellation)) backgroundCancellation = null;
+        }
+    }
+
+    // The open list as Refresh brings it up to date: the messages after the last loaded one, then a check if the count
+    // says so. The list is busy while it reads, so loading more waits instead of sharing the pager.
+    private async Task RefreshOpenListInBackgroundAsync(CancellationToken stop)
+    {
+        var operationVersion = ++version;
+        using var read = new CancellationTokenSource(ReadTimeout, clock);
+        using var stopping = stop.Register(read.Cancel);
+        readCancellation = read;
+        IsBusy = true;
+        try
+        {
+            PrepareRefresh();
+            await ReadNewArrivalsAsync(read);
+            if (operationVersion != version) return;
+            RememberWatchedPage();
+            CheckIfOutOfDate(automatic: true);
+        }
+        catch (Exception) when (stop.IsCancellationRequested || operationVersion != version) { }
+        catch (Exception)
+        {
+            BackgroundRefreshWarning?.Invoke($"Background refresh failed for {selectedEntity?.Name}. The last loaded messages are retained; refresh will retry.");
+        }
+        finally
+        {
+            if (operationVersion == version)
+            {
+                IsBusy = false;
+                readCancellation = null;
+                NotifyScope();
+            }
         }
     }
 
