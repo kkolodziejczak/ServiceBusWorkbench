@@ -101,6 +101,10 @@
   <!-- An empty value or the missing-value dash has nothing to explain, so it shows no empty tooltip. -->
   <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="ToolTip" Value="{x:Null}"/></Trigger><Trigger Property="Text" Value="&#x2014;"><Setter Property="ToolTip" Value="{x:Null}"/></Trigger></Style.Triggers>
  </Style>
+ <!-- Text cells of the message list, built-in and added columns alike, so every column reads at one size. -->
+ <Style x:Key="MessageCellText" TargetType="TextBlock" BasedOn="{StaticResource CompactDataGridText}">
+  <Setter Property="FontSize" Value="12"/>
+ </Style>
  <Style x:Key="CompactDataGridEditingText" TargetType="TextBox">
   <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Left"/>
  </Style>

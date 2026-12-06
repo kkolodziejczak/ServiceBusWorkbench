@@ -150,6 +150,24 @@ public sealed class MessageColumnSelectorTests
     });
 
     [Fact]
+    public void Added_columns_use_the_same_text_size_as_the_built_in_columns() => WithMessageList((window, workspace) =>
+    {
+        workspace.UpdateMessageColumnsAsync([.. MessageColumnCatalog.Defaults, "system:DeliveryCount", "system:ExpiresAtUtc"]).GetAwaiter().GetResult();
+        Drain(window.Dispatcher);
+        window.UpdateLayout();
+        var grid = (DataGrid)window.FindName("MessageGrid")!;
+        var row = Row(grid, (MessageRow)grid.Items[0]);
+        double SizeOf(DataGridColumn column) => column.GetCellContent(row) is TextBlock cell
+            ? cell.FontSize
+            : Descendants<TextBlock>(column.GetCellContent(row)).First(text => !string.IsNullOrEmpty(text.Text)).FontSize;
+
+        double expected = SizeOf((DataGridColumn)window.FindName("CorrelationColumn")!);
+        var columns = grid.Columns.Where(column => column.Visibility == Visibility.Visible && column is DataGridTextColumn).ToArray();
+        Assert.Equal(3, columns.Length);
+        Assert.All(columns, column => Assert.True(SizeOf(column) == expected, $"{column.Header} uses {SizeOf(column)}, not {expected}."));
+    });
+
+    [Fact]
     public void A_row_and_its_empty_values_show_no_empty_tooltip_but_a_retained_row_explains_itself() => WithMessageList(window =>
     {
         var grid = (DataGrid)window.FindName("MessageGrid")!;
@@ -170,7 +188,9 @@ public sealed class MessageColumnSelectorTests
         Assert.StartsWith("Retained from the previous refresh", Assert.IsType<string>(row.ToolTip));
     });
 
-    private static void WithMessageList(Action<InvestigationWindow> assertion) => RunSta(() =>
+    private static void WithMessageList(Action<InvestigationWindow> assertion) => WithMessageList((window, _) => assertion(window));
+
+    private static void WithMessageList(Action<InvestigationWindow, InvestigationWorkspace> assertion) => RunSta(() =>
     {
         var profile = new InvestigationProfile("list-proof", new ConnectionProfile("List proof", "runtime", "admin"));
         var store = new TablePreferencesStore(new WorkspacePreferences { Profiles = [profile], SelectedProfileId = profile.Id });
@@ -191,7 +211,7 @@ public sealed class MessageColumnSelectorTests
             workspace.Browse.FocusedMessage = row;
             Drain(window.Dispatcher);
             window.UpdateLayout();
-            assertion(window);
+            assertion(window, workspace);
         }
         finally { window.Close(); }
     });

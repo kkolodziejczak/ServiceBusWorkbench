@@ -35,7 +35,7 @@ public partial class InvestigationWindow
         foreach (var definition in layout.PropertyColumns)
         {
             if (propertyColumns.ContainsKey(definition.Id)) continue;
-            var textStyle = (Style)FindResource("CompactDataGridText");
+            var textStyle = (Style)FindResource("MessageCellText");
             var valueBinding = new MultiBinding { Converter = new MessagePropertyConverter(definition.Id) };
             valueBinding.Bindings.Add(new Binding("Delivery"));
             valueBinding.Bindings.Add(new Binding(nameof(InvestigationWorkspace.Preferences)) { Source = workspace });
