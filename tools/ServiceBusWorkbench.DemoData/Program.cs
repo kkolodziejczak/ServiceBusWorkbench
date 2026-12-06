@@ -139,12 +139,21 @@ async Task<int> SeedBulkAsync(int count)
     }
     // Dead-letters this run's messages only, with a reason per tenant so the reason filter has several values.
     string[] reasons = ["MaxDeliveryCountExceeded", "ValidationFailed", "PaymentDeclined"];
-    int done = 0;
-    await using ServiceBusReceiver receiver = client.CreateReceiver(BulkQueue);
+    int done = 0, emptyReceives = 0;
+    ServiceBusReceiver receiver = client.CreateReceiver(BulkQueue);
     while (done < count)
     {
         var received = await receiver.ReceiveMessagesAsync(100, TimeSpan.FromSeconds(10));
-        if (received.Count == 0) break;
+        if (received.Count == 0)
+        {
+            // The emulator sometimes returns nothing for a while although messages are waiting; a new receiver
+            // continues. Several empty receives in a row mean the run's messages are really gone.
+            if (++emptyReceives > 3) break;
+            await receiver.DisposeAsync();
+            receiver = client.CreateReceiver(BulkQueue);
+            continue;
+        }
+        emptyReceives = 0;
         foreach (ServiceBusReceivedMessage message in received)
         {
             if (!message.MessageId.StartsWith($"import-{run}-", StringComparison.Ordinal)) { await receiver.AbandonMessageAsync(message); continue; }
@@ -153,6 +162,7 @@ async Task<int> SeedBulkAsync(int count)
             done++;
         }
     }
+    await receiver.DisposeAsync();
     return done;
 }
 
