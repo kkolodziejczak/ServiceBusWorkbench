@@ -1,6 +1,7 @@
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using ServiceBusWorkbench.Core.Connection;
+using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Core.ServiceBus;
 using ServiceBusWorkbench.Integration.Tests.Infrastructure;
 using Xunit.Abstractions;
@@ -64,6 +65,59 @@ public sealed class ReplayDeadLetterExpiryIntegrationTests(ITestOutputHelper out
         finally
         {
             await DeleteQueueAsync(admin, queueName, testFailure is null);
+        }
+    }
+
+    /// <summary>
+    /// A covering check must know each destination source's own time to live (#69): a status check over a topic reports the
+    /// shortest default message time to live of its subscriptions, as the broker's discovery gives it.
+    /// </summary>
+    [IntegrationFact]
+    [Trait("TestCategory", "Integration")]
+    public async Task A_status_check_reports_the_shortest_time_to_live_of_the_subscriptions_it_read()
+    {
+        string runId = Guid.NewGuid().ToString("N");
+        string topicName = $"it-source-ttl-{runId}";
+        string replayId = $"replay-{runId}";
+        var admin = new ServiceBusAdministrationClient(ServiceBusEmulatorEnvironment.AdminConnectionString);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        Exception? testFailure = null;
+
+        try
+        {
+            await admin.CreateTopicAsync(topicName, timeout.Token);
+            await admin.CreateSubscriptionAsync(new CreateSubscriptionOptions(topicName, "long"), timeout.Token);
+            await admin.CreateSubscriptionAsync(
+                new CreateSubscriptionOptions(topicName, "short") { DefaultMessageTimeToLive = TimeSpan.FromHours(1) }, timeout.Token);
+            await using var factory = new DirectServiceBusClientFactory();
+            await factory.ConnectAsync(new ConnectionProfile("Source time to live proof", ServiceBusEmulatorEnvironment.RuntimeConnectionString,
+                ServiceBusEmulatorEnvironment.AdminConnectionString), timeout.Token);
+            var topic = new EntityAddress(EntityKind.Topic, topicName);
+            var scan = new ReplayStatusScan(new InvestigationEntityBrowser(factory), new ServiceBusMessageService(factory),
+                [new ReplayStatusTarget(replayId, topic)], generation: 1);
+
+            var batch = await scan.ContinueAsync(1_000, TimeSpan.FromSeconds(60), null, timeout.Token);
+
+            var observation = batch.Observations.Values.Single();
+            output.WriteLine($"read={observation.ReadSources?.Count}; sourceTimeToLive={observation.SourceTimeToLive}");
+            Assert.Equal(2, observation.ReadSources?.Count);
+            Assert.Equal(TimeSpan.FromHours(1), observation.SourceTimeToLive);
+        }
+        catch (Exception exception)
+        {
+            testFailure = exception;
+            throw;
+        }
+        finally
+        {
+            using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try
+            {
+                if (await admin.TopicExistsAsync(topicName, cleanupTimeout.Token)) await admin.DeleteTopicAsync(topicName, cleanupTimeout.Token);
+            }
+            catch when (testFailure is not null)
+            {
+            }
         }
     }
 

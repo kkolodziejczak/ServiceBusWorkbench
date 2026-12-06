@@ -15,6 +15,8 @@ public partial class TimeWindowChooser : UserControl
 
     private TimeWindowPicker? Picker => DataContext as TimeWindowPicker;
 
+    private void AnyTime_Click(object sender, RoutedEventArgs e) => Picker?.Clear();
+
     private void Choice_Click(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is TimeWindowChoice choice) Picker?.ChoosePreset(choice.Label);

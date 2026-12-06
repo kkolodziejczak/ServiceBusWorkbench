@@ -10,7 +10,7 @@ public sealed class TimeWindowViewModelTests
 
     private static DateTimeOffset At(int hour, int minute) => Day.AddHours(hour).AddMinutes(minute);
 
-    // Four runs of 40: 10:00–10:39, 13:00–13:39, 15:00–15:39 and 16:00–16:39; pages hold 50.
+    // Four runs of 40: 10:00–10:39, 13:00–13:39, 15:00–15:39 and 16:00–16:39; the list opens with 50.
     private static ServiceBusReceivedMessage[] Runs(params int[] hours) => hours
         .SelectMany((hour, run) => Enumerable.Range(0, 40).Select(minute => (Sequence: run * 40 + minute + 1, Time: At(hour, minute))))
         .Select(item => ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString("{}"),
@@ -152,6 +152,49 @@ public sealed class TimeWindowViewModelTests
     }
 
     [Fact]
+    public async Task Any_time_previews_no_window_and_apply_removes_the_applied_one_and_keeps_its_checks()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+        int loaded = fixture.Rows.Count;
+        Assert.False(windows.Picker.AnyTime.IsCurrent);
+
+        windows.Picker.Clear(); // The Any time chip.
+
+        Assert.True(windows.Picker.AnyTime.IsCurrent);
+        Assert.False(windows.Picker.Custom.IsCurrent);
+        Assert.Equal(("", ""), (windows.Picker.FromText, windows.Picker.ToText));
+        Assert.All(windows.Picker.Bars, bar => Assert.True(bar.InWindow)); // Every message is in Any time.
+        Assert.True(windows.HasWindow); // Only a preview until Apply.
+        Assert.True(windows.CanApply);
+
+        Assert.True(await windows.ApplyAsync());
+
+        Assert.False(windows.HasWindow);
+        Assert.Equal("Enqueued (UTC) : Any time", windows.PillLabel);
+        Assert.Equal(Enumerable.Range(1, 10).Select(sequence => (long)sequence), Checked(fixture));
+        Assert.Equal(loaded, fixture.Rows.Count); // Removing a window needs no more messages.
+    }
+
+    [Fact]
+    public async Task Cancel_after_any_time_puts_back_the_applied_window()
+    {
+        var (fixture, windows) = await OpenAsync();
+        await using var _ = fixture;
+        windows.Picker.Choose(new(At(10, 0), At(10, 9)));
+        await windows.ApplyAsync();
+
+        windows.Picker.Clear();
+        windows.Cancel();
+
+        Assert.Equal(new TimeWindow(At(10, 0), At(10, 9)), windows.Picker.Window);
+        Assert.False(windows.Picker.AnyTime.IsCurrent);
+        Assert.True(windows.HasWindow);
+    }
+
+    [Fact]
     public async Task Cancel_without_an_applied_window_clears_the_preview()
     {
         var (fixture, windows) = await OpenAsync();
@@ -245,18 +288,22 @@ public sealed class TimeWindowViewModelTests
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
-        windows.Picker.FromText = Text(At(10, 0));
-        windows.Picker.ToText = Text(At(16, 39));
+        fixture.Peeks.DeadLetters = Runs([.. Enumerable.Range(0, 24)]);
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        windows.Picker.FromText = Text(At(0, 0));
+        windows.Picker.ToText = Text(At(23, 39));
         var loading = new List<int>();
         windows.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(windows.Loaded) && windows.IsLoading) loading.Add(windows.Loaded); };
         fixture.Peeks.BeforePeek = () => { windows.StopLoading(); return Task.CompletedTask; };
 
         await windows.ApplyAsync();
 
-        // Stop, pressed while the second page is read, ends after that page.
-        Assert.Equal(100, fixture.Rows.Count);
-        Assert.Equal(100, Checked(fixture).Length);
-        Assert.Equal([50, 100], loading); // The count starts at what was loaded before Apply.
+        // Stop, pressed while the first page of Apply is read, ends after that page.
+        Assert.Equal(2, loading.Count);
+        Assert.Equal(50, loading[0]); // The count starts at what was loaded before Apply.
+        Assert.Equal(loading[1], fixture.Rows.Count);
+        Assert.InRange(fixture.Rows.Count, 51, 959);
+        Assert.Equal(fixture.Rows.Count, Checked(fixture).Length);
         Assert.True(windows.HasWindow);
     }
 
@@ -265,12 +312,14 @@ public sealed class TimeWindowViewModelTests
     {
         var (fixture, windows) = await OpenAsync();
         await using var _ = fixture;
-        windows.Picker.Choose(new(At(10, 0), At(16, 39)));
+        fixture.Peeks.DeadLetters = Runs([.. Enumerable.Range(0, 24)]);
+        await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
+        windows.Picker.Choose(new(At(0, 0), At(23, 39)));
         fixture.Peeks.BeforePeek = () => { windows.Cancel(); return Task.CompletedTask; };
 
         await windows.ApplyAsync();
 
-        Assert.Equal(100, fixture.Rows.Count);
+        Assert.InRange(fixture.Rows.Count, 51, 959); // The page being read lands; no more are read.
         Assert.Empty(Checked(fixture));
         Assert.False(windows.HasWindow);
         Assert.Null(windows.Picker.Window);
@@ -321,7 +370,7 @@ public sealed class TimeWindowViewModelTests
         Task? reopened = null;
         windows.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(windows.Loaded) && windows.Loaded == 100 && reopened is null)
+            if (e.PropertyName == nameof(windows.Loaded) && windows.Loaded > 50 && reopened is null)
                 reopened = fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
         };
 
@@ -423,7 +472,7 @@ public sealed class TimeWindowViewModelTests
     {
         var fixture = await WorkspaceFixture.OpenAsync();
         await using var _ = fixture;
-        fixture.Peeks.DeadLetters = Runs([.. Enumerable.Range(0, 24)]); // 960 messages: 20 pages.
+        fixture.Peeks.DeadLetters = Runs([.. Enumerable.Range(0, 24)]); // 960 messages.
         await fixture.Workspace.Browse.SelectAsync(fixture.Queue, deadLetter: true);
         var filters = new MessageListFilterViewModel(fixture.Workspace);
         var windows = new TimeWindowViewModel(fixture.Workspace, filters);
@@ -441,7 +490,9 @@ public sealed class TimeWindowViewModelTests
         await windows.ApplyAsync();
 
         Assert.Equal(960, fixture.Rows.Count);
-        Assert.Equal(Enumerable.Range(1, 20).Select(page => Math.Min(960, page * 50)), loading);
+        Assert.Equal(DeliveryPager.MaximumPageSize, loading[1] - loading[0]); // Each page is as large as a read may be.
+        Assert.Equal(loading.Order(), loading);
+        Assert.Equal(960, loading[^1]);
         Assert.Equal((1, 1, 1), (filtered, drawn, summarized));
         Assert.Equal(Enumerable.Range(401, 40).Select(sequence => (long)sequence), Checked(fixture)); // The run at 10:00.
     }

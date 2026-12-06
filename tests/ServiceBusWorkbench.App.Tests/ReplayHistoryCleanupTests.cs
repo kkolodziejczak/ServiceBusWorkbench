@@ -1073,7 +1073,7 @@ public sealed class ReplayHistoryCleanupTests
         public Task<EntityDiscoverySnapshot> DiscoverAsync(CancellationToken cancellationToken) => Task.FromResult(
             new EntityDiscoverySnapshot(
                 (entities.Length == 0 ? [Source] : entities).Select(entity => new EntityObservation(new DiscoveredEntity(entity.Kind, entity.Name,
-                    entity.TopicName, new EntityMetadata(entity.Name, "Active", null, null, null, null, null, null, null)),
+                    entity.TopicName, new EntityMetadata(entity.Name, "Active", null, null, null, null, TimeSpan.MaxValue, null, null)),
                     new EntityCountObservation(new(0, CountAvailability.Known), new(0, CountAvailability.Known), new(0, CountAvailability.Known)))).ToArray(),
                 DateTimeOffset.UtcNow, true, []));
     }

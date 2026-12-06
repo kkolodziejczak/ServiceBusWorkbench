@@ -1,14 +1,16 @@
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using ServiceBusWorkbench.Core.Investigation;
 
 namespace ServiceBusWorkbench.Presentation.Investigation;
 
 /// <summary>
 /// Selects dead-letter messages by enqueue time (Time windows 1 v8): the picker only previews a window; Apply loads the
 /// pages the window may be missing, checks exactly the messages inside it and makes it the list's window, and Cancel
-/// puts back the window applied before. While the list has more messages than are loaded, a note says so. Only the
-/// rows the list's filters show count.
+/// puts back the window applied before. Any time previews no window, and Apply then removes the applied one and keeps
+/// its checks (Time windows 3). While the list has more messages than are loaded, a note says so. Only the rows the
+/// list's filters show count.
 /// </summary>
 public sealed class TimeWindowViewModel : ObservableObject
 {
@@ -90,8 +92,10 @@ public sealed class TimeWindowViewModel : ObservableObject
         Picker.Choose(times.Count == 0 || times.Any(today.Contains) ? today : Picker.DayOf(times.Max()));
     }
 
-    /// <summary>Apply is offered for a window while From and To are times and no other read of the list runs.</summary>
-    public bool CanApply => loading is null && Picker.Window is not null && !Picker.HasInputError && !Browse.IsBusy;
+    /// <summary>Apply is offered for a window while From and To are times, or for Any time while a window is applied,
+    /// and no other read of the list runs.</summary>
+    public bool CanApply => loading is null && (Picker.Window is not null || applied is not null) && !Picker.HasInputError
+        && !Browse.IsBusy;
 
     /// <summary>
     /// Loads the rest of the list, then checks the window's messages and makes it the list's window. A DLQ is in
@@ -105,6 +109,11 @@ public sealed class TimeWindowViewModel : ObservableObject
     public async Task<bool> ApplyAsync()
     {
         if (!CanApply) return false;
+        if (Picker.Window is null)
+        {
+            RemoveWindow();
+            return true;
+        }
         using var stop = new CancellationTokenSource();
         loading = stop;
         cancelled = false;
@@ -113,11 +122,12 @@ public sealed class TimeWindowViewModel : ObservableObject
         PagesLoaded end;
         try
         {
+            // The whole list is read, so each page is as large as a read may be.
             end = await Browse.LoadPagesAsync(_ =>
             {
                 Loaded = Browse.Messages.Count;
                 return true;
-            }, stop.Token);
+            }, stop.Token, () => DeliveryPager.MaximumPageSize);
         }
         finally
         {
@@ -152,9 +162,23 @@ public sealed class TimeWindowViewModel : ObservableObject
         applied = window;
         appliedPreset = Picker.Preset;
         Browse.SetChecked(row => Enqueued(row) is { } time && window.Contains(time));
+        AnnounceWindow();
+    }
+
+    private void AnnounceWindow()
+    {
         OnPropertyChanged(nameof(HasWindow));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(PillLabel));
+        OnPropertyChanged(nameof(CanApply));
+    }
+
+    // Any time: the list has no window any more, and the messages it checked stay checked.
+    private void RemoveWindow()
+    {
+        applied = null;
+        appliedPreset = null;
+        AnnounceWindow();
     }
 
     private string Span(TimeWindow window) => $"{Picker.Clock(window.Start)}–{Picker.Clock(window.End)} {Picker.Zone}";
@@ -181,9 +205,7 @@ public sealed class TimeWindowViewModel : ObservableObject
         if (applied is null && Picker.Window is null) return;
         applied = null;
         Picker.Clear();
-        OnPropertyChanged(nameof(HasWindow));
-        OnPropertyChanged(nameof(Summary));
-        OnPropertyChanged(nameof(PillLabel));
+        AnnounceWindow();
     }
 
     private void BrowseChanged(object? sender, PropertyChangedEventArgs e)

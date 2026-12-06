@@ -56,8 +56,8 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
         Path.Combine(localApplicationData, "ServiceBusEmulatorExplorer", FileName);
 
     /// <summary>
-    /// The files <see cref="CreateDefault()"/> may read or move: the current file, and the former one while it exists.
-    /// The app takes the single-instance lock on each of them before it creates the default store (DEC-084).
+    /// The files <see cref="CreateDefault(SingleInstance)"/> may read or move: the current file, and the former one while
+    /// it exists. The app takes the single-instance lock on each of them before it creates the default store (DEC-084).
     /// </summary>
     public static IReadOnlyList<string> DefaultStoreFiles() => DefaultStoreFiles(LocalApplicationData);
 
@@ -70,18 +70,21 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
             : [DefaultFilePath(localApplicationData)];
     }
 
-    public static ProtectedWorkspacePreferencesStore CreateDefault() => CreateDefault(LocalApplicationData);
+    public static ProtectedWorkspacePreferencesStore CreateDefault(SingleInstance instance) =>
+        CreateDefault(LocalApplicationData, instance);
 
     /// <summary>
     /// The product was called Service Bus Emulator Explorer before; preferences saved under that name move to the
     /// current folder on first start. While the move fails, for example because the former version is saving at
-    /// that moment, the former file stays in use and the next start tries again.
+    /// that moment, the former file stays in use and the next start tries again. Only a former file
+    /// <paramref name="instance"/> holds is moved or used: one saved after <see cref="DefaultStoreFiles()"/> was
+    /// checked belongs to another instance, which may still be writing it.
     /// </summary>
-    public static ProtectedWorkspacePreferencesStore CreateDefault(string localApplicationData)
+    public static ProtectedWorkspacePreferencesStore CreateDefault(string localApplicationData, SingleInstance instance)
     {
         string filePath = DefaultFilePath(localApplicationData);
         string formerFilePath = FormerFilePath(localApplicationData);
-        if (!File.Exists(filePath) && File.Exists(formerFilePath))
+        if (instance.Holds(formerFilePath) && !File.Exists(filePath) && File.Exists(formerFilePath))
         {
             MoveIfPossible(formerFilePath, filePath);
             // Checked again instead of trusting the move: another instance may have moved the file first.
