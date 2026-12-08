@@ -103,6 +103,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-084 | accepted | App | One app instance per profile store, held by a lock file in the store's folder; a second launch brings the running window to the front |
 | DEC-085 | accepted | Connections | The administration endpoint must be on the runtime endpoint's host; only the port may differ |
 | DEC-086 | accepted | Browse | Refresh reads only messages after the last loaded one; a count mismatch starts a background check that Delete and Replay wait for |
+| DEC-087 | accepted | Popups | Popups sit on a raised surface with a shadow, and a caret when a button opens them; no dimmed backdrop |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -741,3 +742,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - On the emulator, which reports no counts, there is no check, banner or lock: its background count already reads every message, and the list is brought up to date from that read when it finishes (the user chose 1a).
 - Because: reading only what is new keeps refresh to a page or two at any size, and the count tells, for free, when the slow check is needed.
 - Consequences: see `MessageBrowseWorkflow.ListCheck.cs`. Rows already listed are updated only by a check or a new selection. A check starts only when the count changed since the list last matched (arrivals read and the app's deletes are counted in), so as many messages leaving the loaded part as arriving beyond it between two refreshes go unnoticed until the count next changes; a count that never equals the rows, as deferred messages make it for a main queue, costs one check, not one per refresh. A stopped check starts again only when the count changes. A topic that gains or loses a subscription is read again from the start, as before.
+
+## DEC-087 - Popups sit on a raised surface with a shadow, and a caret when a button opens them; no dimmed backdrop
+
+- Status: accepted, 2026-12-08. The user found the filter editor hard to read: a flat white panel that blended into the list and the dark viewer. From four proposals (Filter editor 1a–1d v1) they chose B's framing without its two steps (Filter editor 1b v2), and asked for the same surface on every popup.
+- Decision: every popup's content sits on `PopupSurface`: 6 DIP corners, a layered drop shadow (blur 20, 6 DIP down, 18% black), no dimmed backdrop. A popup opened by a button (+ filter, the time window pills, Columns, Watch) has a caret on its top edge pointing at that button; a popup under a text field (search suggestions) has none. + filter looks active while its editor is open. The filter editor keeps its single step and its size. Click-away and Esc cancel, Enter applies, as before.
+- Because: the user: proper shadows make the popup look like it sits on top, which fixes the readability without blocking the app; a dimmed backdrop was rejected for hiding the data being filtered against.
+- Consequences: see `PopupSurface` and the `ElevatedPopup` style in `SharedStyles.xaml`. Context menus and combo box dropdowns keep their own look. Capture tools render a popup child with a margin through its popup's root (`WpfScreenshot.PopupCapture`), so the shadow shows in baselines.

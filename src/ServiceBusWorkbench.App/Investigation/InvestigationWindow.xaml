@@ -92,13 +92,13 @@
     <TextBox x:Name="SearchBox" Grid.Row="0" Padding="30,7,35,7" TextChanged="Search_Changed" PreviewKeyDown="SearchKeyDown" GotKeyboardFocus="SearchFocused" ToolTip="Search entities, correlation IDs or message IDs across this connection" AutomationProperties.Name="Search all entities and messages" AutomationProperties.AutomationId="SearchBox"/>
     <Path x:Name="SearchIcon" Grid.Row="0" Data="{DynamicResource SearchGeometry}" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.5" Width="15" Height="15" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0"/>
     <Button Style="{StaticResource IconButton}" x:Name="ClearSearchButton" Grid.Row="0" HorizontalAlignment="Right" Width="30" Margin="2" Padding="0"   Visibility="Collapsed" Click="ClearSearch_Click" ToolTip="Clear search and return to browsing" AutomationProperties.Name="Clear search" AutomationProperties.AutomationId="ClearSearchButton"><Path Data="M0,0 L10,10 M10,0 L0,10" Width="10" Height="10" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.8"/></Button>
-    <Popup x:Name="SuggestionsPopup" PlacementTarget="{Binding ElementName=SearchBox}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-     <Border Width="420" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="3" Padding="0,5">
+    <Popup x:Name="SuggestionsPopup" Style="{StaticResource ElevatedPopup}" PlacementTarget="{Binding ElementName=SearchBox}">
+     <res:PopupSurface Width="420" Padding="0,5">
       <ListBox x:Name="SuggestionsList" BorderThickness="0" MaxHeight="440" ItemContainerStyle="{StaticResource SearchSuggestionListItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewKeyDown="SuggestionKeyDown" PreviewMouseLeftButtonUp="SuggestionPicked" AutomationProperties.Name="Grouped search suggestions">
        <ListBox.GroupStyle><GroupStyle HeaderTemplate="{StaticResource SearchSuggestionGroupHeaderTemplate}"/></ListBox.GroupStyle>
        <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Path x:Name="SuggestionIcon" Data="{Binding Icon}" Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="1.4" VerticalAlignment="Center"/><DockPanel Grid.Column="1"><TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Style="{StaticResource SearchSuggestionDetail}"/><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/></DockPanel><TextBlock x:Name="SuggestionBadge" Grid.Column="2" Text="{Binding Badge}" Style="{StaticResource SearchSuggestionBadge}"/></Grid><DataTemplate.Triggers><DataTrigger Binding="{Binding Message.IsDeadLetter}" Value="True"><Setter TargetName="SuggestionIcon" Property="Stroke" Value="#A65B00"/><Setter TargetName="SuggestionBadge" Property="Foreground" Value="#A65B00"/></DataTrigger><DataTrigger Binding="{Binding Entity.Kind}" Value="Subscription"><Setter TargetName="SuggestionIcon" Property="Stroke" Value="#7351B5"/><Setter TargetName="SuggestionBadge" Property="Foreground" Value="#7351B5"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ListBox.ItemTemplate>
       </ListBox>
-     </Border>
+     </res:PopupSurface>
     </Popup>
     <TextBlock x:Name="SearchPlaceholder" Grid.Row="0" Text="Entities, correlation or message ID" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="31,0,35,0" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
     <TextBlock x:Name="NamespaceModeLabel" Grid.Row="1" Foreground="{DynamicResource SecondaryBrush}" FontSize="12" Margin="0,7,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="NamespaceModeLabel"/>
@@ -176,8 +176,8 @@
        <local:FilterPills x:Name="MessageFilterPills"/>
        <TextBlock x:Name="FilterSummary" Text="{Binding Summary}" VerticalAlignment="Top" Margin="0,7,0,4" Foreground="{DynamicResource ActionTextBrush}" AutomationProperties.AutomationId="FilterSummary"/>
       </WrapPanel>
-      <Popup x:Name="TimeWindowPopup" PlacementTarget="{Binding ElementName=TimeWindowPill}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-       <Border Width="600" Padding="16" KeyDown="TimeWindowPanel_KeyDown" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4">
+      <Popup x:Name="TimeWindowPopup" Style="{StaticResource ElevatedPopup}" PlacementTarget="{Binding ElementName=TimeWindowPill}">
+       <res:PopupSurface ShowsCaret="True" Width="600" Padding="16" KeyDown="TimeWindowPanel_KeyDown">
          <StackPanel x:Name="TimeWindowPanel" AutomationProperties.AutomationId="TimeWindowPanel">
           <local:TimeWindowChooser x:Name="TimeWindowChooser"/>
           <local:TimeStrip x:Name="TimeWindowStrip" Margin="0,8,0,0" Bars="{Binding Bars}" Ticks="{Binding Ticks}" StartFraction="{Binding StartFraction, Mode=OneWay}" EndFraction="{Binding EndFraction, Mode=OneWay}" StartLabel="{Binding StartLabel}" EndLabel="{Binding EndLabel}" HasWindow="{Binding HasWindow}" AutomationProperties.Name="Time strip: drag a line, or use Left and Right to move the end and Shift with them to move the start" AutomationProperties.AutomationId="TimeWindowStrip"/>
@@ -190,7 +190,7 @@
            <Button x:Name="TimeWindowApplyButton" Content="Apply" MinWidth="84" Style="{StaticResource PrimaryButton}" Click="TimeWindowApply_Click" AutomationProperties.Name="Apply" AutomationProperties.AutomationId="TimeWindowApplyButton"/>
           </StackPanel>
          </StackPanel>
-       </Border>
+       </res:PopupSurface>
       </Popup>
      </StackPanel></Border>
      <Grid Grid.Row="3"><DataGrid x:Name="MessageGrid" SizeChanged="MessageGrid_SizeChanged" Sorting="MessageColumns_Sorting" ItemsSource="{Binding Messages}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource DividerBrush}" BorderThickness="0" RowHeight="54" Background="{DynamicResource RaisedBrush}" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="True" FrozenColumnCount="2" ColumnReordering="MessageColumns_Reordering" ColumnReordered="MessageColumns_Reordered" SelectionChanged="Messages_Selected" CurrentCellChanged="Messages_CurrentCellChanged" PreviewKeyDown="Messages_KeyDown" AutomationProperties.Name="Messages" AutomationProperties.AutomationId="MessageGrid">
@@ -271,8 +271,8 @@
    </Grid>
   </Border>
   <Border Grid.Row="3" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="16,7"><DockPanel><ComboBox x:Name="TimeDisplaySelector" DockPanel.Dock="Right" Width="94" Margin="12,0,0,0" SelectedIndex="0" Style="{StaticResource CompactComboBox}" SelectionChanged="TimeDisplay_Changed" AutomationProperties.Name="Time display zone" AutomationProperties.AutomationId="TimeDisplaySelector"><ComboBoxItem Content="UTC"/><ComboBoxItem Content="Local"/></ComboBox><TextBlock x:Name="LastOperationTime" VerticalAlignment="Center" DockPanel.Dock="Right" Foreground="{DynamicResource ActionTextBrush}" FontSize="11" Margin="15,0,0,0"/><TextBlock x:Name="LastOperation" VerticalAlignment="Center" Text="Last operation: Ready" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ActionTextBrush}" FontSize="12"/></DockPanel></Border>
-  <Popup x:Name="ColumnsPopup" PlacementTarget="{Binding ElementName=ColumnsButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" Closed="Columns_Closed">
-   <Border Width="320" Padding="16" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4" PreviewKeyDown="Columns_KeyDown" KeyboardNavigation.TabNavigation="Cycle">
+  <Popup x:Name="ColumnsPopup" Style="{StaticResource ElevatedPopup}" PlacementTarget="{Binding ElementName=ColumnsButton}" Closed="Columns_Closed">
+   <res:PopupSurface ShowsCaret="True" Width="320" Padding="16" PreviewKeyDown="Columns_KeyDown" KeyboardNavigation.TabNavigation="Cycle">
     <StackPanel>
      <DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ColumnsDone_Click" AutomationProperties.Name="Close columns"><Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.5" Width="10" Height="10"/></Button><TextBlock Text="Columns" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
      <TextBlock Text="Shared across queues and subscriptions" Style="{StaticResource DialogCaption}" TextWrapping="Wrap" Margin="0,8,0,8"/>
@@ -286,17 +286,17 @@
      <TextBlock x:Name="ColumnsEmpty" Text="No matching properties" Style="{StaticResource DialogCaption}" Visibility="Collapsed" Margin="0,8"/>
      <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,8,0,0"><DockPanel><Button x:Name="ColumnsDoneButton" DockPanel.Dock="Right" Content="Done" Click="ColumnsDone_Click" Style="{StaticResource PrimaryButton}"/><Button x:Name="ColumnsResetButton" Style="{StaticResource InspectorDiscardLink}" Content="Reset defaults" Click="ColumnsReset_Click" HorizontalAlignment="Left"/></DockPanel></Border>
     </StackPanel>
-   </Border>
+   </res:PopupSurface>
   </Popup>
-  <Popup x:Name="WatchPopup" PlacementTarget="{Binding ElementName=WatchButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-   <Border Width="250" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="14,12">
+  <Popup x:Name="WatchPopup" Style="{StaticResource ElevatedPopup}" PlacementTarget="{Binding ElementName=WatchButton}">
+   <res:PopupSurface ShowsCaret="True" Width="250" Padding="14,12">
     <StackPanel><TextBlock x:Name="WatchPopupTitle" Text="Watch" FontWeight="SemiBold" Margin="0,0,0,13" TextWrapping="Wrap"/>
      <CheckBox x:Name="WatchActiveChoice" Style="{StaticResource WatchCheckStyle}" Content="Active messages" Checked="WatchChoice_Click" Unchecked="WatchChoice_Click" Margin="0,0,0,13" AutomationProperties.Name="Watch active messages"/>
      <CheckBox x:Name="WatchDlqChoice" Style="{StaticResource WatchCheckStyle}" Content="Dead-letter messages" Checked="WatchChoice_Click" Unchecked="WatchChoice_Click" Margin="0,0,0,15" AutomationProperties.Name="Watch dead-letter messages"/>
      <TextBlock Text="Notifications on new arrivals" Foreground="{DynamicResource SecondaryBrush}" FontSize="12" Margin="0,0,0,12"/>
      <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="0,9,0,0"><Button Style="{StaticResource IconButton}" x:Name="StopWatchingButton" Content="Stop watching" Click="StopWatching_Click"   Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Left" Padding="0,4" Margin="0" AutomationProperties.AutomationId="StopWatchingButton"/></Border>
     </StackPanel>
-   </Border>
+   </res:PopupSurface>
   </Popup>
  </Grid>
 </Window>

@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using ServiceBusWorkbench.App.Investigation;
+using ServiceBusWorkbench.App.Investigation.Resources;
 using ServiceBusWorkbench.App.Tests.VisualBaselines;
 using ServiceBusWorkbench.Core.Connection;
 using ServiceBusWorkbench.Core.Investigation;
@@ -62,6 +63,8 @@ public sealed class TimeWindowRenderTests
             var popup = (Popup)window.FindName("TimeWindowPopup");
             Wait(() => popup.IsOpen);
             popup.Child.UpdateLayout();
+            AssertRaised(popup, caret: true);
+            AssertCaretPointsAt(popup, pill);
             var chooser = (TimeWindowChooser)window.FindName("TimeWindowChooser");
             var apply = (Button)window.FindName("TimeWindowApplyButton");
             var cancel = (Button)window.FindName("TimeWindowCancelButton");
@@ -169,10 +172,16 @@ public sealed class TimeWindowRenderTests
             workspace.Browse.SetAllChecked(true);
             window.UpdateLayout();
 
+            var addFrame = (Border)pills.FindName("AddFrame");
+            var restingPill = ((SolidColorBrush)addFrame.Background).Color;
             Invoke((Button)Part(pills, "AddFilterButton"));
             var editor = (Popup)pills.FindName("EditorPopup");
             Wait(() => editor.IsOpen);
             editor.Child.UpdateLayout();
+            // Filter editor 1b v2: the editor sits on a raised surface whose caret points at the active + filter pill.
+            AssertRaised(editor, caret: true);
+            AssertCaretPointsAt(editor, addFrame);
+            Assert.NotEqual(restingPill, ((SolidColorBrush)addFrame.Background).Color);
             var properties = (ListBox)Part(editor.Child, "FilterPropertyList");
             Assert.Contains(properties.Items.Cast<FilterProperty>(), property => property.Id == "system:Subject");
             properties.SelectedItem = properties.Items.Cast<FilterProperty>().Single(property => property.Id == "application:tenant");
@@ -186,6 +195,7 @@ public sealed class TimeWindowRenderTests
             Invoke((Button)Part(editor.Child, "FilterApply"));
             Wait(() => !editor.IsOpen);
             window.UpdateLayout();
+            Assert.Equal(restingPill, ((SolidColorBrush)addFrame.Background).Color);
 
             Assert.Equal("tenant : contoso", Assert.Single(((FilterBarViewModel)pills.DataContext).Filters).Label);
             Assert.Equal("25 loaded · 13 match", ((TextBlock)window.FindName("FilterSummary")).Text);
@@ -312,6 +322,54 @@ public sealed class TimeWindowRenderTests
             window.Close();
         }
     });
+
+    [Fact]
+    [Trait("TestCategory", "UiRender")]
+    public void Every_popup_of_the_list_sits_on_a_raised_surface_with_a_caret_only_under_buttons() => OnSta(() =>
+    {
+        var workspace = new InvestigationWorkspace(new Store(),
+            new BrokerConnectionWorkflow(() => new Factory(), _ => new Browser(), _ => new Messages()), null, (_, _) => null!, BaselineClock.Instance);
+        var window = new InvestigationWindow(workspace).MayExceedTheScreen();
+        window.Show();
+        try
+        {
+            var pills = (FilterPills)window.FindName("MessageFilterPills");
+            foreach (var (popup, caret) in new[]
+            {
+                ((Popup)window.FindName("SuggestionsPopup"), false), ((Popup)window.FindName("TimeWindowPopup"), true),
+                ((Popup)window.FindName("ColumnsPopup"), true), ((Popup)window.FindName("WatchPopup"), true),
+                ((Popup)pills.FindName("EditorPopup"), true)
+            })
+                Assert.True(Assert.IsType<PopupSurface>(popup.Child).ShowsCaret == caret, $"{popup.Name} caret should be {caret}.");
+        }
+        finally
+        {
+            Complete(workspace.DisposeAsync().AsTask());
+            window.Close();
+        }
+    });
+
+    private static void AssertRaised(Popup popup, bool caret)
+    {
+        var surface = Assert.IsType<PopupSurface>(popup.Child);
+        Assert.Contains(Descendants<UIElement>(surface), element => element.Effect is System.Windows.Media.Effects.DropShadowEffect);
+        Assert.Equal(caret, Caret(popup)?.IsVisible == true);
+    }
+
+    // The caret's tip is over the anchor and touches its bottom edge, so the popup reads as coming from that control.
+    private static void AssertCaretPointsAt(Popup popup, FrameworkElement anchor)
+    {
+        var caret = Caret(popup)!;
+        Point tip = caret.PointToScreen(new Point(caret.ActualWidth / 2, 0));
+        Point anchorTopLeft = anchor.PointToScreen(new Point(0, 0));
+        Point anchorBottomRight = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+        string where = $"caret tip {tip}, anchor {anchorTopLeft}–{anchorBottomRight}";
+        Assert.True(tip.X >= anchorTopLeft.X + 4 && tip.X <= anchorBottomRight.X - 4, where);
+        Assert.True(tip.Y >= anchorBottomRight.Y - 1 && tip.Y <= anchorBottomRight.Y + 4, where);
+    }
+
+    private static FrameworkElement? Caret(Popup popup) =>
+        Descendants<FrameworkElement>(popup.Child).SingleOrDefault(element => element.Name == "PART_Caret");
 
     private static void Invoke(Button button) =>
         ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)!).Invoke();

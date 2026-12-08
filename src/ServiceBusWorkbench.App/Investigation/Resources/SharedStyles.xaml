@@ -217,6 +217,33 @@
   <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/><Setter Property="BorderThickness" Value="1"/>
   <Setter Property="CornerRadius" Value="16"/><Setter Property="Padding" Value="12,0,4,0"/><Setter Property="MinHeight" Value="32"/><Setter Property="Margin" Value="0,0,8,4"/>
  </Style>
+ <!-- + filter looks active while its editor is open, so the editor's caret points at a pill that answers it. -->
+ <Style x:Key="FilterAddPill" TargetType="Border" BasedOn="{StaticResource FilterPill}">
+  <Style.Triggers><DataTrigger Binding="{Binding IsEditing}" Value="True"><Setter Property="Background" Value="{DynamicResource SelectionBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/></DataTrigger></Style.Triggers>
+ </Style>
+ <!-- Popups (Filter editor 1b v2): every popup sits on a PopupSurface, whose margin gives its shadow room inside the
+      popup. -->
+ <Style x:Key="ElevatedPopup" TargetType="Popup">
+  <Setter Property="Placement" Value="Bottom"/><Setter Property="StaysOpen" Value="False"/><Setter Property="AllowsTransparency" Value="True"/>
+ </Style>
+ <Style TargetType="res:PopupSurface">
+  <Setter Property="Margin" Value="20,0,20,28"/><Setter Property="Focusable" Value="False"/><Setter Property="IsTabStop" Value="False"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="res:PopupSurface">
+   <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="8"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <!-- The shadow is drawn by a layer behind the content, so the content's text keeps its sharp rendering. -->
+    <Border Grid.Row="1" Background="{DynamicResource RaisedBrush}" CornerRadius="6">
+     <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.18" Color="Black"/></Border.Effect>
+    </Border>
+    <Border Grid.Row="1" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+     <ContentPresenter/>
+    </Border>
+    <!-- The caret's open base overlaps the border's top line by one pixel, so it reads as part of the surface. -->
+    <Path x:Name="PART_Caret" Grid.RowSpan="2" Data="M0,9 L8,1 L16,9" Fill="{DynamicResource RaisedBrush}" Stroke="{DynamicResource ControlBorderBrush}" StrokeThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,0,0,0" SnapsToDevicePixels="True" Visibility="Collapsed"/>
+   </Grid>
+   <ControlTemplate.Triggers><Trigger Property="ShowsCaret" Value="True"><Setter TargetName="PART_Caret" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
  <Style x:Key="FilterPillButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0,4,8,4"/><Setter Property="Margin" Value="0"/><Setter Property="MinHeight" Value="0"/>
  </Style>

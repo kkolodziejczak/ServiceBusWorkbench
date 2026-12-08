@@ -102,8 +102,9 @@ internal static class WpfScreenshot
                 Viewport = new Rect(0, 0, width, height)
             };
             drawingContext.DrawRectangle(contentBrush, null, new Rect(0, 0, width, height));
-            if (popup?.IsOpen == true && popup.Child is FrameworkElement popupContent)
+            if (popup?.IsOpen == true && popup.Child is FrameworkElement child)
             {
+                FrameworkElement popupContent = PopupCapture(child);
                 popupContent.UpdateLayout();
                 double popupWidth = popupContent.ActualWidth;
                 double popupHeight = popupContent.ActualHeight;
@@ -121,5 +122,16 @@ internal static class WpfScreenshot
         bitmap.Render(captureVisual);
         bitmap.Freeze();
         return bitmap;
+    }
+
+    // What to render for a popup's content. A child with a margin (a popup surface leaving room for its shadow) is
+    // rendered through the top of the popup's own visual tree, so the margin and shadow show instead of the child being
+    // shifted and clipped; any other child, such as a context menu, renders as itself.
+    internal static FrameworkElement PopupCapture(FrameworkElement child)
+    {
+        if (child.Margin == default) return child;
+        DependencyObject current = child;
+        while (VisualTreeHelper.GetParent(current) is { } parent) current = parent;
+        return (FrameworkElement)current;
     }
 }

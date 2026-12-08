@@ -97,6 +97,8 @@ internal static class VisualBaseline
         try
         {
             if (element is Window window) return WpfScreenshot.RenderWindowContent(window, popup);
+            // A popup's content is captured with its popup, so its margin and shadow show as they do on screen.
+            if (element.Parent is Popup) element = WpfScreenshot.PopupCapture(element);
             element.UpdateLayout();
             var bitmap = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(element.ActualWidth)),
                 Math.Max(1, (int)Math.Ceiling(element.ActualHeight)), 96, 96, PixelFormats.Pbgra32);

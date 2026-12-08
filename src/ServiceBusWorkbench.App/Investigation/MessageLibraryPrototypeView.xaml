@@ -64,14 +64,14 @@
     <Path Data="M10,5 A5,5 0 1 1 0,5 A5,5 0 1 1 10,5 M9,9 L14,14" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.5" Width="15" Height="15" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0" IsHitTestVisible="False"/>
     <TextBlock Text="Search templates" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" Margin="31,0,35,0" VerticalAlignment="Center" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TemplateSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
     <Button x:Name="ClearTemplateSearchButton" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Width="30" Margin="2" Padding="0" Visibility="Collapsed" Click="ClearTemplateSearch_Click" ToolTip="Clear template search" AutomationProperties.Name="Clear template search" AutomationProperties.AutomationId="LibraryClearSearch"><Path Data="M0,0 L10,10 M10,0 L0,10" Width="10" Height="10" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.8"/></Button>
-    <Popup x:Name="LibrarySuggestionsPopup" PlacementTarget="{Binding ElementName=TemplateSearch}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-     <Border Width="360" MaxWidth="420" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="3" Padding="0,4">
+    <Popup x:Name="LibrarySuggestionsPopup" Style="{StaticResource ElevatedPopup}" PlacementTarget="{Binding ElementName=TemplateSearch}">
+     <res:PopupSurface Width="360" MaxWidth="420" Padding="0,4">
       <ListBox x:Name="LibrarySuggestionsList" BorderThickness="0" MaxHeight="300" ItemContainerStyle="{StaticResource SearchSuggestionListItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewKeyDown="LibrarySuggestions_KeyDown" PreviewMouseLeftButtonUp="LibrarySuggestions_Picked" AutomationProperties.Name="Template and folder suggestions">
        <ListBox.GroupStyle><GroupStyle HeaderTemplate="{StaticResource SearchSuggestionGroupHeaderTemplate}"/></ListBox.GroupStyle>
 
        <ListBox.ItemTemplate><DataTemplate><Border AutomationProperties.Name="{Binding AccessibleName}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Path Grid.RowSpan="2" Data="{Binding Icon}" Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="1.4" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Detail}" Style="{StaticResource WorkbenchSuggestionContext}"/><TextBlock Grid.RowSpan="2" Grid.Column="2" Text="{Binding TypeLabel}" Style="{StaticResource WorkbenchSuggestionType}"/></Grid></Border></DataTemplate></ListBox.ItemTemplate>
       </ListBox>
-     </Border>
+     </res:PopupSurface>
     </Popup>
    </Grid>
    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="8,0,9,5">

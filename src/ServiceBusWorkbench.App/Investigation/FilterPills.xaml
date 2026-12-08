@@ -1,5 +1,5 @@
 <UserControl x:Class="ServiceBusWorkbench.App.Investigation.FilterPills"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:res="clr-namespace:ServiceBusWorkbench.App.Investigation.Resources">
  <!-- The pills and + filter of a FilterBarViewModel, its DataContext (Filters 1). Styles come from the hosting window by
       DynamicResource, so the window's profile theme applies. -->
  <Grid>
@@ -15,14 +15,14 @@
      </Border>
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
-   <Border x:Name="AddFrame" Style="{DynamicResource FilterPill}">
+   <Border x:Name="AddFrame" Style="{DynamicResource FilterAddPill}">
     <Button Style="{DynamicResource FilterPillButton}" Click="Add_Click" ToolTip="Filter by a property" AutomationProperties.Name="Add filter" AutomationProperties.AutomationId="AddFilterButton">
      <StackPanel Orientation="Horizontal"><Path Data="M0,0 H12 L7,6 V11 L5,10 V6 Z" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.2" Width="12" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="+ filter" VerticalAlignment="Center"/></StackPanel>
     </Button>
    </Border>
   </WrapPanel>
-  <Popup x:Name="EditorPopup" PlacementTarget="{Binding ElementName=AddFrame}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" IsOpen="{Binding IsEditing, Mode=OneWay}" Closed="Editor_Closed">
-   <Border Width="560" Padding="16" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4" PreviewKeyDown="Editor_KeyDown" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.AutomationId="FilterEditor">
+  <Popup x:Name="EditorPopup" Style="{DynamicResource ElevatedPopup}" PlacementTarget="{Binding ElementName=AddFrame}" IsOpen="{Binding IsEditing, Mode=OneWay}" Closed="Editor_Closed">
+   <res:PopupSurface ShowsCaret="True" Width="560" Padding="16" PreviewKeyDown="Editor_KeyDown" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.AutomationId="FilterEditor">
     <Grid>
      <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
      <ListBox x:Name="PropertyList" ItemsSource="{Binding Properties}" SelectedItem="{Binding EditProperty}" DisplayMemberPath="Label" MaxHeight="360" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Property" AutomationProperties.AutomationId="FilterPropertyList">
@@ -52,7 +52,7 @@
       </StackPanel>
      </StackPanel>
     </Grid>
-   </Border>
+   </res:PopupSurface>
   </Popup>
  </Grid>
 </UserControl>
