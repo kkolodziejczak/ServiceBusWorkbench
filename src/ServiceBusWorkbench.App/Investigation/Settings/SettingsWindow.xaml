@@ -222,7 +222,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TabControl x:Name="SettingsTabs" Grid.Row="0" Margin="20,16,0,0" Background="Transparent" BorderThickness="0">
+        <TabControl x:Name="SettingsTabs" Grid.Row="0" Margin="20,16,0,0" Padding="0" Background="Transparent" BorderThickness="0">
             <TabControl.Resources>
                 <Style TargetType="TabItem">
                     <Setter Property="Padding" Value="18,9" />
@@ -247,7 +247,7 @@
 
             <TabItem x:Name="GeneralTab" Header="General" AutomationProperties.AutomationId="GeneralTab">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Foreground="{DynamicResource InkBrush}" FontWeight="Normal">
-                    <StackPanel Margin="4,22,24,12">
+                    <StackPanel Margin="4,24,24,12">
                         <TextBlock Text="Application" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,18" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -315,7 +315,7 @@
                     </StackPanel>
                 </TabItem.Header>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Foreground="{DynamicResource InkBrush}" FontWeight="Normal">
-                    <StackPanel Margin="4,20,24,12">
+                    <StackPanel Margin="4,24,24,12">
                         <TextBlock Text="Connection profiles" FontSize="16" FontWeight="SemiBold" />
                         <TextBlock Text="Profiles and preferences are saved for your next launch. Connection strings are protected for your Windows user." TextWrapping="Wrap" Foreground="{DynamicResource SecondaryBrush}" FontSize="12" Margin="0,8,0,14" />
                         <ListBox x:Name="ProfilesList" Height="104" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource ProfileItem}" ItemsSource="{Binding Connections.Profiles}" SelectedItem="{Binding Connections.SelectedProfile}" IsEnabled="{Binding Connections.IsEditable}" AutomationProperties.AutomationId="ProfilesList" AutomationProperties.Name="Connection profiles" />

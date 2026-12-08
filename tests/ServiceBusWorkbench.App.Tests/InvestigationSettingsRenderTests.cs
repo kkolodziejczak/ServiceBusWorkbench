@@ -274,7 +274,8 @@ public sealed class InvestigationSettingsRenderTests
             .Single(bar => bar.Orientation == Orientation.Vertical && bar.IsVisible);
         Rect bar = scrollBar.TransformToAncestor(root).TransformBounds(new Rect(scrollBar.RenderSize));
         Rect item = content.TransformToAncestor(root).TransformBounds(new Rect(content.RenderSize));
-        Assert.True(root.ActualWidth - bar.Right <= 2, $"The scrollbar ends {root.ActualWidth - bar.Right:0} DIP before the window edge.");
+        // Flush like every other scroll area, so its thumb keeps the same 5 DIP inset from the edge as the rest of the app.
+        Assert.True(root.ActualWidth - bar.Right <= 1, $"The scrollbar ends {root.ActualWidth - bar.Right:0} DIP before the window edge.");
         Assert.True(bar.Left - item.Right >= 20, $"The content is only {bar.Left - item.Right:0} DIP from the scrollbar.");
     }
 
