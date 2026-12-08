@@ -106,6 +106,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-087 | accepted | Popups | Popups sit on a raised surface with a shadow, and a caret when a button opens them; no dimmed backdrop |
 | DEC-088 | accepted | Message list | Replay sits in the list footer beside Delete; the inspector keeps Create template only |
 | DEC-089 | accepted | Filters | The filter editor is one column: a property dropdown and one framed values box whose Add lists a value checked |
+| DEC-090 | accepted | Message list | Replay, like Delete, acts on the checked messages only; it is disabled until one is checked |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -756,7 +757,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 ## DEC-088 - Replay sits in the list footer beside Delete; the inspector keeps Create template only
 
 - Status: accepted, 2026-12-08; replaces the Replay part of DEC-030. The user sketched Replay moving from the inspector's top-right down to the list footer and approved Replay 75 v1.
-- Decision: the footer's right side reads Delete, Replay, Load. Replay keeps its behaviour: it replays the checked dead-letter messages ("Replay (n)"), or the focused one when none is checked, reads "Edit and Replay" for an edited body, and turns into Stop replay while a batch sends (DEC-065). The inspector's action row keeps Create template, right-aligned. When the count text and the buttons do not fit, the count moves to its own line above them, as the footer already did.
+- Decision: the footer's right side reads Delete, Replay, Load. Replay keeps its behaviour: it replays the checked dead-letter messages ("Replay (n)"; amended by DEC-090: no longer the focused one when none is checked), reads "Edit and Replay" for an edited body, and turns into Stop replay while a batch sends (DEC-065). The inspector's action row keeps Create template, right-aligned. When the count text and the buttons do not fit, the count moves to its own line above them, as the footer already did.
 - Because: Replay, like Delete, acts on the checked messages, so both belong with the list.
 - Consequences: Stop replay no longer needs the inspector to keep its toolbar while no message is shown, so that rule from Replay 74 is gone. Replay now also shows for checked dead-letter messages when no message is focused.
 
@@ -766,3 +767,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: the editor is 380 DIP wide and one column. The property is an `AppComboBox` grouped by section; typing jumps to a property. "Values" carries "n selected" on its right. One framed box holds the value search (search icon, borderless field), the value rows (checkbox left edge under the search icon, count right-aligned) and a bottom row "Add a value not in the list" with Add. Add puts the value into the list checked, with count 0, or checks it when it is already offered; Enter in that field adds, Enter elsewhere applies. A typed value that was not added is still applied with Apply, as before.
 - Because: the user: the values should read as one group, and the only scrollbar should sit on the right.
 - Consequences: see `FilterPills.xaml` and `FilterBarViewModel.AddCustomValue`. The dropdown has no search field inside its list; a searchable dropdown would be a new component.
+
+## DEC-090 - Replay, like Delete, acts on the checked messages only; it is disabled until one is checked
+
+- Status: accepted, 2026-12-08; amends DEC-088. With Replay in the footer, the user saw it enabled under "0 selected" (the focused row counted) and asked for it to stay disabled until a message is selected; they chose checked-only, like Delete.
+- Decision: Replay's targets are the checked dead-letter messages; a focused row alone is not one. With nothing checked Replay shows disabled with the tooltip "Check the dead-letter messages to replay." An edited body is replayed by checking only its own row ("Edit and Replay"); an edited focused row that is not checked says "Check this message to replay its edited JSON."
+- Because: the footer's Delete and Replay act on the same thing, the checked messages, so "0 selected" never means a button acts on something else.
+- Consequences: see `ReplaySelection.Evaluate` and `MessageActionsViewModel.CheckToReplay`. Replaying one message needs its checkbox ticked.

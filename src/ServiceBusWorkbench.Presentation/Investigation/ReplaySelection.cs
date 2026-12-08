@@ -14,13 +14,14 @@ public static class ReplaySelection
         MessageRow? focused, DeliveryInspector inspector)
     {
         if (!connected) return new([], null, null);
-        var selected = rows.Where(row => row.IsSelected).ToArray();
-        var targets = selected.Length > 0 ? selected : focused is null ? [] : new[] { focused };
+        // Replay acts on the checked messages only, like Delete; a focused message alone is not a target (DEC-090).
+        var targets = rows.Where(row => row.IsSelected).ToArray();
         var deliveries = targets.Select(row => row.Delivery).ToArray();
         if (targets.Any(row => !row.IsDeadLetter))
             return new(deliveries, null, "Select only dead-letter messages to replay.");
         if (focused is not null && inspector.Current?.Identity == focused.Key && inspector.IsDirty)
         {
+            if (targets.Length == 0) return new([], null, "Check this message to replay its edited JSON.");
             if (targets.Length != 1 || targets[0].Key != focused.Key)
                 return new(deliveries, null, "Select only this message to replay its edited JSON.");
             return inspector.IsValidJson ? new(deliveries, inspector.Document.Text, null)

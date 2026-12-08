@@ -37,7 +37,8 @@ public sealed class InvestigationDeleteSelectionRenderTests
             Drain();
 
             Focus(fixture, dlq);
-            Assert.True(((Button)fixture.Window.FindName("ReplayButton")).IsEnabled);
+            // DEC-090: Replay, like Delete, waits for a checked message.
+            Assert.False(((Button)fixture.Window.FindName("ReplayButton")).IsEnabled);
             Assert.Equal(0, fixture.Workspace.Surface.SelectedCount);
             Assert.False(fixture.Delete.IsEnabled);
             Capture(fixture.Window, width, height, "disabled-" + fixture.Workspace.Surface.SelectedCount);

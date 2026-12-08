@@ -90,6 +90,9 @@ public sealed class MessageActionsViewModel : ObservableObject
     /// <summary>Why Delete and Replay wait (List check 1, #5): a listed message may already be gone or handled.</summary>
     public const string WaitsForListCheck = "Available when the list check finishes";
 
+    /// <summary>Why Replay is disabled while nothing is checked: like Delete, it acts on the checked messages (DEC-090).</summary>
+    public const string CheckToReplay = "Check the dead-letter messages to replay.";
+
     private bool WaitsForCheck => workspace.Browse.ListCheck is not null && !workspace.Search.IsActive;
 
     private static string StartedWhileConfirming(string done, string action) =>
@@ -147,7 +150,7 @@ public sealed class MessageActionsViewModel : ObservableObject
                 : selection.Targets.Count > 1 ? $"Replay ({selection.Targets.Count})" : "Replay";
             return new(visible, label, !IsReplayPending && !IsDeletePending && selection.CanReplay && !WaitsForCheck,
                 selection.Problem, visible && (workspace.Inspector.IsDirty || selection.Problem is not null),
-                ToolTip: WaitsForCheck ? WaitsForListCheck : null);
+                ToolTip: WaitsForCheck ? WaitsForListCheck : selection.Targets.Count == 0 ? CheckToReplay : null);
         }
     }
 

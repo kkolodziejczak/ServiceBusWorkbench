@@ -102,6 +102,7 @@ public sealed class DailySafetyAuditTests
     {
         await using var f = await Fixture.CreateAsync();
         var row = Assert.Single(f.Workspace.Browse.Messages);
+        row.IsSelected = true; // Replay acts on checked messages only (DEC-090).
         f.Workspace.Inspector.Select(row.Delivery);
         f.Workspace.Inspector.Document.Text = "{broken";
         var invalid = ReplaySelection.Evaluate(true, f.Workspace.Browse.Messages, row, f.Workspace.Inspector);
@@ -117,6 +118,7 @@ public sealed class DailySafetyAuditTests
     {
         await using var f = await Fixture.CreateAsync();
         var row = Assert.Single(f.Workspace.Browse.Messages);
+        row.IsSelected = true; // Replay acts on checked messages only (DEC-090).
         f.Workspace.Inspector.Select(row.Delivery);
         f.Workspace.Inspector.Document.Text = "{\"order\":2}";
         var selection = ReplaySelection.Evaluate(true, f.Workspace.Browse.Messages, row, f.Workspace.Inspector);

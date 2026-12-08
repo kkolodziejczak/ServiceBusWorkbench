@@ -68,7 +68,9 @@ public sealed partial class ReplayWindowsTests
                 Assert.True(standaloneLoaded, "The standalone review window must load and render before routing the main action.");
                 var replayButton = (Button)owner.FindName("ReplayButton")!;
                 Assert.Equal(Visibility.Visible, replayButton.Visibility);
-                Assert.True(replayButton.IsEnabled, "The selected current DLQ delivery must enable Replay.");
+                Assert.False(replayButton.IsEnabled, "A focused but unchecked delivery must not enable Replay (DEC-090).");
+                workspace.Browse.SetChecked(row => row == workspace.Surface.FocusedMessage);
+                Assert.True(replayButton.IsEnabled, "The checked current DLQ delivery must enable Replay.");
 
                 ReplayReviewWindow? canceledReview = RouteToReview(dispatcher, owner, workspace, sender, review =>
                 {

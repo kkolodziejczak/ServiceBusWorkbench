@@ -59,6 +59,7 @@ public sealed class InvestigationReplayRenderTests
             Complete(dispatcher, workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(node => node.Kind == "Subscription"), true));
             var replay = (Button)window.FindName("ReplayButton");
             int reviews = 0;
+            workspace.Browse.SetChecked(row => row == workspace.Browse.FocusedMessage);
             Respond(false);
             Assert.Empty(sender.Sends);
             Respond(true);
@@ -238,6 +239,9 @@ public sealed class InvestigationReplayRenderTests
             var error = (TextBlock)window.FindName("EditError");
             var original = workspace.Browse.Messages[0];
             workspace.Browse.FocusedMessage = original;
+            // DEC-090: like Delete, Replay waits for a checked message; focus alone does not enable it.
+            Assert.False(replay.IsEnabled);
+            original.IsSelected = true;
             Assert.True(replay.IsEnabled);
             Assert.Equal("Replay", AutomationProperties.GetName(replay));
             Capture(window, $"replay-clean-{width}x{height}");
@@ -252,13 +256,12 @@ public sealed class InvestigationReplayRenderTests
             Assert.Equal(original.Delivery.Message.RawBody!.ToArray(), sender.Sends[0].Body.ToArray());
 
             var activeDelivery = new MessageDelivery(original.Key with { Bucket = MessageBucket.Active }, original.Delivery.Message);
-            var activeRow = new MessageRow(activeDelivery, workspace.Preferences.TimestampDisplay) { IsSelected = true };
+            var activeRow = new MessageRow(activeDelivery, workspace.Preferences.TimestampDisplay);
             workspace.Browse.Messages.Add(activeRow);
-            original.IsSelected = true;
+            workspace.Browse.SetChecked(row => row == original || row == activeRow);
             Assert.False(replay.IsEnabled);
             Assert.Contains("Select only dead-letter", error.Text);
             workspace.Browse.Messages.Remove(activeRow);
-            original.IsSelected = false;
 
             workspace.Inspector.Document.Text = "{";
             Assert.False(replay.IsEnabled);
@@ -271,7 +274,7 @@ public sealed class InvestigationReplayRenderTests
             workspace.Browse.SetAllChecked(true);
             Assert.False(replay.IsEnabled);
             Assert.Contains("Select only this message", error.Text);
-            workspace.Browse.SetAllChecked(false);
+            workspace.Browse.SetChecked(row => row == original);
             var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             sender.Send = () => pending.Task;
             ConfirmReview(dispatcher, window, replay);
@@ -313,6 +316,7 @@ public sealed class InvestigationReplayRenderTests
             Complete(dispatcher, workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), false));
             Assert.Equal(Visibility.Collapsed, replay.Visibility);
             Complete(dispatcher, workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), true));
+            workspace.Browse.SetChecked(row => row == workspace.Browse.FocusedMessage);
             var lateSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             sender.Send = () => lateSend.Task;
             ConfirmReview(dispatcher, window, replay);
@@ -322,6 +326,7 @@ public sealed class InvestigationReplayRenderTests
             Complete(dispatcher, workspace.ConnectAsync());
             Complete(dispatcher, workspace.Browse.SelectAsync(workspace.Browse.AllEntities().Single(), true));
             lateSend.SetResult();
+            workspace.Browse.SetChecked(row => row == workspace.Browse.FocusedMessage);
             Wait(dispatcher, () => replay.IsEnabled);
             Assert.DoesNotContain(workspace.Activity, entry => entry.Message.Contains(oldReplayId));
         }

@@ -58,7 +58,8 @@ public sealed class InvestigationDeleteEndToEndTests
             var main = WaitWindow(application, automation, "ConnectionButton", timeout.Token);
             SelectMessage(main, originalId, timeout.Token);
             Assert.False(ById(main, "DeleteButton")!.IsEnabled, "Delete must stay disabled until a message checkbox is checked.");
-            Assert.True(ById(main, "ReplayButton")!.IsEnabled, "The focused message must remain replayable while unchecked.");
+            Assert.False(ById(main, "ReplayButton")!.IsEnabled, "Replay, like Delete, must stay disabled until a message is checked (DEC-090).");
+            CheckMessage(main, originalId, timeout.Token);
             Invoke(main, "ReplayButton", timeout.Token);
             // Replay sends nothing until the outgoing message ID is reviewed and confirmed.
             Invoke(WaitWindow(application, automation, "ReplayConfirmButton", timeout.Token), "ReplayConfirmButton", timeout.Token);

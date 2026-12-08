@@ -29,10 +29,15 @@ public sealed class InvestigationReplaySelectionTests
     }
 
     [Fact]
-    public void Focused_dlq_row_is_replayed_when_nothing_is_checked()
+    public void A_focused_dlq_row_alone_is_not_replayed_until_it_is_checked()
     {
         MessageRow row = Row("orders");
         ReplaySelectionState result = ReplaySelection.Evaluate(true, [row], row, new DeliveryInspector());
+        Assert.False(result.CanReplay);
+        Assert.Empty(result.Targets);
+
+        row.IsSelected = true;
+        result = ReplaySelection.Evaluate(true, [row], row, new DeliveryInspector());
         Assert.True(result.CanReplay);
         Assert.Equal([row.Delivery], result.Targets);
         Assert.Null(result.EditedBody);
@@ -50,12 +55,10 @@ public sealed class InvestigationReplaySelectionTests
         Assert.Null(result.EditedBody);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Active_delivery_cannot_be_replayed_whether_focused_or_checked(bool selected)
+    [Fact]
+    public void A_checked_active_delivery_cannot_be_replayed()
     {
-        MessageRow row = Row("active", MessageBucket.Active, selected);
+        MessageRow row = Row("active", MessageBucket.Active, selected: true);
         AssertBlocked(ReplaySelection.Evaluate(true, [row], row, new DeliveryInspector()));
     }
 
@@ -75,12 +78,22 @@ public sealed class InvestigationReplaySelectionTests
         AssertBlocked(ReplaySelection.Evaluate(true, [dlq, active], dlq, new DeliveryInspector()));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Sole_focused_target_uses_its_valid_json_draft(bool selected)
+    [Fact]
+    public void A_focused_draft_asks_for_its_row_to_be_checked()
     {
-        MessageRow row = Row("orders", selected: selected);
+        MessageRow row = Row("orders");
+        var inspector = new DeliveryInspector();
+        inspector.Select(row.Delivery);
+        inspector.Document.Text = "{\"edited\":true}";
+        ReplaySelectionState result = ReplaySelection.Evaluate(true, [row], row, inspector);
+        AssertBlocked(result);
+        Assert.Equal("Check this message to replay its edited JSON.", result.Problem);
+    }
+
+    [Fact]
+    public void Sole_checked_focused_target_uses_its_valid_json_draft()
+    {
+        MessageRow row = Row("orders", selected: true);
         var inspector = new DeliveryInspector();
         inspector.Select(row.Delivery);
         inspector.Document.Text = "{\"edited\":true}";
@@ -171,7 +184,7 @@ public sealed class InvestigationReplaySelectionTests
     [InlineData("")]
     public void Unedited_non_json_body_can_be_replayed_as_original_bytes(string body)
     {
-        MessageRow row = Row("orders", body: body);
+        MessageRow row = Row("orders", selected: true, body: body);
         var inspector = new DeliveryInspector();
         inspector.Select(row.Delivery);
         Assert.False(inspector.IsValidJson);

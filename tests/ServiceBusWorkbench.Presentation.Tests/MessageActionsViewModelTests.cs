@@ -324,16 +324,19 @@ public sealed class MessageActionsViewModelTests
     });
 
     [Fact]
-    public async Task Replay_shows_for_dead_letter_messages_and_counts_the_checked_ones()
+    public async Task Replay_shows_for_dead_letter_messages_and_needs_them_checked_like_Delete()
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
         fixture.Workspace.Browse.FocusedMessage = null;
-        Assert.Equal(new ReplayActionState(false, "Replay", false, null, false), actions.Replay);
+        Assert.Equal(new ReplayActionState(false, "Replay", false, null, false, ToolTip: CheckToReplay), actions.Replay);
 
+        // A focused message alone shows Replay, disabled until a message is checked.
         fixture.Focus(0);
-        Assert.Equal(new ReplayActionState(true, "Replay", true, null, false), actions.Replay);
+        Assert.Equal(new ReplayActionState(true, "Replay", false, null, false, ToolTip: CheckToReplay), actions.Replay);
 
+        fixture.Check(0);
+        Assert.Equal(new ReplayActionState(true, "Replay", true, null, false), actions.Replay);
         fixture.Check(0, 2);
         Assert.Equal("Replay (2)", actions.Replay.Label);
 
@@ -342,7 +345,13 @@ public sealed class MessageActionsViewModelTests
         Assert.True(actions.Replay.ShowsActions);
         Assert.Equal("Select only this message to replay its edited JSON.", actions.Replay.Problem);
         Assert.False(actions.Replay.IsEnabled);
+
+        fixture.Workspace.Surface.SetAllChecked(false);
+        Assert.Equal("Check this message to replay its edited JSON.", actions.Replay.Problem);
+        Assert.False(actions.Replay.IsEnabled);
     }
+
+    private const string CheckToReplay = "Check the dead-letter messages to replay.";
 
     [Fact]
     public async Task A_message_that_cannot_be_replayed_says_why_instead_of_opening_the_review()
@@ -733,7 +742,7 @@ public sealed class MessageActionsViewModelTests
     {
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
-        fixture.Focus(0);
+        fixture.Check(0);
         fixture.Workspace.Inspector.Document.Text = "{\"edited\":true}";
         Assert.Equal(new ReplayActionState(true, "Edit and Replay", true, null, true), actions.Replay);
 
@@ -766,7 +775,7 @@ public sealed class MessageActionsViewModelTests
         await using var fixture = await WorkspaceFixture.OpenAsync();
         var host = new Host { Review = _ => throw new InvalidOperationException("dialog failed") };
         var actions = new MessageActionsViewModel(fixture.Workspace, host);
-        fixture.Focus(0);
+        fixture.Check(0);
 
         await actions.ReplayAsync();
 
@@ -1011,7 +1020,7 @@ public sealed class MessageActionsViewModelTests
         await using var fixture = await WorkspaceFixture.OpenAsync();
         fixture.CreateSender = () => throw new InvalidOperationException("no client");
         var actions = new MessageActionsViewModel(fixture.Workspace, new Host());
-        fixture.Focus(0);
+        fixture.Check(0);
 
         await actions.ReplayAsync();
 
