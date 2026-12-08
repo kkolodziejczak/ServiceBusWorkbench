@@ -22,36 +22,52 @@
    </Border>
   </WrapPanel>
   <Popup x:Name="EditorPopup" Style="{DynamicResource ElevatedPopup}" PlacementTarget="{Binding ElementName=AddFrame}" IsOpen="{Binding IsEditing, Mode=OneWay}" Closed="Editor_Closed">
-   <res:PopupSurface ShowsCaret="True" Width="560" Padding="16" PreviewKeyDown="Editor_KeyDown" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.AutomationId="FilterEditor">
-    <Grid>
-     <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <ListBox x:Name="PropertyList" ItemsSource="{Binding Properties}" SelectedItem="{Binding EditProperty}" DisplayMemberPath="Label" MaxHeight="360" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Property" AutomationProperties.AutomationId="FilterPropertyList">
-      <ListBox.GroupStyle><GroupStyle><GroupStyle.HeaderTemplate><DataTemplate><TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,8,0,4"/></DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></ListBox.GroupStyle>
+   <res:PopupSurface ShowsCaret="True" Width="380" Padding="16" PreviewKeyDown="Editor_KeyDown" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.AutomationId="FilterEditor">
+    <!-- Filter editor 2b v1: one column. The property is a grouped dropdown (type to jump to a property); the values sit
+         in one framed box with their search on top and Add at the bottom. -->
+    <StackPanel>
+     <TextBlock Text="Property" Style="{DynamicResource DialogLabel}"/>
+     <Grid Margin="0,4,0,12">
+      <ComboBox x:Name="PropertyList" ItemsSource="{Binding Properties}" SelectedItem="{Binding EditProperty}" DisplayMemberPath="Label" IsTextSearchEnabled="True" TextSearch.TextPath="Label" MaxDropDownHeight="360" AutomationProperties.Name="Property" AutomationProperties.AutomationId="FilterPropertyList">
+       <ComboBox.GroupStyle><GroupStyle><GroupStyle.HeaderTemplate><DataTemplate><TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="8,8,8,4"/></DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></ComboBox.GroupStyle>
+      </ComboBox>
+      <TextBlock Text="Choose a property" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SecondaryBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding EditProperty}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+     </Grid>
+     <ListBox x:Name="OperatorList" SelectedValuePath="Operator" SelectedValue="{Binding EditOperator}" DisplayMemberPath="Label" BorderThickness="0" Background="Transparent" ItemContainerStyle="{DynamicResource SegmentChoice}" AutomationProperties.Name="Comparison" AutomationProperties.AutomationId="FilterOperator">
+      <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
      </ListBox>
-     <StackPanel Grid.Column="2">
-      <TextBlock Text="Property" Style="{DynamicResource DialogLabel}"/>
-      <TextBlock Margin="0,4,0,8" TextTrimming="CharacterEllipsis"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="{Binding EditProperty.Label}"/><Setter Property="FontWeight" Value="SemiBold"/><Style.Triggers><DataTrigger Binding="{Binding EditProperty}" Value="{x:Null}"><Setter Property="Text" Value="Choose a property on the left"/><Setter Property="FontWeight" Value="Normal"/><Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-      <ListBox x:Name="OperatorList" SelectedValuePath="Operator" SelectedValue="{Binding EditOperator}" DisplayMemberPath="Label" BorderThickness="0" Background="Transparent" ItemContainerStyle="{DynamicResource SegmentChoice}" AutomationProperties.Name="Comparison" AutomationProperties.AutomationId="FilterOperator">
-       <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
-      </ListBox>
-      <TextBlock Text="Values" Style="{DynamicResource DialogLabel}" Margin="0,12,0,4"/>
-      <Grid>
-       <TextBox x:Name="ValueSearchBox" Text="{Binding ValueSearch, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource FieldTextBox}" AutomationProperties.Name="Search values" AutomationProperties.AutomationId="FilterValueSearch"/>
-       <TextBlock Text="Search values" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SecondaryBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=ValueSearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-      </Grid>
-      <ListBox ItemsSource="{Binding VisibleEditValues}" MaxHeight="200" Margin="0,4,0,0" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Values" AutomationProperties.AutomationId="FilterValues">
-       <ListBox.ItemTemplate><DataTemplate><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{DynamicResource DialogCaption}" Margin="8,0,0,0" VerticalAlignment="Center"/><CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding Value}"><TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis"/></CheckBox></DockPanel></DataTemplate></ListBox.ItemTemplate>
-      </ListBox>
-      <Grid Margin="0,8,0,0">
-       <TextBox x:Name="CustomValueBox" Text="{Binding CustomValue, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource FieldTextBox}" AutomationProperties.Name="Custom value" AutomationProperties.AutomationId="FilterCustomValue"/>
-       <TextBlock Text="Custom value…" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SecondaryBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=CustomValueBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-      </Grid>
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-       <Button Content="Apply" Style="{DynamicResource PrimaryButton}" IsEnabled="{Binding CanApply}" Click="Apply_Click" AutomationProperties.AutomationId="FilterApply"/>
-       <Button Content="Cancel" Click="Cancel_Click" AutomationProperties.AutomationId="FilterCancel"/>
+     <DockPanel Margin="0,12,0,4">
+      <TextBlock DockPanel.Dock="Right" Text="{Binding SelectedSummary}" Style="{DynamicResource DialogCaption}" VerticalAlignment="Center" AutomationProperties.AutomationId="FilterSelectedSummary"/>
+      <TextBlock Text="Values" Style="{DynamicResource DialogLabel}"/>
+     </DockPanel>
+     <Border BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="4" AutomationProperties.AutomationId="FilterValuesBox">
+      <StackPanel>
+       <DockPanel>
+        <Path DockPanel.Dock="Left" Data="{DynamicResource SearchGeometry}" Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource IconBrush}" StrokeThickness="1.5" Margin="8,0,4,0" VerticalAlignment="Center"/>
+        <Grid>
+         <TextBox x:Name="ValueSearchBox" Text="{Binding ValueSearch, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Padding="4,7" AutomationProperties.Name="Search values" AutomationProperties.AutomationId="FilterValueSearch"/>
+         <TextBlock Text="Search values" Margin="8,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SecondaryBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=ValueSearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+        </Grid>
+       </DockPanel>
+       <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0"/>
+       <ListBox ItemsSource="{Binding VisibleEditValues}" MaxHeight="200" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Values" AutomationProperties.AutomationId="FilterValues">
+        <ListBox.ItemTemplate><DataTemplate><DockPanel Margin="4,3,8,3"><TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{DynamicResource DialogCaption}" Margin="8,0,0,0" VerticalAlignment="Center"/><CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding Value}"><TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis"/></CheckBox></DockPanel></DataTemplate></ListBox.ItemTemplate>
+       </ListBox>
+       <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0"/>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Add" Style="{DynamicResource InspectorDiscardLink}" Padding="8,4" Margin="0,0,4,0" IsEnabled="{Binding CanAddCustomValue}" Click="AddValue_Click" ToolTip="Add this value to the list, checked" AutomationProperties.Name="Add value" AutomationProperties.AutomationId="FilterAddValue"/>
+        <Grid>
+         <TextBox x:Name="CustomValueBox" Text="{Binding CustomValue, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Padding="4,7" AutomationProperties.Name="Value not in the list" AutomationProperties.AutomationId="FilterCustomValue"/>
+         <TextBlock Text="Add a value not in the list" Margin="8,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SecondaryBrush}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=CustomValueBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+        </Grid>
+       </DockPanel>
       </StackPanel>
+     </Border>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+      <Button Content="Apply" Style="{DynamicResource PrimaryButton}" IsEnabled="{Binding CanApply}" Click="Apply_Click" AutomationProperties.AutomationId="FilterApply"/>
+      <Button Content="Cancel" Click="Cancel_Click" AutomationProperties.AutomationId="FilterCancel"/>
      </StackPanel>
-    </Grid>
+    </StackPanel>
    </res:PopupSurface>
   </Popup>
  </Grid>

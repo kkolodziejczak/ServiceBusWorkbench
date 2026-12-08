@@ -47,6 +47,12 @@ public partial class FilterPills : UserControl
 
     private void Apply_Click(object sender, RoutedEventArgs e) => Bar?.Apply();
 
+    private void AddValue_Click(object sender, RoutedEventArgs e)
+    {
+        Bar?.AddCustomValue();
+        CustomValueBox.Focus();
+    }
+
     private void Cancel_Click(object sender, RoutedEventArgs e) => Bar?.Cancel();
 
     // Clicking outside or pressing Escape closes the popup; that is a cancel.
@@ -55,9 +61,12 @@ public partial class FilterPills : UserControl
         if (Bar is { IsEditing: true } bar) bar.Cancel();
     }
 
+    // Enter in the add field adds its value; anywhere else it applies, except on a list or dropdown item, which it picks.
     private void Editor_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Bar?.Cancel(); e.Handled = true; }
-        else if (e.Key == Key.Enter && Bar is { CanApply: true } bar && e.OriginalSource is not ListBoxItem) { bar.Apply(); e.Handled = true; }
+        else if (e.Key != Key.Enter || Bar is not { } bar || e.OriginalSource is ListBoxItem || PropertyList.IsDropDownOpen) return;
+        else if (ReferenceEquals(e.OriginalSource, CustomValueBox) && bar.CanAddCustomValue) { bar.AddCustomValue(); e.Handled = true; }
+        else if (bar.CanApply) { bar.Apply(); e.Handled = true; }
     }
 }

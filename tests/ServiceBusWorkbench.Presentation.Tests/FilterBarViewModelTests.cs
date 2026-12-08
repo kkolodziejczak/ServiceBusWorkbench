@@ -140,6 +140,39 @@ public sealed class FilterBarViewModelTests
     }
 
     [Fact]
+    public void Add_puts_a_value_not_in_the_list_into_it_checked_and_the_count_follows_the_choice()
+    {
+        var (bar, _) = Open();
+        bar.BeginAdd();
+        bar.EditProperty = Tenant;
+        Assert.Equal("", bar.SelectedSummary);
+        Assert.False(bar.CanAddCustomValue);
+
+        bar.EditValues.Single(value => value.Value == "fabrikam").IsChecked = true;
+        Assert.Equal("1 selected", bar.SelectedSummary);
+        bar.CustomValue = "  tailspin  ";
+        Assert.True(bar.CanAddCustomValue);
+        bar.AddCustomValue();
+
+        Assert.Equal("", bar.CustomValue);
+        var added = bar.EditValues.Last();
+        Assert.Equal(("tailspin", 0, true), (added.Value, added.Count, added.IsChecked));
+        Assert.Contains(added, bar.VisibleEditValues);
+        Assert.Equal("2 selected", bar.SelectedSummary);
+        added.IsChecked = false;
+        Assert.Equal("1 selected", bar.SelectedSummary);
+
+        // Adding a value that is already offered checks it instead of listing it twice.
+        bar.CustomValue = "contoso";
+        bar.AddCustomValue();
+        Assert.Single(bar.EditValues, value => value.Value == "contoso");
+        Assert.True(bar.EditValues.Single(value => value.Value == "contoso").IsChecked);
+
+        bar.Apply();
+        Assert.Equal("tenant : contoso, fabrikam", Assert.Single(bar.Filters).Label);
+    }
+
+    [Fact]
     public void Cancel_and_an_empty_choice_change_nothing_and_search_narrows_the_values()
     {
         var (bar, changes) = Open();

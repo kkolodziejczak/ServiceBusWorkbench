@@ -72,11 +72,41 @@ public sealed class FilterBarViewModel : ObservableObject
         set { if (SetProperty(ref valueSearch, value ?? "")) OnPropertyChanged(nameof(VisibleEditValues)); }
     }
 
-    /// <summary>A value typed instead of, or as well as, the offered ones.</summary>
+    /// <summary>A value typed instead of, or as well as, the offered ones; Apply also takes it when it was not added.</summary>
     public string CustomValue
     {
         get => customValue;
-        set { if (SetProperty(ref customValue, value ?? "")) OnPropertyChanged(nameof(CanApply)); }
+        set
+        {
+            if (!SetProperty(ref customValue, value ?? "")) return;
+            OnPropertyChanged(nameof(CanAddCustomValue));
+            ChoiceChanged();
+        }
+    }
+
+    public bool CanAddCustomValue => customValue.Trim().Length > 0;
+
+    /// <summary>"n selected" beside the Values label (Filter editor 2b), empty while nothing is chosen.</summary>
+    public string SelectedSummary => ChosenValues().Count is var count and > 0 ? $"{count} selected" : "";
+
+    /// <summary>
+    /// Puts the typed value into the offered values, checked, so the editor shows everything the filter will match; a
+    /// value already offered is checked instead of listed twice.
+    /// </summary>
+    public void AddCustomValue()
+    {
+        string value = customValue.Trim();
+        if (value.Length == 0) return;
+        if (editValues.FirstOrDefault(choice => string.Equals(choice.Value, value, StringComparison.Ordinal)) is { } offered)
+            offered.IsChecked = true;
+        else
+        {
+            var added = new FilterValueChoice(value, 0, true);
+            added.PropertyChanged += (_, _) => ChoiceChanged();
+            EditValues = [.. editValues, added];
+            OnPropertyChanged(nameof(VisibleEditValues));
+        }
+        CustomValue = "";
     }
 
     /// <summary>The offered values whose text contains the search, ignoring case.</summary>
@@ -146,11 +176,17 @@ public sealed class FilterBarViewModel : ObservableObject
             .ToList();
         // Values a pill had that no item has now stay offered, so editing a pill never drops them silently.
         offered.AddRange(chosen.Select(missing => new FilterValueChoice(missing, 0, true)));
-        foreach (var choice in offered) choice.PropertyChanged += (_, _) => OnPropertyChanged(nameof(CanApply));
+        foreach (var choice in offered) choice.PropertyChanged += (_, _) => ChoiceChanged();
         EditValues = offered;
         ValueSearch = "";
         OnPropertyChanged(nameof(VisibleEditValues));
+        ChoiceChanged();
+    }
+
+    private void ChoiceChanged()
+    {
         OnPropertyChanged(nameof(CanApply));
+        OnPropertyChanged(nameof(SelectedSummary));
     }
 
     private List<string> ChosenValues()

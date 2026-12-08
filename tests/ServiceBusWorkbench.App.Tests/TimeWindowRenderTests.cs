@@ -182,15 +182,38 @@ public sealed class TimeWindowRenderTests
             AssertRaised(editor, caret: true);
             AssertCaretPointsAt(editor, addFrame);
             Assert.NotEqual(restingPill, ((SolidColorBrush)addFrame.Background).Color);
-            var properties = (ListBox)Part(editor.Child, "FilterPropertyList");
+            // Filter editor 2b v1: one column; the property is a grouped dropdown above one framed box holding the value
+            // search, the values and Add.
+            var properties = (ComboBox)Part(editor.Child, "FilterPropertyList");
+            Assert.NotNull(properties.Items.Groups);
             Assert.Contains(properties.Items.Cast<FilterProperty>(), property => property.Id == "system:Subject");
             properties.SelectedItem = properties.Items.Cast<FilterProperty>().Single(property => property.Id == "application:tenant");
             editor.Child.UpdateLayout();
             var values = (ListBox)Part(editor.Child, "FilterValues");
             Assert.Equal([("contoso", 13), ("fabrikam", 12)], values.Items.Cast<FilterValueChoice>().Select(value => (value.Value, value.Count)));
+            var valuesBox = Part(editor.Child, "FilterValuesBox");
+            foreach (string part in new[] { "FilterValueSearch", "FilterValues", "FilterCustomValue", "FilterAddValue" })
+                Assert.True(valuesBox.IsAncestorOf(Part(editor.Child, part)), $"{part} should sit in the framed values box.");
+            Assert.True(Bottom(properties, editor.Child) <= Top(valuesBox, editor.Child), "The property dropdown should sit above the values.");
+            var summary = (TextBlock)Part(editor.Child, "FilterSelectedSummary");
+            Assert.Equal("", summary.Text);
             ((IToggleProvider)new CheckBoxAutomationPeer(Descendants<CheckBox>(values).First()).GetPattern(PatternInterface.Toggle)!).Toggle();
             editor.Child.UpdateLayout();
+            Assert.Equal("1 selected", summary.Text);
             VisualBaseline.AssertMatches(window, $"filters-editor-{width}x{height}", editor);
+
+            // Add puts a value no message has into the list, checked.
+            var add = (Button)Part(editor.Child, "FilterAddValue");
+            Assert.False(add.IsEnabled);
+            ((IValueProvider)new TextBoxAutomationPeer((TextBox)Part(editor.Child, "FilterCustomValue")).GetPattern(PatternInterface.Value)!).SetValue("tailspin");
+            Wait(() => add.IsEnabled);
+            Invoke(add);
+            Wait(() => values.Items.Count == 3);
+            editor.Child.UpdateLayout();
+            Assert.Equal(("tailspin", true), values.Items.Cast<FilterValueChoice>().Select(value => (value.Value, value.IsChecked)).Last());
+            Assert.Equal("2 selected", summary.Text);
+            ((IToggleProvider)new CheckBoxAutomationPeer(Descendants<CheckBox>(values).Last()).GetPattern(PatternInterface.Toggle)!).Toggle();
+            editor.Child.UpdateLayout();
 
             Invoke((Button)Part(editor.Child, "FilterApply"));
             Wait(() => !editor.IsOpen);
@@ -367,6 +390,11 @@ public sealed class TimeWindowRenderTests
         Assert.True(tip.X >= anchorTopLeft.X + 4 && tip.X <= anchorBottomRight.X - 4, where);
         Assert.True(tip.Y >= anchorBottomRight.Y - 1 && tip.Y <= anchorBottomRight.Y + 4, where);
     }
+
+    private static double Top(FrameworkElement element, UIElement root) =>
+        element.TransformToAncestor(root).Transform(new Point(0, 0)).Y;
+
+    private static double Bottom(FrameworkElement element, UIElement root) => Top(element, root) + element.ActualHeight;
 
     private static FrameworkElement? Caret(Popup popup) =>
         Descendants<FrameworkElement>(popup.Child).SingleOrDefault(element => element.Name == "PART_Caret");

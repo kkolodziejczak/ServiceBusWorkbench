@@ -105,6 +105,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-086 | accepted | Browse | Refresh reads only messages after the last loaded one; a count mismatch starts a background check that Delete and Replay wait for |
 | DEC-087 | accepted | Popups | Popups sit on a raised surface with a shadow, and a caret when a button opens them; no dimmed backdrop |
 | DEC-088 | accepted | Message list | Replay sits in the list footer beside Delete; the inspector keeps Create template only |
+| DEC-089 | accepted | Filters | The filter editor is one column: a property dropdown and one framed values box whose Add lists a value checked |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -758,3 +759,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: the footer's right side reads Delete, Replay, Load. Replay keeps its behaviour: it replays the checked dead-letter messages ("Replay (n)"), or the focused one when none is checked, reads "Edit and Replay" for an edited body, and turns into Stop replay while a batch sends (DEC-065). The inspector's action row keeps Create template, right-aligned. When the count text and the buttons do not fit, the count moves to its own line above them, as the footer already did.
 - Because: Replay, like Delete, acts on the checked messages, so both belong with the list.
 - Consequences: Stop replay no longer needs the inspector to keep its toolbar while no message is shown, so that rule from Replay 74 is gone. Replay now also shows for checked dead-letter messages when no message is focused.
+
+## DEC-089 - The filter editor is one column: a property dropdown and one framed values box whose Add lists a value checked
+
+- Status: accepted, 2026-12-08. The user found the Values area loose and the property list's scrollbar floating in the middle of the editor, and chose Filter editor 2b v1 over 2a, with Add putting the value into the list checked.
+- Decision: the editor is 380 DIP wide and one column. The property is an `AppComboBox` grouped by section; typing jumps to a property. "Values" carries "n selected" on its right. One framed box holds the value search (search icon, borderless field), the value rows (checkbox left edge under the search icon, count right-aligned) and a bottom row "Add a value not in the list" with Add. Add puts the value into the list checked, with count 0, or checks it when it is already offered; Enter in that field adds, Enter elsewhere applies. A typed value that was not added is still applied with Apply, as before.
+- Because: the user: the values should read as one group, and the only scrollbar should sit on the right.
+- Consequences: see `FilterPills.xaml` and `FilterBarViewModel.AddCustomValue`. The dropdown has no search field inside its list; a searchable dropdown would be a new component.
