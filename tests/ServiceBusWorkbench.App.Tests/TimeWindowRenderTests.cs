@@ -209,10 +209,13 @@ public sealed class TimeWindowRenderTests
             VisualBaseline.AssertMatches(window, $"filters-editor-{width}x{height}", editor);
 
             // Add puts a value no message has into the list, checked.
+            // Add looks like the board's blue text at all times: never a disabled grey chip. With nothing typed it adds nothing.
             var add = (Button)Part(editor.Child, "FilterAddValue");
-            Assert.False(add.IsEnabled);
+            Assert.True(add.IsEnabled);
+            Invoke(add);
+            Drain();
+            Assert.Equal(2, values.Items.Count);
             ((IValueProvider)new TextBoxAutomationPeer((TextBox)Part(editor.Child, "FilterCustomValue")).GetPattern(PatternInterface.Value)!).SetValue("tailspin");
-            Wait(() => add.IsEnabled);
             Invoke(add);
             Wait(() => values.Items.Count == 3);
             editor.Child.UpdateLayout();
@@ -461,6 +464,14 @@ public sealed class TimeWindowRenderTests
     }
 
     private static void Complete(Task task) { Wait(() => task.IsCompleted); task.GetAwaiter().GetResult(); }
+
+    // Lets queued work, such as an automation Invoke's click, run once before asserting that nothing changed.
+    private static void Drain()
+    {
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+    }
 
     private static void Wait(Func<bool> condition)
     {
