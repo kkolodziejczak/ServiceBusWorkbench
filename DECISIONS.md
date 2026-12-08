@@ -105,8 +105,9 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-086 | accepted | Browse | Refresh reads only messages after the last loaded one; a count mismatch starts a background check that Delete and Replay wait for |
 | DEC-087 | accepted | Popups | Popups sit on a raised surface with a shadow, and a caret when a button opens them; no dimmed backdrop |
 | DEC-088 | accepted | Message list | Replay sits in the list footer beside Delete; the inspector keeps Create template only |
-| DEC-089 | accepted | Filters | The filter editor is one column: a property dropdown and one framed values box whose Add lists a value checked |
+| DEC-089 | superseded by DEC-091 | Filters | The filter editor is one column: a property dropdown and one framed values box whose Add lists a value checked |
 | DEC-090 | accepted | Message list | Replay, like Delete, acts on the checked messages only; it is disabled until one is checked |
+| DEC-091 | accepted | Filters | The filter editor keeps its two panes: a tinted property rail and one framed values box with styled checkboxes and Add |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -763,7 +764,7 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 
 ## DEC-089 - The filter editor is one column: a property dropdown and one framed values box whose Add lists a value checked
 
-- Status: accepted, 2026-12-08. The user found the Values area loose and the property list's scrollbar floating in the middle of the editor, and chose Filter editor 2b v1 over 2a, with Add putting the value into the list checked.
+- Status: superseded by DEC-091 on 2026-12-08 (the layout only; Add and "n selected" stay). The user found the Values area loose and the property list's scrollbar floating in the middle of the editor, and chose Filter editor 2b v1 over 2a, with Add putting the value into the list checked.
 - Decision: the editor is 380 DIP wide and one column. The property is an `AppComboBox` grouped by section; typing jumps to a property. "Values" carries "n selected" on its right. One framed box holds the value search (search icon, borderless field), the value rows (checkbox left edge under the search icon, count right-aligned) and a bottom row "Add a value not in the list" with Add. Add puts the value into the list checked, with count 0, or checks it when it is already offered; Enter in that field adds, Enter elsewhere applies. A typed value that was not added is still applied with Apply, as before.
 - Because: the user: the values should read as one group, and the only scrollbar should sit on the right.
 - Consequences: see `FilterPills.xaml` and `FilterBarViewModel.AddCustomValue`. The dropdown has no search field inside its list; a searchable dropdown would be a new component.
@@ -774,3 +775,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: Replay's targets are the checked dead-letter messages; a focused row alone is not one. With nothing checked Replay shows disabled with the tooltip "Check the dead-letter messages to replay." An edited body is replayed by checking only its own row ("Edit and Replay"); an edited focused row that is not checked says "Check this message to replay its edited JSON."
 - Because: the footer's Delete and Replay act on the same thing, the checked messages, so "0 selected" never means a button acts on something else.
 - Consequences: see `ReplaySelection.Evaluate` and `MessageActionsViewModel.CheckToReplay`. Replaying one message needs its checkbox ticked.
+
+## DEC-091 - The filter editor keeps its two panes: a tinted property rail and one framed values box with styled checkboxes and Add
+
+- Status: accepted, 2026-12-08; supersedes the layout of DEC-089. After using the one-column editor the user missed the big two-pane editor with the property list and its scrollbar on the left, found the value checkboxes unstyled, and chose Filter editor 2a v1 ("remember to style everything").
+- Decision: the editor is 560 DIP wide. The left 200 DIP are a rail in `SubtleSurfaceBrush` with a `DividerBrush` line on its right; the grouped property list fills it and its scrollbar runs along that line. The right pane keeps Property with the chosen name, the operators, "Values" with "n selected", and one framed box: the value search, the value rows with `WatchCheckStyle` checkboxes and right-aligned counts, and "Add a value not in the list" with Add (DEC-089's behaviour).
+- Because: the user: the big list on the left is easier to scan than a dropdown, and every control should use the app's own styles.
+- Consequences: see `FilterPills.xaml`. The proposal Filter editor 3 v1 (three separate parts) was not chosen.

@@ -61,11 +61,11 @@ public partial class FilterPills : UserControl
         if (Bar is { IsEditing: true } bar) bar.Cancel();
     }
 
-    // Enter in the add field adds its value; anywhere else it applies, except on a list or dropdown item, which it picks.
+    // Enter in the add field adds its value; anywhere else it applies, except on a list item, which it picks.
     private void Editor_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Bar?.Cancel(); e.Handled = true; }
-        else if (e.Key != Key.Enter || Bar is not { } bar || e.OriginalSource is ListBoxItem || PropertyList.IsDropDownOpen) return;
+        else if (e.Key != Key.Enter || Bar is not { } bar || e.OriginalSource is ListBoxItem) return;
         else if (ReferenceEquals(e.OriginalSource, CustomValueBox) && bar.CanAddCustomValue) { bar.AddCustomValue(); e.Handled = true; }
         else if (bar.CanApply) { bar.Apply(); e.Handled = true; }
     }
