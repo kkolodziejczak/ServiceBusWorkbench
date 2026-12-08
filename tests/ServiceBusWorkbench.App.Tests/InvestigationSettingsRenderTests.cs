@@ -173,6 +173,7 @@ public sealed class InvestigationSettingsRenderTests
             AssertVisibleBounds(window, settingsTabs, done);
             Assert.True(settingsTabs.ActualWidth <= window.ActualWidth + 1,
                 "The Settings tab surface is wider than the minimum supported dialog.");
+            AssertScrollBarAtWindowEdge(window, (FrameworkElement)window.FindName("CloseToTrayToggle")!);
             CaptureIfEnabled(window, "settings-minimum-general");
         }
         finally
@@ -262,6 +263,28 @@ public sealed class InvestigationSettingsRenderTests
                 $"{element.Name} starts outside the Settings window at {bounds}.");
             Assert.True(bounds.Right <= window.ActualWidth + 1 && bounds.Bottom <= window.ActualHeight + 1,
                 $"{element.Name} is clipped by the Settings window at {bounds}.");
+        }
+    }
+
+    // Settings 1 v1: the tab's scrollbar runs along the window's right edge, and the content keeps its margin from it.
+    private static void AssertScrollBarAtWindowEdge(Window window, FrameworkElement content)
+    {
+        var root = (FrameworkElement)window.Content;
+        var scrollBar = Descendants(root).OfType<System.Windows.Controls.Primitives.ScrollBar>()
+            .Single(bar => bar.Orientation == Orientation.Vertical && bar.IsVisible);
+        Rect bar = scrollBar.TransformToAncestor(root).TransformBounds(new Rect(scrollBar.RenderSize));
+        Rect item = content.TransformToAncestor(root).TransformBounds(new Rect(content.RenderSize));
+        Assert.True(root.ActualWidth - bar.Right <= 2, $"The scrollbar ends {root.ActualWidth - bar.Right:0} DIP before the window edge.");
+        Assert.True(bar.Left - item.Right >= 20, $"The content is only {bar.Left - item.Right:0} DIP from the scrollbar.");
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (int index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (var nested in Descendants(child)) yield return nested;
         }
     }
 
