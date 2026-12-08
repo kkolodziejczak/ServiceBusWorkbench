@@ -37,7 +37,7 @@ public partial class InvestigationWindow
     private void ArrangeFooter()
     {
         FooterSummary.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double buttons = new FrameworkElement[] { DeleteButton, LoadSplit }
+        double buttons = new FrameworkElement[] { DeleteButton, ReplayButton, LoadSplit }
             .Where(button => button.Visibility != Visibility.Collapsed)
             .Sum(button => button.ActualWidth + button.Margin.Left + button.Margin.Right);
         bool stacked = FooterSummary.DesiredSize.Width + 12 + buttons > ListFooterLayout.ActualWidth;

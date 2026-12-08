@@ -104,6 +104,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 | DEC-085 | accepted | Connections | The administration endpoint must be on the runtime endpoint's host; only the port may differ |
 | DEC-086 | accepted | Browse | Refresh reads only messages after the last loaded one; a count mismatch starts a background check that Delete and Replay wait for |
 | DEC-087 | accepted | Popups | Popups sit on a raised surface with a shadow, and a caret when a button opens them; no dimmed backdrop |
+| DEC-088 | accepted | Message list | Replay sits in the list footer beside Delete; the inspector keeps Create template only |
 
 ## DEC-001 — Replay is non-destructive by default
 
@@ -306,6 +307,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 - Status: accepted, 2026-10-03, Scope: Investigation inspector
 - Decision: name the content tab Body, remove Raw, align Create template and Replay to the right, and add the existing Add icon to Create template.
 - Because: the user finds the left-clustered actions odd and the Raw view redundant beside the formatted body.
+- Amended 2026-12-08: Replay moved to the list footer (DEC-088); Create template stays here.
 - Consequences: preserve body formatting, text/binary fallback, Properties, editing, Copy and Find. Keep the original payload available internally for template capture. At narrow inspector widths actions flow to a right-aligned second row without overlapping tabs.
 
 ## DEC-031 - Inspector refinement and explicit replay history
@@ -749,3 +751,10 @@ DLQ palette clarification: the user explicitly disallowed changing DLQ tag color
 - Decision: every popup's content sits on `PopupSurface`: 6 DIP corners, a layered drop shadow (blur 20, 6 DIP down, 18% black), no dimmed backdrop. A popup opened by a button (+ filter, the time window pills, Columns, Watch) has a caret on its top edge pointing at that button; a popup under a text field (search suggestions) has none. + filter looks active while its editor is open. The filter editor keeps its single step and its size. Click-away and Esc cancel, Enter applies, as before.
 - Because: the user: proper shadows make the popup look like it sits on top, which fixes the readability without blocking the app; a dimmed backdrop was rejected for hiding the data being filtered against.
 - Consequences: see `PopupSurface` and the `ElevatedPopup` style in `SharedStyles.xaml`. Context menus and combo box dropdowns keep their own look. Capture tools render a popup child with a margin through its popup's root (`WpfScreenshot.PopupCapture`), so the shadow shows in baselines.
+
+## DEC-088 - Replay sits in the list footer beside Delete; the inspector keeps Create template only
+
+- Status: accepted, 2026-12-08; replaces the Replay part of DEC-030. The user sketched Replay moving from the inspector's top-right down to the list footer and approved Replay 75 v1.
+- Decision: the footer's right side reads Delete, Replay, Load. Replay keeps its behaviour: it replays the checked dead-letter messages ("Replay (n)"), or the focused one when none is checked, reads "Edit and Replay" for an edited body, and turns into Stop replay while a batch sends (DEC-065). The inspector's action row keeps Create template, right-aligned. When the count text and the buttons do not fit, the count moves to its own line above them, as the footer already did.
+- Because: Replay, like Delete, acts on the checked messages, so both belong with the list.
+- Consequences: Stop replay no longer needs the inspector to keep its toolbar while no message is shown, so that rule from Replay 74 is gone. Replay now also shows for checked dead-letter messages when no message is focused.

@@ -52,14 +52,12 @@ public partial class InvestigationWindow
         DiscardButton.IsEnabled = !actions.IsReplayPending;
     }
 
-    // While a batch sends, Stop replay stays even without a message; the other toolbar actions need one (Replay 74).
+    // The inspector's toolbar needs a message; Replay and Stop replay live in the list footer (Replay 75).
     private void UpdateInspectorToolbar(bool hasMessage)
     {
         static Visibility Shown(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
-        bool stopping = actions.Replay.IsStop;
-        // Hidden keeps its space, so Stop replay stays where it was when the message goes.
-        InspectorHeading.Visibility = !hasMessage && stopping ? Visibility.Hidden : Shown(hasMessage);
-        InspectorTabs.Visibility = Shown(hasMessage || stopping);
+        InspectorHeading.Visibility = Shown(hasMessage);
+        InspectorTabs.Visibility = Shown(hasMessage);
         InspectorTabChoices.Visibility = Shown(hasMessage);
         // Create template is one of the two ways into the Workbench, which releases hide.
         SaveInspectedTemplateButton.Visibility = Shown(hasMessage && WorkspaceTabs.Visibility == Visibility.Visible);

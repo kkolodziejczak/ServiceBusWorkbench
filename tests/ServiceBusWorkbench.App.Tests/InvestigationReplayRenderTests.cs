@@ -184,12 +184,14 @@ public sealed class InvestigationReplayRenderTests
             Assert.InRange(bounds.Top, 60, top + 1);
             Assert.True(replay.IsAncestorOf(Assert.IsAssignableFrom<DependencyObject>(
                 window.InputHitTest(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2)))), "Something covers Stop replay.");
-            double emptyTop = empty.TransformToAncestor(window).Transform(new Point()).Y;
-            Assert.True(emptyTop >= bounds.Bottom, $"The empty message at {emptyTop} overlaps Stop replay, which ends at {bounds.Bottom}.");
+            // Replay 75: Stop replay stays in the list footer, so the inspector needs no room for it.
+            Assert.True(((FrameworkElement)window.FindName("ListFooter")).IsAncestorOf(replay), "Stop replay should sit in the list footer.");
 
             Invoke(replay);
             gate.SetResult();
-            Wait(dispatcher, () => !replay.IsVisible);
+            // The checked messages stay checked, so the footer offers Replay for them again once the batch stops.
+            Wait(dispatcher, () => AutomationProperties.GetName(replay).StartsWith("Replay", StringComparison.Ordinal));
+            Assert.Same(window.FindResource("PrimaryButton"), replay.Style);
             Assert.Single(sender.Sends);
             Assert.False(((FrameworkElement)window.FindName("InspectorTabs")).IsVisible);
         }
@@ -332,6 +334,27 @@ public sealed class InvestigationReplayRenderTests
         }
     }
 
+    // Replay 75: Replay sits in the list footer, between Delete and Load, inside the footer at every supported width; the
+    // inspector keeps only Create template.
+    private static void AssertReplayInFooter(Window window, Button replay, FrameworkElement inspectorActions, bool visible, string size)
+    {
+        var footer = (FrameworkElement)window.FindName("ListFooter");
+        Assert.True(footer.IsAncestorOf(replay), "Replay should sit in the list footer.");
+        Assert.False(inspectorActions.IsAncestorOf(replay), "Replay should no longer sit among the inspector actions.");
+        if (!visible) return;
+        Rect Bounds(string name)
+        {
+            var element = (FrameworkElement)window.FindName(name);
+            return element.TransformToAncestor(footer).TransformBounds(new Rect(element.RenderSize));
+        }
+        Rect delete = Bounds("DeleteButton"), replayBounds = Bounds("ReplayButton"), load = Bounds("LoadSplit");
+        Assert.True(delete.Right <= replayBounds.Left && replayBounds.Right <= load.Left,
+            $"Footer order should be Delete, Replay, Load at {size}: {delete} {replayBounds} {load}.");
+        foreach (Rect bounds in new[] { delete, replayBounds, load })
+            Assert.True(bounds.Left >= 0 && bounds.Right <= footer.ActualWidth && bounds.Bottom <= footer.ActualHeight,
+                $"A footer button is clipped at {size}: {bounds}.");
+    }
+
     private static void ExerciseInspectorActionLayout(int width, int height)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
@@ -373,6 +396,7 @@ public sealed class InvestigationReplayRenderTests
                 Assert.Equal("InspectorSaveTemplate", AutomationProperties.GetAutomationId(template));
                 Assert.Equal(deadLetter, replay.IsVisible);
                 Assert.Equal("ReplayButton", AutomationProperties.GetAutomationId(replay));
+                AssertReplayInFooter(window, replay, actions, deadLetter, $"{width}x{height}");
 
                 System.Windows.Shapes.Path addIcon = Descendants(template).OfType<System.Windows.Shapes.Path>().Single();
                 Assert.Equal(window.FindResource("AddGeometry"), addIcon.Data);
@@ -391,10 +415,6 @@ public sealed class InvestigationReplayRenderTests
                 if (width == 1500)
                 {
                     Assert.False(shouldWrap, "The wide inspector should keep tabs and actions on one row.");
-                }
-                if (width == 980 && deadLetter)
-                {
-                    Assert.True(shouldWrap, "The minimum-width DLQ inspector should wrap actions below the tabs.");
                 }
                 Assert.Equal(shouldWrap ? 1 : 0, Grid.GetRow(actions));
                 Assert.Equal(0, Grid.GetRow(tabChoices));
