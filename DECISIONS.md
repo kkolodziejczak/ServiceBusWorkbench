@@ -130,7 +130,7 @@ When asked "why is X like this", answer from the matching entry and cite its ID.
 - Status: accepted · 2026-09-12 · Scope: time
 - Decision: operation-log and message timestamps are explicit UTC in the model; the footer offers UTC or Local and nothing else.
 - Because (inferred from `Lessons/`): enqueue, expiry, created and log times are compared to reason about ordering and failures; ambiguous zones make that reasoning wrong.
-- Consequences: `IClock` injected; no third time-zone option in Settings.
+- Consequences: `TimeProvider` injected; no third time-zone option in Settings.
 
 ## DEC-005 — Workflow reference, modern treatment
 

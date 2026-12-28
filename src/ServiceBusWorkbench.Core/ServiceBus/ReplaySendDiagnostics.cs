@@ -2,10 +2,10 @@ using System.IO;
 using Azure.Messaging.ServiceBus;
 using ServiceBusWorkbench.Core.Investigation;
 
-namespace ServiceBusWorkbench.Presentation.Investigation;
+namespace ServiceBusWorkbench.Core.ServiceBus;
 
 /// <summary>Only allowlisted categories cross the durable-history boundary; never exception text.</summary>
-internal static class ReplaySendDiagnostics
+public static class ReplaySendDiagnostics
 {
     public static ReplaySendFailure Classify(Exception exception) => exception switch
     {

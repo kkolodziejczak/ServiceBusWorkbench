@@ -135,7 +135,7 @@ public sealed partial class InvestigationWorkspace
     }
 
     private sealed record ReservedReplay(int Index, MessageDelivery Delivery, ReplayReservation Reservation,
-        ReplayAttempt Attempt, Azure.Messaging.ServiceBus.ServiceBusMessage Message, ConnectionProfile Profile, long Generation);
+        ReplayAttempt Attempt, ReplayCopy Copy, ConnectionProfile Profile, long Generation);
 
     // Checks each replay of the chunk is still current and saves all their reservations in one save. A replay that is
     // not current, or a failed save, is reported as a failure and not sent.
@@ -202,13 +202,13 @@ public sealed partial class InvestigationWorkspace
             throw new InvalidOperationException("This replay review is no longer current. Review the message again.");
         if (reviewedMessageId == delivery.Message.MessageId || ReplayIdsInUse.Contains(reviewedMessageId))
             throw new ArgumentException(ReplayIdInUse);
-        var message = ReplayLineage.CreateMessage(delivery, reservation, prepared.EditedBody);
+        var copy = ReplayCopy.Create(delivery, reservation, prepared.EditedBody);
         families.RemoveAll(family => family.FamilyId == reservation.Family.FamilyId);
         families.Add(reservation.Family);
         var attempt = new ReplayAttempt(prepared.AttemptId, profile.Id, prepared.NamespaceFingerprint, reservation,
             delivery.Identity.Source, delivery.Identity.SequenceNumber, prepared.OriginalFingerprint,
             delivery.Message.MessageId, clock.GetUtcNow(), ReplaySendStatus.Uncertain);
-        return new(index, delivery, reservation, attempt, message, profile.Connection, replayGeneration);
+        return new(index, delivery, reservation, attempt, copy, profile.Connection, replayGeneration);
     }
 
     private const string ReplayIdInUse = "This message ID belongs to the original or to another replay. Review the message again with a new ID.";
@@ -232,7 +232,7 @@ public sealed partial class InvestigationWorkspace
                 if (Current())
                 {
                     sendStarted = true;
-                    await run.Sender.SendAsync(ReplayLineage.Destination(replay.Delivery.Identity.Source), replay.Message, operation.Token);
+                    await run.Sender.SendAsync(replay.Copy, operation.Token);
                     status = ReplaySendStatus.Confirmed;
                     sendFailure = ReplaySendFailure.None;
                 }

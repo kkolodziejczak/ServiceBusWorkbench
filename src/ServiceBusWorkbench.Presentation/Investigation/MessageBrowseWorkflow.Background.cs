@@ -28,9 +28,7 @@ public sealed partial class MessageBrowseWorkflow
     private void ReconcileWatchedScopes()
     {
         // Use reconciled nodes: an incomplete discovery must not remove previously known targets.
-        var snapshot = new EntityDiscoverySnapshot(AllEntities().Select(node => node.Observation!).ToArray(),
-            DateTimeOffset.UtcNow, true, []);
-        var targets = new WatchScopeResolver().Resolve(watchRules, snapshot).ToHashSet();
+        var targets = new WatchScopeResolver().Resolve(watchRules, AllEntities().Select(node => node.Observation!)).ToHashSet();
         var scopes = targets.ToDictionary(target => target, target => new[] { target.Address });
         foreach (var topic in AllEntities().Where(node => node.Kind == nameof(EntityKind.Topic)))
         {

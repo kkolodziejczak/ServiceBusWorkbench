@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ServiceBusWorkbench.Presentation.Investigation.Inspection;
-using ServiceBusWorkbench.Presentation.Services;
 using ServiceBusWorkbench.Core.Investigation;
 using ServiceBusWorkbench.Core.Connection;
 using ServiceBusWorkbench.Core.ServiceBus;

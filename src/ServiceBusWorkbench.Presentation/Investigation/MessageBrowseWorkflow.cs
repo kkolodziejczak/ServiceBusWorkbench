@@ -91,7 +91,7 @@ public sealed partial class MessageBrowseWorkflow : ObservableObject
         opened.Clear();
         countedNodes.Clear();
         counter = value is not null && UsesObservedCounts
-            ? new(value.Messages, connectionGeneration, ListedFrom, PublishCount, CountFailed) : null;
+            ? new(value.Messages, connectionGeneration, ListedFrom, PublishCount, CountFailed, clock) : null;
         OnPropertyChanged(nameof(DiscoverySnapshot));
         OnPropertyChanged(nameof(IsConnected));
         deleted.Clear();

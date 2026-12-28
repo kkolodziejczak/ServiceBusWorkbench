@@ -7,7 +7,7 @@ using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using ServiceBusWorkbench.Core.Connection;
 
-namespace ServiceBusWorkbench.Presentation.Services;
+namespace ServiceBusWorkbench.Core.ServiceBus;
 
 public sealed record OperationFailure(string UserMessage, string Detail);
 

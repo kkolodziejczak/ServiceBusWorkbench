@@ -11,8 +11,7 @@ public sealed class WatchRuleEditor
     public bool GlobalActive => Field(WatchScopeResolver.ConnectionScopeKey, false) == true;
     public bool GlobalDeadLetter => Field(WatchScopeResolver.ConnectionScopeKey, true) == true;
     public IReadOnlyList<WatchTarget> Targets => new WatchScopeResolver().Resolve(rules,
-        new(roots.SelectMany(Flatten).Where(node => node.Observation is not null).Select(node => node.Observation!).ToArray(),
-            DateTimeOffset.UtcNow, true, []));
+        roots.SelectMany(Flatten).Where(node => node.Observation is not null).Select(node => node.Observation!));
 
     public WatchRuleEditor(IEnumerable<EntityNode> roots, IReadOnlyList<WatchPreference> rules)
     {

@@ -1,5 +1,6 @@
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
+using ServiceBusWorkbench.App.Tests.VisualBaselines;
 using ServiceBusWorkbench.App.Investigation;
 using ServiceBusWorkbench.Core.Connection;
 using ServiceBusWorkbench.Core.Investigation;
@@ -24,6 +25,7 @@ public sealed class EmulatorObservedCountTests
         Assert.Equal("—", fixture.Node().DisplayScheduledCount);
         Assert.Contains("Scanned:", fixture.Node().ActiveCountDetail);
         Assert.Contains("UTC", fixture.Node().ActiveCountDetail);
+        Assert.Equal(BaselineClock.Instance.GetUtcNow(), fixture.Node().GetObservedCount(MessageBucket.Active)!.CheckedAtUtc);
         Assert.StartsWith("2 loaded · 3 observed · scanned ", fixture.Workflow.CountSummary);
     }
 
@@ -95,6 +97,7 @@ public sealed class EmulatorObservedCountTests
         fixture.Workflow.ApplySnapshot(snapshot);
         await fixture.Workflow.SelectAsync(fixture.Node("events"), false);
         Assert.Equal("0*", fixture.Node("events").DisplayMessageCount);
+        Assert.Equal(BaselineClock.Instance.GetUtcNow(), fixture.Node("events").GetObservedCount(MessageBucket.Active)!.CheckedAtUtc);
         fixture.Workflow.ApplySnapshot(snapshot);
         Assert.Equal("0*", fixture.Node("events").DisplayMessageCount);
     }
@@ -328,7 +331,7 @@ public sealed class EmulatorObservedCountTests
     {
         public EntityAddress Queue { get; } = new(EntityKind.Queue, "orders");
         public FakeMessages Messages { get; } = new();
-        public MessageBrowseWorkflow Workflow { get; } = new();
+        public MessageBrowseWorkflow Workflow { get; } = new(BaselineClock.Instance);
         public BrokerSession Session { get; }
         public Fixture(bool emulator = true, bool known = false, bool topic = false)
         {

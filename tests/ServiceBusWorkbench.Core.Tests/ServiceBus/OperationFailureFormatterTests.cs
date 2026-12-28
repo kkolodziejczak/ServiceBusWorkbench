@@ -1,10 +1,10 @@
 using Azure;
 using Azure.Identity;
 using Azure.Messaging.ServiceBus;
-using ServiceBusWorkbench.Presentation.Services;
 using ServiceBusWorkbench.Core.Connection;
+using ServiceBusWorkbench.Core.ServiceBus;
 
-namespace ServiceBusWorkbench.App.Tests.Services;
+namespace ServiceBusWorkbench.Core.Tests.ServiceBus;
 
 public sealed class OperationFailureFormatterTests
 {

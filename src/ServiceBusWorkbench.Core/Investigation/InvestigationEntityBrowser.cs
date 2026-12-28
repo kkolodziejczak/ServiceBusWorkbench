@@ -8,7 +8,7 @@ namespace ServiceBusWorkbench.Core.Investigation;
 /// Reads namespace entities and their runtime properties while retaining the
 /// metadata that was successfully discovered when an individual request fails.
 /// </summary>
-public sealed class InvestigationEntityBrowser(IServiceBusClientFactory clientFactory) : IInvestigationEntityBrowser
+public sealed class InvestigationEntityBrowser(IServiceBusClientFactory clientFactory, TimeProvider? clock = null) : IInvestigationEntityBrowser
 {
     private const string EmulatorCountUnavailableDetail =
         "The local Service Bus emulator does not provide reliable runtime message counts; browse messages to inspect current contents.";
@@ -23,7 +23,7 @@ public sealed class InvestigationEntityBrowser(IServiceBusClientFactory clientFa
         var observations = new List<EntityObservation>();
         var issues = new List<string>();
         bool isComplete = true;
-        DateTimeOffset observedAtUtc = DateTimeOffset.UtcNow;
+        DateTimeOffset observedAtUtc = (clock ?? TimeProvider.System).GetUtcNow();
 
         ServiceBusAdministrationClient client;
         try
