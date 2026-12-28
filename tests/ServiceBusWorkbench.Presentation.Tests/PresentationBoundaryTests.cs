@@ -15,4 +15,13 @@ public sealed class PresentationBoundaryTests
 
         Assert.Empty(referenced.Intersect(WindowsUiAssemblies, StringComparer.OrdinalIgnoreCase));
     }
+
+    /// <summary>The Azure SDK stays behind Core, which owns the broker client and its failures.</summary>
+    [Fact]
+    public void Presentation_references_no_azure_sdk()
+    {
+        string[] referenced = typeof(DeleteMessagesViewModel).Assembly.GetReferencedAssemblies().Select(name => name.Name!).ToArray();
+
+        Assert.DoesNotContain(referenced, name => name.StartsWith("Azure.", StringComparison.OrdinalIgnoreCase));
+    }
 }

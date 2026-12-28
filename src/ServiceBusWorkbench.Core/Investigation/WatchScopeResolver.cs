@@ -36,8 +36,16 @@ public sealed class WatchScopeResolver
         IReadOnlyList<WatchPreference> preferences,
         EntityDiscoverySnapshot snapshot)
     {
-        ArgumentNullException.ThrowIfNull(preferences);
         ArgumentNullException.ThrowIfNull(snapshot);
+        return Resolve(preferences, snapshot.Entities);
+    }
+
+    public IReadOnlyList<WatchTarget> Resolve(
+        IReadOnlyList<WatchPreference> preferences,
+        IEnumerable<EntityObservation> entities)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        ArgumentNullException.ThrowIfNull(entities);
 
         var rules = preferences
             .Where(rule => rule is not null && !string.IsNullOrWhiteSpace(rule.ScopeKey))
@@ -45,7 +53,7 @@ public sealed class WatchScopeResolver
         var targets = new List<WatchTarget>();
         var seen = new HashSet<WatchTarget>();
 
-        foreach (EntityObservation observation in snapshot.Entities)
+        foreach (EntityObservation observation in entities)
         {
             EntityAddress? address = CreateReceivingAddress(observation.Entity);
             if (address is null)

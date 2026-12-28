@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using ServiceBusWorkbench.App.Tests.VisualBaselines;
 using ServiceBusWorkbench.App.Investigation.Settings;
 using ServiceBusWorkbench.Core.Connection;
 using ServiceBusWorkbench.Core.Investigation;
@@ -162,12 +163,13 @@ public sealed class InvestigationPreferencesTests
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         const string unreadable = "{ saved by a newer version }";
         await File.WriteAllTextAsync(path, unreadable);
-        var store = new ProtectedWorkspacePreferencesStore(path);
+        var store = new ProtectedWorkspacePreferencesStore(path, BaselineClock.Instance);
 
         PreferencesLoadResult loaded = await store.LoadAsync(CancellationToken.None);
         await store.SaveAsync(loaded.Preferences, CancellationToken.None);
 
         string copy = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "connection-profiles.json.unreadable-*"));
+        Assert.EndsWith(".unreadable-20261018T093000Z", copy, StringComparison.Ordinal);
         Assert.Equal(unreadable, await File.ReadAllTextAsync(copy));
         Assert.Contains(Path.GetFileName(copy), loaded.Warning, StringComparison.Ordinal);
         Assert.NotEqual(unreadable, await File.ReadAllTextAsync(path));

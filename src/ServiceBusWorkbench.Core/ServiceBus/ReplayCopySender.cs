@@ -1,11 +1,21 @@
 using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using ServiceBusWorkbench.Core.Connection;
+using ServiceBusWorkbench.Core.Investigation;
 
 namespace ServiceBusWorkbench.Core.ServiceBus;
 
+/// <summary>A replay ready to send, so callers outside Core never handle the SDK message.</summary>
+public sealed record ReplayCopy(EntityAddress Destination, ServiceBusMessage Message)
+{
+    public static ReplayCopy Create(MessageDelivery delivery, ReplayReservation reservation, string? editedBody) =>
+        new(ReplayLineage.Destination(delivery.Identity.Source), ReplayLineage.CreateMessage(delivery, reservation, editedBody));
+}
+
 public interface IReplayCopySender : IAsyncDisposable
 {
+    Task SendAsync(ReplayCopy copy, CancellationToken cancellationToken) => SendAsync(copy.Destination, copy.Message, cancellationToken);
+
     Task SendAsync(EntityAddress destination, ServiceBusMessage message, CancellationToken cancellationToken);
 }
 

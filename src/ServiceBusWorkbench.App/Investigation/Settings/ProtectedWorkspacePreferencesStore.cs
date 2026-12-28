@@ -35,12 +35,14 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
     };
 
     private readonly string filePath;
+    private readonly TimeProvider clock;
     private bool unreadableFileUnkept;
 
-    public ProtectedWorkspacePreferencesStore(string filePath)
+    public ProtectedWorkspacePreferencesStore(string filePath, TimeProvider? clock = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         this.filePath = Path.GetFullPath(filePath);
+        this.clock = clock ?? TimeProvider.System;
     }
 
     /// <summary>The file the preferences are kept in.</summary>
@@ -159,7 +161,7 @@ public sealed partial class ProtectedWorkspacePreferencesStore : IWorkspacePrefe
 
     private string? KeepUnreadableCopy()
     {
-        string copyPath = $"{filePath}.unreadable-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}";
+        string copyPath = $"{filePath}.unreadable-{clock.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}";
         try
         {
             File.Copy(filePath, copyPath, overwrite: false);

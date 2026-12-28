@@ -41,6 +41,22 @@ public sealed class InvestigationDiscoveryTests
     }
 
     [Fact]
+    public async Task Discovery_is_stamped_with_the_injected_clock()
+    {
+        var clock = new StoppedClock();
+
+        EntityDiscoverySnapshot snapshot = await new InvestigationEntityBrowser(
+            new FakeClientFactory(new FakeAdministrationClient()), clock).DiscoverAsync(CancellationToken.None);
+
+        Assert.Equal(clock.GetUtcNow(), snapshot.ObservedAtUtc);
+    }
+
+    private sealed class StoppedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 10, 18, 9, 30, 0, TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task Runtime_failure_keeps_entity_metadata_and_reports_unavailable_counts_without_exception_details()
     {
         var admin = new FakeAdministrationClient

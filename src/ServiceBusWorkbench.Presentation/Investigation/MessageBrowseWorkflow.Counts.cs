@@ -29,11 +29,11 @@ public sealed partial class MessageBrowseWorkflow
     }
 
     // A topic without subscriptions has nothing to peek; its total is zero.
-    private static bool CountEmptyTopic(EntityNode node)
+    private bool CountEmptyTopic(EntityNode node)
     {
         if (node.Kind != nameof(EntityKind.Topic) || node.Children.Count > 0) return false;
         foreach (var countedBucket in CountedBuckets)
-            node.SetObservedCount(countedBucket, node.GetObservedCount(countedBucket) ?? new(new HashSet<DeliveryIdentity>(), DateTimeOffset.UtcNow));
+            node.SetObservedCount(countedBucket, node.GetObservedCount(countedBucket) ?? new(new HashSet<DeliveryIdentity>(), clock.GetUtcNow()));
         return true;
     }
 

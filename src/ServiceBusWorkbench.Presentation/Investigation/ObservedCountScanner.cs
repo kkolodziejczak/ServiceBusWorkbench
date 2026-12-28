@@ -24,7 +24,8 @@ internal sealed class ObservedCountScanner(
     long connectionGeneration,
     Func<WatchTarget, ListedAtStart?> listed,
     Action<WatchTarget, ObservedDeliveryCount, ScannedList?> publish,
-    Action<WatchTarget, Exception> fail)
+    Action<WatchTarget, Exception> fail,
+    TimeProvider clock)
 {
     private const int PeekSize = 100;
     private readonly List<WatchTarget> pending = [];
@@ -102,6 +103,6 @@ internal sealed class ObservedCountScanner(
             if (last == long.MaxValue) break;
             from = last + 1;
         }
-        return (new(deliveries, DateTimeOffset.UtcNow), complete ? unlisted : null);
+        return (new(deliveries, clock.GetUtcNow()), complete ? unlisted : null);
     }
 }
